@@ -84,6 +84,11 @@ const MEANDER_PER_METRE = 21;
 const MEANDER_RATES = [0.31, -0.27] as const;
 /** The simulation's slopes count for this much: at full strength each fresh drop throws a hard bright ring. */
 const DROP_SLOPE = 0.6;
+/**
+ * The stir's and the clicks' own waves count this much more, at the reference depth: they are made wide and
+ * low so as not to glint, far too flat to gather light by themselves.
+ */
+const STIR_LIGHT = 14;
 const BREEZE_SEED = 23;
 /** Water depth (metres) the figures above are chosen for; other tanks scale them to keep the look. */
 const REFERENCE_DEPTH = 0.71;
@@ -141,7 +146,8 @@ export function createCaustics(
   const height = texture(ripples.heightTexture, inside.div(vec2(d.width, d.depth)).add(0.5)).r;
   const normal = ripples.normalAt(inside);
   const breeze = createBreeze(d.height - floorHeight);
-  const slope = normal.xz.div(normal.y).mul(mirrorSign).mul(-DROP_SLOPE).add(breeze.slope(at));
+  const stirSlope = ripples.stirSlopeAt(inside).mul(mirrorSign).mul((STIR_LIGHT * REFERENCE_DEPTH) / (d.height - floorHeight));
+  const slope = normal.xz.div(normal.y).mul(mirrorSign).mul(-DROP_SLOPE).add(breeze.slope(at)).add(stirSlope);
   const rippled = vec3(slope.x.negate(), 1, slope.y.negate()).normalize();
 
   const land = (surfaceHeight: THREE.Node<'float'>, surfaceNormal: THREE.Node<'vec3'>) => {
