@@ -52,6 +52,17 @@ const SUN_ON_BILLBOARDS = 0.6;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
 
+/**
+ * The loaded models, by name: loaded once, and every tank is built from them.
+ *
+ * Ownership: a tank owns its geometries and materials, and disposes them with itself; a loaded model owns its
+ * textures and source buffers, which live as long as the page. So nothing in a tank may share a geometry or a
+ * material with a loaded model: it takes a copy (attributes and index too), and only the textures are shared.
+ */
+export type Models = {
+  angelfish: THREE.Group;
+};
+
 export type TankScene = {
   /** Inside size of the water, metres. */
   dims: TankDims;
@@ -101,8 +112,8 @@ export function createTankScene(ctx: {
   settings: Settings;
   /** Seconds after sunrise to hold the sun at, or null to let the day run with the simulation. */
   sunPin: number | null;
-  /** The loaded angelfish model, which the caller owns: disposing the tank leaves it for the next one. */
-  angelfish: THREE.Group;
+  /** The caller's, as `Models` says. */
+  models: Models;
 }): TankScene {
   const d = tankDims(ctx.settings.size);
   const frame = cameraFrame(d);
@@ -129,10 +140,13 @@ export function createTankScene(ctx: {
   // A layer of its own keeps three from copying the layers of whichever camera asks for the shadow.
   keyLight.shadow.camera.layers.enable(LAYER_DIRECT);
 
+  const waterTint = createWaterTint(d);
+  // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
+  // fails the build with nothing to free.
+  const angelfish = createFishMesh(ctx.models.angelfish, SPECIES.angelfish, 1, waterTint);
+
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
-
-  const waterTint = createWaterTint(d);
   scene.fogNode = waterTint.fogNode;
   // What no mesh covers adds nothing to the shafts. The mirrors' water colour beyond the water line is a dome in `glass`.
   scene.background = new THREE.Color(0);
@@ -151,7 +165,6 @@ export function createTankScene(ctx: {
   contents.add(glass, createDecorStandIns(decor, d, sway), keyLight);
 
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
-  const angelfish = createFishMesh(ctx.angelfish, SPECIES.angelfish, 1, waterTint);
   const second = createSecondFishStandIn();
   contents.add(second);
 

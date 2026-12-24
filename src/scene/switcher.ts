@@ -12,7 +12,12 @@ import type { TankSize } from '../sim/settings';
 export function createSwitcher<T extends { dispose(): void }>(
   build: (size: TankSize) => Promise<T>,
   fade: (to: 0 | 1) => Promise<void>,
-): { current(): T | null; request(size: TankSize): Promise<void> } {
+): {
+  current(): T | null;
+  /** The size asked for last; once a build of it has failed, that of the tank shown, if there is one. */
+  wanted(): TankSize | undefined;
+  request(size: TankSize): Promise<void>;
+} {
   let shown: { size: TankSize; tank: T } | null = null;
   let wanted: TankSize | undefined;
   let running: Promise<void> | null = null;
@@ -61,6 +66,7 @@ export function createSwitcher<T extends { dispose(): void }>(
 
   return {
     current: () => shown?.tank ?? null,
+    wanted: () => wanted,
     request(size) {
       wanted = size;
       if (running) return running;

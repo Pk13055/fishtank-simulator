@@ -128,3 +128,24 @@ test('a size asked for during the fade in is built as well', async () => {
   await again;
   expect(built).toEqual([130, 60]);
 });
+
+test('the wanted size is the last asked for, and that shown again as soon as a build has failed', async () => {
+  const wanted: (TankSize | undefined)[] = [];
+  let failing = false;
+  const switcher = createSwitcher(
+    async () => {
+      if (failing) throw new Error('no tank');
+      return { dispose() {} };
+    },
+    async (to) => {
+      if (to === 1) wanted.push(switcher.wanted());
+    },
+  );
+  await switcher.request(130);
+  failing = true;
+  const failed = switcher.request(60);
+  expect(switcher.wanted()).toBe(60);
+  await expect(failed).rejects.toThrow('no tank');
+  // Already at the fade in, so that asking for the failed size then asks anew.
+  expect(wanted).toEqual([130, 130]);
+});
