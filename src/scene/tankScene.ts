@@ -100,13 +100,13 @@ export function createTankScene(ctx: {
   const background = backgroundColour(waterTint);
   scene.backgroundNode = background;
 
-  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple);
+  const sources = bubbleSources(ctx.settings.size);
+  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
   const mirrors = createMirrors(d, camera, ripples, ctx.quality);
   const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
   contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
 
-  const sources = bubbleSources(ctx.settings.size);
   const bubbles = createBubbles(d, sources);
   // The last source is the chest, which has no stone.
   contents.add(createAirStones(d, sources.slice(0, -1)));
