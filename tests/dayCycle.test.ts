@@ -4,7 +4,8 @@ import { CYCLE_START, DAY_SECONDS, EVENING_SECONDS, parseSunPin, sunAt } from '.
 const at = (s: number) => sunAt(s, { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 });
 
 test('the sun crosses the window during the day', () => {
-  expect(at(60).azimuth).toBeLessThan(0); expect(at(300).azimuth).toBeCloseTo(0, 1); expect(at(540).azimuth).toBeGreaterThan(0);
+  expect(at(60).azimuth).toBeLessThan(at(300).azimuth); expect(at(300).azimuth).toBeLessThan(at(540).azimuth);
+  expect(Math.abs(at(300).azimuth)).toBeLessThan(0.4); expect(at(540).azimuth).toBeGreaterThan(0);
   expect(at(300).elevation).toBeGreaterThan(at(60).elevation);
   expect(at(300).strength).toBeGreaterThan(0.9); expect(at(30).warmth).toBeGreaterThan(at(300).warmth);
 });

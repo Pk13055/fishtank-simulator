@@ -9,13 +9,15 @@ const SIGMA_MURKY = new Vector3(2.0, 1.4, 2.4);
 /** Linear colour that a very long path through water fades to, before the lamp scales it. */
 const SCATTER_CLEAR = new Vector3(0.012, 0.115, 0.17);
 const SCATTER_MURKY = new Vector3(0.075, 0.125, 0.045);
+/** From this clarity up the water counts as clear for what is seen through it: the backing and the window. */
+export const CLEAR_VIEW_CLARITY = 0.75;
 /** Factor on the scatter colour with the lamp off and at full strength. */
 const SCATTER_LAMP_OFF = 0.45;
 const SCATTER_LAMP_FULL = 1.9;
 /** Factor on the scatter colour in the dark of the evening; at full daylight it is 1. */
-const SCATTER_EVENING = 0.4;
-/** Factor on the scatter colour at full sun: a deeper blue, against which the beams stand out. */
-const SCATTER_SUNLIT = 0.75;
+const SCATTER_EVENING = 0.25;
+/** Factor on the scatter colour at full sun: a slightly deeper blue, against which the beams stand out. */
+const SCATTER_SUNLIT = 0.9;
 
 export type WaterTint = {
   fogNode: Node;

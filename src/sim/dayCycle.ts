@@ -20,8 +20,12 @@ export type SunState = {
   daylight: number;
 };
 
-/** The sun rises at minus this azimuth and sets at plus this. */
-export const AZIMUTH_END = 0.9;
+/**
+ * Azimuth at sunrise and at sunset. The window is left of the middle and the sun stays mostly on that side, so
+ * its beams lean right until late in the day, and only then point toward the viewer.
+ */
+export const AZIMUTH_START = -0.95;
+export const AZIMUTH_END = 0.35;
 /** The sun's elevation at sunrise and sunset, and at midday. */
 export const ELEVATION_LOW = 0.25;
 export const ELEVATION_HIGH = 0.8;
@@ -48,7 +52,7 @@ export function sunAt(seconds: number, out: SunState): SunState {
   const inDay = s < DAY_SECONDS ? Math.min(s, DAY_SECONDS - s) : -Math.min(s - DAY_SECONDS, cycle - s);
 
   // Through the evening the sun stays where it set, and it is back on the left as the cycle repeats.
-  out.azimuth = AZIMUTH_END * (2 * day - 1);
+  out.azimuth = AZIMUTH_START + (AZIMUTH_END - AZIMUTH_START) * day;
   out.elevation = ELEVATION_LOW + (ELEVATION_HIGH - ELEVATION_LOW) * Math.sin(Math.PI * day);
   out.strength = smoothstep(0, FADE_SECONDS, inDay);
   out.warmth = 1 - smoothstep(0, WARM_SECONDS, inDay);

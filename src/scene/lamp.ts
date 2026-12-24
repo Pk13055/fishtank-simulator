@@ -1,5 +1,3 @@
-import { DEFAULT_SETTINGS } from '../sim/settings';
-
 /** Colour of the lamp above the tank: a warm white. */
 export const LAMP_COLOUR = 0xfff2d8;
 
@@ -14,6 +12,3 @@ export function fillLight(lamp: number, daylight = 1): number {
   const room = FILL_LAMP_OFF * (FILL_EVENING_SHARE + (1 - FILL_EVENING_SHARE) * daylight);
   return room + (FILL_LAMP_FULL - FILL_LAMP_OFF) * lamp;
 }
-
-/** The environment's intensity at the default lamp strength, in daylight. */
-export const DEFAULT_FILL = fillLight(DEFAULT_SETTINGS.lamp);

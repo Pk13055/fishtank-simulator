@@ -1,24 +1,22 @@
 import { mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankDims } from '../sim/tank';
-import { LAYER_MIRRORED } from '../water/mirrors';
-import type { WaterTint } from '../water/waterTint';
+import { LAYER_DIRECT, LAYER_MIRRORED } from '../water/mirrors';
+import { CLEAR_VIEW_CLARITY, type WaterTint } from '../water/waterTint';
 
-/** From this clarity up the backing shows its own blue; in murkier water it turns into the colour of the water. */
-const BACKING_CLARITY = 0.75;
 /** The plain backing's colour at the floor and at the water line, as factors on the colour of the water. */
-const BACKING_BOTTOM = vec3(0, 0.17, 0.54);
-const BACKING_TOP = vec3(0, 1.05, 2.7);
+const BACKING_BOTTOM = vec3(0, 0.14, 0.46);
+const BACKING_TOP = vec3(0, 0.9, 2.3);
 /** The side panes are a little darker than the back, so the corners read. */
 const SIDE_SHADE = 0.75;
 /** Width of the silicone bead in a back corner, as seen on one pane. */
 const SEAM_WIDTH = 0.004;
 /** What the backing at the water line looks like from the camera's side of the tank, as a factor on the water colour. */
-const FAR_WATERLINE = vec3(0.54, 1.04, 2.45);
+const FAR_WATERLINE = vec3(0.46, 0.89, 2.09);
 
 /** A factor on the water colour that fades to 1 (the water colour itself) as the water gets murkier. */
 function backingColour(water: WaterTint, factor: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
-  return water.colourNode.mul(mix(vec3(1), factor, smoothstep(0, BACKING_CLARITY, water.clarityNode)));
+  return water.colourNode.mul(mix(vec3(1), factor, smoothstep(0, CLEAR_VIEW_CLARITY, water.clarityNode)));
 }
 
 /**
@@ -37,14 +35,15 @@ export function backingNode(d: TankDims, water: WaterTint): THREE.Node<'vec3'> {
 
 /**
  * The back pane, the dark seams in the back corners, and the plain side panes. The front pane is not drawn.
- * The back pane is drawn with `backMaterial`: what is seen through it.
+ * The back pane is drawn with what is seen through it: `back.direct` for the main camera, `back.mirrored`, a
+ * twin of the pane, for the mirror cameras.
  * With `mirroredSides` the plain side panes, and a plain water surface, are only what a reflection shows:
  * the main camera sees the mirrors of `water/mirrors.ts` in their place.
  */
 export function createGlass(
   d: TankDims,
   water: WaterTint,
-  backMaterial: THREE.Material,
+  back: { direct: THREE.Material; mirrored: THREE.Material },
   mirroredSides: boolean,
 ): THREE.Group {
   const backing = backingNode(d, water);
@@ -56,9 +55,16 @@ export function createGlass(
   const halfDepth = d.depth / 2;
   const group = new THREE.Group();
 
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.height), backMaterial);
-  back.position.set(0, d.height / 2, -halfDepth);
-  group.add(back);
+  const backGeometry = new THREE.PlaneGeometry(d.width, d.height);
+  for (const [material, layer] of [
+    [back.direct, LAYER_DIRECT],
+    [back.mirrored, LAYER_MIRRORED],
+  ] as const) {
+    const pane = new THREE.Mesh(backGeometry, material);
+    pane.position.set(0, d.height / 2, -halfDepth);
+    pane.layers.set(layer);
+    group.add(pane);
+  }
 
   const sideGeometry = new THREE.PlaneGeometry(d.depth, d.height);
   // One bead covers both panes of a corner: half of its square section is inside each.

@@ -5,13 +5,13 @@ import { backgroundColour, createGlass } from '../decor/glass';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { bubbleSources, layoutDecor } from '../sim/layout';
-import type { Settings } from '../sim/settings';
+import { DEFAULT_SETTINGS, type Settings } from '../sim/settings';
 import { cameraFrame, tankDims } from '../sim/tank';
 import { createBubbles } from '../water/bubbles';
 import { createCaustics } from '../water/caustics';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
-import { createShafts, LAYER_SHAFTS } from '../water/shafts';
+import { createShafts, lampShaftGain, LAYER_SHAFTS } from '../water/shafts';
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { fillLight, LAMP_COLOUR } from './lamp';
@@ -29,10 +29,16 @@ const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
 const LAMP_FLOOR_LIGHT_FULL = 9;
-/** Share of the lamp's light left at full sun, as eyes adjust to it, so that the sun's patch and beams read. */
-const SUNLIT_LAMP_SHARE = 0.5;
+/**
+ * Shares of the lamp's light by the time of day: at full sun, as eyes adjust to it, so that the sun's patch and
+ * beams read, and without sun, so that the evening is dim.
+ */
+const LAMP_SHARE_SUNLIT = 0.3;
+const LAMP_SHARE_UNLIT = 0.6;
 /** Factor on the environment's fill at full sun: light bounced about the sunlit tank, which keeps the near sides readable. */
-const SUNLIT_FILL_GAIN = 1.25;
+const SUNLIT_FILL_GAIN = 1.1;
+/** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */
+const SUN_ON_BILLBOARDS = 0.6;
 
 export type TankScene = {
   scene: THREE.Scene;
@@ -113,7 +119,7 @@ export function createTankScene(ctx: {
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
   const mirrors = createMirrors(d, camera, ripples, ctx.quality);
   const backWindow = createBackWindow(d, waterTint);
-  const glass = createGlass(d, waterTint, backWindow.material, ctx.quality.sideMirrors);
+  const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
   contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
 
@@ -136,23 +142,31 @@ export function createTankScene(ctx: {
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
   keyLight.map = caustics.texture;
   keyLight.layers.enable(LAYER_SHAFTS);
-  const shafts = createShafts(d, ctx.quality.shaftSteps, keyLight);
+  // The sun is aimed anew each frame, so it stays out of the static objects above.
+  const sun = createSun(d, ctx.quality);
+  scene.add(sun.light, sun.light.target);
+  const lampGain = new THREE.Vector3();
+  const shafts = createShafts(d, ctx.quality.shaftSteps, [
+    { light: keyLight, gain: lampGain },
+    { light: sun.light, gain: sun.shaftGain },
+  ]);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   let settings = ctx.settings;
 
-  // The sun and everything that follows the time of day. The sun is aimed anew each frame, so it stays out of
-  // the static objects above.
-  const sun = createSun(d, ctx.quality);
-  scene.add(sun.light, sun.light.target);
+  // Everything that follows the time of day.
   const sunState: SunState = { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 };
-  /** Sets the light that depends on both the settings and the daylight. */
+  /** Sets the light that depends on both the settings and the time of day. */
   const applyDaylight = () => {
-    const lampShare = THREE.MathUtils.lerp(1, SUNLIT_LAMP_SHARE, sunState.strength);
+    const lampShare = THREE.MathUtils.lerp(LAMP_SHARE_UNLIT, LAMP_SHARE_SUNLIT, sunState.strength);
     const fillGain = THREE.MathUtils.lerp(1, SUNLIT_FILL_GAIN, sunState.strength);
     const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
     // Inverse-square falloff, so every tank size gets the same light on its floor.
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
+    mirrors.setLamp(settings.lamp * lampShare);
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
+    scene.userData.billboardLight =
+      (fillLight(settings.lamp) / fillLight(DEFAULT_SETTINGS.lamp)) * lampShare +
+      SUN_ON_BILLBOARDS * sunState.strength;
     waterTint.setDaylight(sunState.daylight, sunState.strength);
   };
   const setTimeOfDay = (time: number) => {
@@ -182,10 +196,10 @@ export function createTankScene(ctx: {
     },
     applySettings(s) {
       settings = s;
-      shafts.setLamp(s.lamp);
+      lampGain.setScalar(lampShaftGain(d, lampHeight, s.lamp));
+      sun.setClarity(s.clarity);
       waterTint.update(s);
       specks.applySettings(s);
-      mirrors.setLamp(s.lamp);
       applyDaylight();
     },
     dispose() {
