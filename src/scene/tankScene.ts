@@ -2,10 +2,14 @@ import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { backgroundColour, createGlass } from '../decor/glass';
+import { createFishMesh } from '../fish/fishMesh';
+import { SPECIES } from '../fish/species';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
+import { createFishSim } from '../sim/fishMotion';
 import { bubbleSources, layoutDecor } from '../sim/layout';
 import { createLean } from '../sim/lean';
+import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
 import { cameraFrame, tankDims } from '../sim/tank';
@@ -19,7 +23,7 @@ import { createShafts, LAYER_SHAFTS } from '../water/shafts';
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { fillLight, LAMP_COLOUR } from './lamp';
-import { createDecorStandIns, createFishStandIns } from './standIns';
+import { createDecorStandIns, createSecondFishStandIn, SECOND_FISH_SPEC } from './standIns';
 
 /** The camera drifts this far to each side and back once per period. */
 const DRIFT_METRES = 0.01;
@@ -31,6 +35,8 @@ const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
 const LAMP_FLOOR_LIGHT_FULL = 9;
+/** Seed of the fish's wandering. */
+const FISH_SEED = 1;
 
 export type TankScene = {
   scene: THREE.Scene;
@@ -71,6 +77,8 @@ export function createTankScene(ctx: {
   renderer: THREE.WebGPURenderer;
   quality: Quality;
   settings: Settings;
+  /** The loaded angelfish model; disposing the tank frees its textures, which three uploads again if reused. */
+  angelfish: THREE.Group;
 }): TankScene {
   const d = tankDims(ctx.settings.size);
   const frame = cameraFrame(d);
@@ -114,7 +122,13 @@ export function createTankScene(ctx: {
   const leanNodes = createLeanNodes(d);
   const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
-  contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d, sway), createFishStandIns(d), keyLight);
+  const decor = layoutDecor(ctx.settings.size);
+  contents.add(glass, createDecorStandIns(decor, d, sway), keyLight);
+
+  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
+  const angelfish = createFishMesh(ctx.angelfish, SPECIES.angelfish, 1, waterTint);
+  const second = createSecondFishStandIn();
+  contents.add(second);
 
   const bubbles = createBubbles(d, sources, leanNodes);
   const specks = createSpecks(d, sources, leanNodes);
@@ -131,13 +145,13 @@ export function createTankScene(ctx: {
   // The time of the last frame drawn, for the motion of the bubbles, specks and plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, ...mirrors.objects]) {
+  for (const root of [contents, angelfish.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, angelfish.object, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the surface, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
@@ -154,11 +168,16 @@ export function createTankScene(ctx: {
     step(dt, pointer) {
       stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? stir.state.tap);
       lean.step(dt, stir.state, stir.previous);
-      // The fish stand-ins hold still.
       ripples.stir(stir.state);
       ripples.step(dt);
+      fishSim.step(dt);
     },
     update(alpha, time) {
+      angelfish.write(fishSim.fish, fishSim.previous, alpha);
+      const a = fishSim.previous[1]!, b = fishSim.fish[1]!;
+      second.position.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
+      second.rotation.set(0, a.yaw + (b.yaw - a.yaw) * alpha, a.pitch + (b.pitch - a.pitch) * alpha, 'YZX');
+      second.updateMatrix();
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
@@ -191,6 +210,7 @@ export function createTankScene(ctx: {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      angelfish.dispose();
       mirrors.dispose();
       shafts.dispose();
       caustics.dispose();

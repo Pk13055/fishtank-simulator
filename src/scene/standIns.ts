@@ -13,6 +13,7 @@ import {
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { Sway } from '../flora/sway';
+import type { FishSpec } from '../sim/fishMotion';
 import { groundHeight, type Placement } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
@@ -267,25 +268,14 @@ function createFish(length: number, deep: number, skin: THREE.Material, tailSkin
   return fish;
 }
 
-/** The two stand-in fish: a yellow and blue one about 12 cm long, and a smaller orange one. */
-export function createFishStandIns(d: TankDims): THREE.Group {
-  const heroSkin = new THREE.MeshStandardNodeMaterial({ roughness: 0.35 });
-  // On the unit sphere of the body, `positionGeometry.x` runs from -1 at the tail to 1 at the nose.
-  heroSkin.colorNode = mix(color(0x1b3fa8), color(0xf5c518), smoothstep(-0.45, -0.25, positionGeometry.x));
-  const heroTail = new THREE.MeshStandardNodeMaterial({ color: 0x1b3fa8, roughness: 0.35 });
-  const hero = createFish(0.12, 0.55, heroSkin, heroTail);
-  hero.position.set(d.width * 0.27, d.height * 0.68, 0);
-  hero.rotation.y = -0.2;
+/** How the second fish swims: the smaller one that keeps the angelfish company until its model arrives. */
+export const SECOND_FISH_SPEC: FishSpec = { length: 0.07, cruise: 0.06, maxTurn: 1.8, depthBand: [0.2, 0.55] };
 
-  const secondSkin = new THREE.MeshStandardNodeMaterial({ roughness: 0.35 });
+/** The stand-in for the second fish, orange with a white band, facing +x. */
+export function createSecondFishStandIn(): THREE.Group {
+  const skin = new THREE.MeshStandardNodeMaterial({ roughness: 0.35 });
   const stripe = smoothstep(0.36, 0.42, positionGeometry.x).mul(smoothstep(0.62, 0.56, positionGeometry.x));
-  secondSkin.colorNode = mix(color(0xee8a1c), color(0xf2f2ee), stripe);
-  const secondTail = new THREE.MeshStandardNodeMaterial({ color: 0xee8a1c, roughness: 0.35 });
-  const second = createFish(0.09, 0.4, secondSkin, secondTail);
-  second.position.set(-d.width * 0.075, d.height * 0.5, d.depth * 0.15);
-  second.rotation.y = -0.35;
-
-  const group = new THREE.Group();
-  group.add(hero, second);
-  return group;
+  skin.colorNode = mix(color(0xee8a1c), color(0xf2f2ee), stripe);
+  const tailSkin = new THREE.MeshStandardNodeMaterial({ color: 0xee8a1c, roughness: 0.35 });
+  return createFish(SECOND_FISH_SPEC.length, 0.4, skin, tailSkin);
 }
