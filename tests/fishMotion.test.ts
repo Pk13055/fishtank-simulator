@@ -176,3 +176,21 @@ test('tall, short fish keep their height apart, not only their length', () => {
   }
   expect(apart).toBeGreaterThan(tall.height!);
 });
+
+test('decor with only a sliver of water past it is swum over, not around', () => {
+  const d = tankDims(130);
+  const fish: FishSpec = { length: 0.1, cruise: 0.05, maxTurn: 1.5, depthBand: [0.2, 0.5] };
+  // A wide, tall ornament in mid tank, leaving 1 cm (a tenth of the fish's length) in front of it and behind.
+  const radius = d.depth / 2 - fish.length * 0.55 - (fish.length * 0.5 + 0.004) - 0.01;
+  const ornament = { id: 'volcano' as const, x: 0, z: 0, rotY: 0, height: 0.3, radius };
+  for (let seed = 1; seed <= 3; seed++) {
+    const sim = createFishSim([fish], d, [ornament], createRng(seed));
+    let lowest = 9;
+    for (let i = 0; i < 18000; i++) {
+      sim.step(DT);
+      lowest = Math.min(lowest, sim.fish[0].y);
+    }
+    // Everywhere in the tank, not only over the ornament.
+    expect(lowest).toBeGreaterThan(ornament.height);
+  }
+});

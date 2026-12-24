@@ -117,7 +117,7 @@ export function createTankScene(ctx: {
   contents.add(glass, createDecorStandIns(decor, d), keyLight);
 
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
-  const angelfish = createFishMesh(ctx.angelfish, SPECIES.angelfish, 1);
+  const angelfish = createFishMesh(ctx.angelfish, SPECIES.angelfish, 1, waterTint);
   const second = createSecondFishStandIn();
   contents.add(second);
 
@@ -128,7 +128,7 @@ export function createTankScene(ctx: {
   // The time of the last frame drawn, for the motion of the bubbles and specks since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, ...mirrors.objects]) {
+  for (const root of [contents, angelfish.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;

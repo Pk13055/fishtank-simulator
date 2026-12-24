@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import type { FishState } from '../sim/fishMotion';
-import { createFishMaterial, FISH_INSTANCE_ATTRIBUTES } from './fishMaterial';
+import { type FishState, LENGTHS_PER_BEAT } from '../sim/fishMotion';
+import type { WaterTint } from '../water/waterTint';
+import { createFishMaterial, FISH_INSTANCE_ATTRIBUTES, SWIM_PHASE_PERIOD } from './fishMaterial';
 import type { Species } from './species';
 
 /** Numbers per instance: this frame's pose and shape, then the last frame's. */
@@ -42,7 +43,9 @@ function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
 }
 
 /** `count` fish of one species, from its loaded model (`gltf` is the loaded scene, which is left unchanged). */
-export function createFishMesh(gltf: THREE.Group, species: Species, count: number): FishMesh {
+export function createFishMesh(gltf: THREE.Group, species: Species, count: number, water: WaterTint): FishMesh {
+  /** Turns the simulation's swim phase into the drawn one: see `beatsPerMetre`. */
+  const beatScale = species.wave.beatsPerMetre * LENGTHS_PER_BEAT * species.spec.length;
   const instances = new THREE.InstancedInterleavedBuffer(new Float32Array(count * INSTANCE_STRIDE), INSTANCE_STRIDE);
   instances.setUsage(THREE.DynamicDrawUsage);
   const data = instances.array as Float32Array;
@@ -62,14 +65,17 @@ export function createFishMesh(gltf: THREE.Group, species: Species, count: numbe
     FISH_INSTANCE_ATTRIBUTES.forEach((name, i) => {
       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(instances, 4, i * 4));
     });
-    const material = createFishMaterial(source, species);
+    const material = createFishMaterial(source, species, water);
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = part.name;
     mesh.count = count;
     // The shader places the fish, so the geometry's bounds say nothing about where they are.
     mesh.frustumCulled = false;
-    mesh.castShadow = true;
+    // A clear fin would throw a shadow as solid as the body's.
+    mesh.castShadow = !material.transparent;
+    // Blended parts go after the bubbles and specks, which are mostly behind the fish.
+    if (material.transparent) mesh.renderOrder = 1;
     mesh.receiveShadow = true;
     object.add(mesh);
     geometries.push(geometry);
@@ -90,7 +96,8 @@ export function createFishMesh(gltf: THREE.Group, species: Species, count: numbe
         data[at + 2] = a.z + (b.z - a.z) * alpha;
         data[at + 3] = a.yaw + (b.yaw - a.yaw) * alpha;
         data[at + 4] = a.pitch + (b.pitch - a.pitch) * alpha;
-        data[at + 5] = a.swimPhase + (b.swimPhase - a.swimPhase) * alpha;
+        // Wrapped here, where it is exact: the shader's 32-bit floats lose a large phase's fraction.
+        data[at + 5] = ((a.swimPhase + (b.swimPhase - a.swimPhase) * alpha) * beatScale) % SWIM_PHASE_PERIOD;
         data[at + 6] = a.bend + (b.bend - a.bend) * alpha;
         data[at + 7] = species.spec.length;
         // The first frame has no frame before it.

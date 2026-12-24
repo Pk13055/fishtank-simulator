@@ -5,15 +5,19 @@ import {
   cos,
   float,
   Fn,
+  materialAO,
   materialColor,
   max,
   mix,
   normalLocal,
+  normalView,
   positionGeometry,
   positionPrevious,
+  positionViewDirection,
+  positionWorld,
+  renderGroup,
   reflectVector,
   saturation,
-  screenCoordinate,
   sin,
   smoothstep,
   texture,
@@ -24,7 +28,8 @@ import {
   vec4,
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { bayer16 } from 'three/addons/tsl/math/Bayer.js';
+import { DEFAULT_FILL } from '../scene/lamp';
+import type { WaterTint } from '../water/waterTint';
 import type { Species } from './species';
 
 /**
@@ -43,6 +48,8 @@ const BEND_CURVE = 0.32;
 const BEND_HEAD_SHARE = 0.35;
 /** Radians of roll into the tightest turn. */
 const BANK = 0.09;
+/** The swim phase comes wrapped at this. The shader may multiply it only by whole tenths, which this leaves unbroken. */
+export const SWIM_PHASE_PERIOD = 20 * Math.PI;
 /** Ripple along the dorsal, anal and tail fins: sweep at the very edge, waves along the body. */
 const FIN_RIPPLE = 0.011;
 const FIN_RIPPLE_WAVES = 2.3;
@@ -54,11 +61,30 @@ const PECTORAL_FAN = 0.014;
 const PECTORAL_STAND_OFF = 0.35;
 /** Length of a pectoral along x, for the slope its swing gives the surface. */
 const PECTORAL_SPAN = 0.1;
-/** How much of a pectoral's rim is left out, and how far its painted ridges are flattened toward a plain sheet. */
-const PECTORAL_CLEARNESS = 0.22;
+/** How far a pectoral's modelled ridges are flattened toward a plain sheet. */
 const PECTORAL_FLATNESS = 0.6;
+/** The soft rays drawn across a pectoral's fan, and how opaque it is: at the fleshy root, along a ray and between. */
+const PECTORAL_RAY_COUNT = 7;
+const PECTORAL_ROOT_OPACITY = 0.95;
+const PECTORAL_RAY_OPACITY = 0.66;
+const PECTORAL_MEMBRANE_OPACITY = 0.16;
 /** Brightness of the tank's bounce light on the fish, as a share of its colour, per unit of environment intensity. */
 const TANK_BOUNCE = 0.45;
+/**
+ * How far the bounce light takes on the water's colour, in clear and in murky water. Clear water is so blue that
+ * more would turn the orange skin olive.
+ */
+const BOUNCE_TINT_CLEAR = 0.04;
+const BOUNCE_TINT_MURKY = 0.75;
+/** At this environment intensity and below there is no bounce light or catch-light, so no fish glows at night. */
+const NIGHT_FILL = 0.25;
+/** How strongly a light behind the fish catches its outline, as a share of what shines through a thin fin. */
+const BACK_RIM = 0.7;
+/**
+ * Thin parts look up their shadow this far from where they are, up and back toward the sun and the lamp. A fin
+ * would otherwise shade its own viewer-facing side from the light that shines through it.
+ */
+const THIN_SHADOW_OFFSET = vec3(0, 0.006, -0.008);
 /** Brightness of the catch-light in the eye, per unit of environment intensity. */
 const CATCH_LIGHT = 1.35;
 
@@ -82,9 +108,9 @@ const aboutZ = (v: THREE.Node<'vec3'>, angle: THREE.Node<'float'>) => {
  * The vertex and its normal in one frame's pose: a travelling wave that grows toward the tail, a curve into
  * turns, fin flutter, then bank, pitch, yaw and place. `masks` is the model's `color` attribute.
  */
-function swim(wave: Species['wave'], length: number, masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
+function swim(wave: Species['wave'], masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
   const pitch = shape.x, bend = shape.z, scale = shape.w;
-  const phase = shape.y.mul(wave.beatsPerMetre * 0.7 * length);
+  const phase = shape.y;
   const finEdge = masks.r, pectoral = masks.b;
   const at = positionGeometry;
   const fromNose = float(0.5).sub(at.x);
@@ -140,11 +166,11 @@ const writesMotion = (builder: THREE.NodeBuilder) =>
 function swimPosition(species: Species, masks: Masks): THREE.Node<'vec3'> {
   const [pose, shape, posePrevious, shapePrevious] = FISH_INSTANCE_ATTRIBUTES.map((name) => attribute(name, 'vec4'));
   return Fn((_inputs: unknown, builder: THREE.NodeBuilder) => {
-    const now = swim(species.wave, species.spec.length, masks, pose!, shape!);
+    const now = swim(species.wave, masks, pose!, shape!);
     normalLocal.assign(now.normal);
     // Only a pass with a velocity output reads it, as with three's own instancing.
     if (writesMotion(builder)) {
-      positionPrevious.assign(swim(species.wave, species.spec.length, masks, posePrevious!, shapePrevious!).position);
+      positionPrevious.assign(swim(species.wave, masks, posePrevious!, shapePrevious!).position);
     }
     return now.position;
   })() as THREE.Node<'vec3'>;
@@ -161,19 +187,33 @@ function livingColour(scan: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
   return mix(skin, lines, bluish).max(0);
 }
 
-/** The scene's environment intensity, which follows the lamp setting. */
-const environmentLevel = () => uniform(1).onRenderUpdate(({ scene }) => scene!.environmentIntensity);
+/**
+ * The scene's environment intensity, which follows the lamp and changes through the day, faded out toward night:
+ * for light that is added to the fish and not traced from a lamp. In the render group, as the water tint is, so
+ * that a change reaches every material.
+ */
+const addedLightLevel = () =>
+  uniform(1)
+    .setGroup(renderGroup)
+    .onRenderUpdate(
+      ({ scene }) =>
+        scene!.environmentIntensity * THREE.MathUtils.smoothstep(scene!.environmentIntensity, NIGHT_FILL, DEFAULT_FILL),
+    );
 
 /**
  * The light that a tank throws back from its gravel, glass and water onto everything in it, which the one lamp
- * above leaves out: without it the flanks, the side the viewer sees, are far darker than in a real tank.
+ * above leaves out: without it the flanks, the side the viewer sees, are far darker than in a real tank. It has
+ * come through the water, so it takes on some of the water's colour.
  */
-function tankBounce(colour: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
-  return colour.mul(environmentLevel()).mul(TANK_BOUNCE);
+function tankBounce(colour: THREE.Node<'vec3'>, water: WaterTint): THREE.Node<'vec3'> {
+  const scatter = water.colourNode;
+  const hue = scatter.div(max(max(scatter.r, scatter.g), max(scatter.b, 1e-4)));
+  const tint = mix(float(BOUNCE_TINT_MURKY), float(BOUNCE_TINT_CLEAR), water.clarityNode);
+  return colour.mul(mix(vec3(1), hue, tint)).mul(addedLightLevel()).mul(TANK_BOUNCE);
 }
 
-/** Wet, slightly iridescent skin that lets the lamp through where it is thin (the green mask). */
-function createSkin(source: THREE.MeshStandardMaterial, species: Species): THREE.MeshSSSNodeMaterial {
+/** Wet, slightly iridescent skin that lets light through where it is thin (the green mask) and along its outline. */
+function createSkin(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
   const material = new THREE.MeshSSSNodeMaterial({
     map: source.map,
@@ -187,53 +227,59 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species): THREE
     iridescenceIOR: 1.33,
   });
   material.normalScale.copy(source.normalScale);
-  material.iridescenceThicknessMinimum = 180;
   material.iridescenceThicknessMaximum = 420;
   const colour = livingColour(materialColor.rgb);
   material.colorNode = colour;
-  material.emissiveNode = tankBounce(colour);
-  letLightThrough(material, colour.mul(masks.g));
+  material.emissiveNode = tankBounce(colour, water).mul(materialAO);
+  // Seen edge on, the outline is thin enough for a light behind the fish to catch it.
+  const rim = normalView.dot(positionViewDirection).saturate().oneMinus().pow(3).mul(BACK_RIM);
+  letLightThrough(material, colour, masks.g);
+  // The rim is added after: the body keeps its true shadows.
+  material.thicknessColorNode = colour.mul(max(masks.g, rim));
   material.positionNode = swimPosition(species, masks);
   return material;
 }
 
-/** Adds the light that shines through a thin fin, brightest looking toward the lamp. */
-function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THREE.Node<'vec3'>): void {
-  material.thicknessColorNode = colour;
+/**
+ * Adds the light that shines through from behind, brightest looking toward its source. Kept low enough that the
+ * sun behind the tank, several times as strong as the lamp, makes the fins glow without burning out.
+ */
+function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THREE.Node<'vec3'>, thinness: THREE.Node<'float'>): void {
+  material.receivedShadowPositionNode = positionWorld.add(THIN_SHADOW_OFFSET.mul(thinness));
+  material.thicknessColorNode = colour.mul(thinness);
   material.thicknessDistortionNode = float(0.3);
-  material.thicknessAmbientNode = float(0.12);
-  material.thicknessAttenuationNode = float(0.35);
+  material.thicknessAmbientNode = float(0.2);
+  material.thicknessAttenuationNode = float(0.18);
   material.thicknessPowerNode = float(3);
   material.thicknessScaleNode = float(1.5);
 }
 
 /**
- * The pectorals are see-through, more so toward the rim, but drawn opaque with pixels left out in a fine
- * pattern, so that they keep their place in the depth and motion passes.
+ * The pectorals: a clear membrane on a few soft rays. They are blended, so they write no depth and no motion
+ * vectors.
  */
-function createPectoral(source: THREE.MeshStandardMaterial, species: Species): THREE.MeshSSSNodeMaterial {
+function createPectoral(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
-  const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.6, side: source.side });
-  const map = source.map!;
-  const sharp = texture(map);
-  // A blurrier copy mixed in softens the hard stripes of the painted rays.
-  const soft = texture(map).bias(float(2.5));
-  const root = smoothstep(0.02, 0.5, masks.r).oneMinus();
-  // The root takes the flank's orange, so the fin grows out of the skin.
-  const colour = livingColour(mix(mix(sharp.rgb, soft.rgb, 0.4), vec3(0.5, 0.24, 0.035), root.mul(0.7)));
+  const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.6, side: source.side, transparent: true, depthWrite: false });
+  // On a pectoral the red mask runs from the root to the rim, and u runs across the fan.
+  const outward = masks.r;
+  const ray = cos(uv().x.mul(PECTORAL_RAY_COUNT).sub(0.5).mul(TWO_PI)).mul(0.5).add(0.5).pow(3);
+  const root = smoothstep(0.03, 0.4, outward).oneMinus();
+  // A blurred copy of the painted fin, which leaves out its hard stripes. The root takes the flank's orange.
+  const painted = texture(source.map!).bias(float(3)).rgb;
+  const colour = livingColour(mix(painted, vec3(0.5, 0.24, 0.035), root.mul(0.7))).mul(mix(float(0.9), float(1.3), ray));
   material.colorNode = colour;
-  material.emissiveNode = tankBounce(colour);
-  // The texture's alpha is highest (0.98) along the rays; widening the drop from that keeps them when the membrane thins.
-  const opacity = sharp.a
-    .sub(float(0.98).sub(sharp.a).max(0))
-    .sub(smoothstep(0.05, 1, masks.r).mul(PECTORAL_CLEARNESS));
-  material.maskNode = opacity.greaterThan(bayer16(screenCoordinate).r);
-  letLightThrough(material, colour.mul(masks.g));
+  material.emissiveNode = tankBounce(colour, water);
+  // The membrane clears toward the rim; the rays stay, and end softly.
+  const membrane = mix(float(2.5 * PECTORAL_MEMBRANE_OPACITY), float(PECTORAL_MEMBRANE_OPACITY), smoothstep(0.1, 0.8, outward));
+  const fan = mix(membrane, float(PECTORAL_RAY_OPACITY), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
+  material.opacityNode = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
 }
 
-function createEye(source: THREE.MeshStandardMaterial, species: Species): THREE.MeshPhysicalNodeMaterial {
+function createEye(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshPhysicalNodeMaterial {
   const material = new THREE.MeshPhysicalNodeMaterial({
     map: source.map,
     roughness: source.roughness,
@@ -244,13 +290,17 @@ function createEye(source: THREE.MeshStandardMaterial, species: Species): THREE.
   });
   // A small catch-light, from the bright room in front of the glass, is what makes an eye look alive.
   const glint = reflectVector.dot(vec3(-0.25, 0.55, 0.8).normalize()).max(0).pow(220);
-  material.emissiveNode = tankBounce(materialColor.rgb).add(glint.mul(environmentLevel()).mul(CATCH_LIGHT));
+  material.emissiveNode = tankBounce(materialColor.rgb, water).add(glint.mul(addedLightLevel()).mul(CATCH_LIGHT));
   material.positionNode = swimPosition(species, vec4(0));
   return material;
 }
 
 /** The node material that stands in for one of the model's loaded materials. */
-export function createFishMaterial(source: THREE.MeshStandardMaterial, species: Species): THREE.MeshPhysicalNodeMaterial {
-  if (source.name === 'angelfish_eye') return createEye(source, species);
-  return source.name === 'angelfish_fin' ? createPectoral(source, species) : createSkin(source, species);
+export function createFishMaterial(
+  source: THREE.MeshStandardMaterial,
+  species: Species,
+  water: WaterTint,
+): THREE.MeshPhysicalNodeMaterial {
+  if (source.name === 'angelfish_eye') return createEye(source, species, water);
+  return source.name === 'angelfish_fin' ? createPectoral(source, species, water) : createSkin(source, species, water);
 }

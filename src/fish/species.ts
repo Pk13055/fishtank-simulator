@@ -10,8 +10,8 @@ export type Species = {
     /** Wavelengths of the travelling wave along the body. */
     waves: number;
     /**
-     * Tail beats per metre travelled. The simulation beats once per 0.7 body lengths plus a slow idle stroke;
-     * the drawn beat is scaled from that, idle stroke included.
+     * Tail beats per metre travelled. The simulation beats once per `LENGTHS_PER_BEAT` body lengths plus a slow
+     * idle stroke; the drawn beat is scaled from that, idle stroke included.
      */
     beatsPerMetre: number;
   };

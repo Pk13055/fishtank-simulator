@@ -57,6 +57,8 @@ type Intent = {
   heldSeconds: number;
 };
 
+/** Body lengths a fish travels for each tail beat, on top of its slow idle stroke. */
+export const LENGTHS_PER_BEAT = 0.7;
 const MAX_PITCH = 0.4;
 const MAX_PITCH_RATE = 0.6;
 /** How quickly turn rates build up, in multiples of the fastest rate per second. */
@@ -342,8 +344,8 @@ export function createFishSim(
     f.y += hy * f.speed * dt;
     f.z += hz * f.speed * dt;
 
-    // Beats per second: a slow idle stroke, plus one beat for each 0.7 body lengths travelled.
-    f.swimPhase += 2 * Math.PI * (0.6 + f.speed / (0.7 * spec.length)) * dt;
+    // Beats per second: a slow idle stroke, plus the beats that carry the fish forward.
+    f.swimPhase += 2 * Math.PI * (0.6 + f.speed / (LENGTHS_PER_BEAT * spec.length)) * dt;
     f.bend += (intent.yawRate / spec.maxTurn - f.bend) * Math.min(1, 4 * dt);
   }
 
