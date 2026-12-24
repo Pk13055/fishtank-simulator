@@ -1,6 +1,6 @@
 # First tank: design
 
-Status: draft, awaiting approval. Date: 2026-12-24.
+Status: approved by the owner on 2026-12-24.
 
 "Decided" means the project owner said it. "Call" means it was filled in for them and is open to correction.
 
