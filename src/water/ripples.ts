@@ -215,7 +215,7 @@ export function createRipples(
     stir(s) {
       stirFrom.value.copy(stirTo.value);
       stirTo.value.set(s.x, s.z);
-      // The push is proportional to the length of path, so the trail is as deep at any frame's pace.
+      // The push is proportional to the length of path, so the trail is as deep however far one step goes.
       const path = stirFrom.value.distanceTo(stirTo.value) / stirRadius;
       // Its root, so that a slow movement, whose waves run off ahead of it, still shows.
       stirRise.value = (-STIR_DEPTH * stirScale * Math.sqrt(s.strength) * path) / STIR_SAMPLES;
