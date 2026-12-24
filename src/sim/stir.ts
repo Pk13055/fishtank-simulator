@@ -13,6 +13,9 @@ export type StirState = {
   strength: number;
   /** Counts clicks. */
   tap: number;
+  /** Where the pointer is, or was last: the finger trails it, but a click lands here. */
+  aimX: number;
+  aimZ: number;
 };
 
 /** Seconds for the finger to close most of the way on the pointer, and for its velocity to follow. */
@@ -63,7 +66,7 @@ export function createStir(d: TankDims): {
 } {
   // A smaller tank is stirred at smaller speeds, so the same movement of the mouse does the same.
   const scale = d.width / tankDims(130).width;
-  const state: StirState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, strength: 0, tap: 0 };
+  const state: StirState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, strength: 0, tap: 0, aimX: 0, aimZ: 0 };
   const previous: StirState = { ...state };
   /** Where the finger is heading: the pointer's last place in the tank. */
   const aim: Vec3 = { x: 0, y: 0, z: 0 };
@@ -88,6 +91,8 @@ export function createStir(d: TankDims): {
       }
       present = target !== null;
       state.tap = clicks;
+      state.aimX = aim.x;
+      state.aimZ = aim.z;
 
       const follow = 1 - Math.exp(-dt / FOLLOW_SECONDS);
       let dx = (aim.x - state.x) * follow;

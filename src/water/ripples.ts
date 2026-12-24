@@ -52,14 +52,28 @@ const BIG_PUSH_SLOTS = 3;
  * glinting.
  */
 const STIR_RADIUS = 0.06;
-const STIR_DEPTH = 0.003;
+const STIR_DEPTH = 0.0022;
 /** Points along the finger's path of one step at which the push is laid down, so a swipe leaves no dots. */
 const STIR_SAMPLES = 6;
 /** A click's drop in the 130 cm tank: radius and depth (metres), and the steps it takes to sink. */
 const TAP_RADIUS = 0.05;
-const TAP_DEPTH = 0.0045;
+const TAP_DEPTH = 0.0033;
 const TAP_STEPS = 10;
 const TAP_SLOTS = 2;
+/** Seconds for the light's copy of the stir to fade to 1/e, on top of the water's own decay. */
+const STIR_LIGHT_DECAY_SECONDS = 1.5;
+/**
+ * A slow finger's waves run off ahead of it and would not show in the light, so the light's copy is pushed this
+ * many times `STIR_DEPTH` more when the finger moves little in a step: under `STIR_SLOW_TRAVEL` metres in the
+ * 130 cm tank, falling away steeply above, so that a swipe gets next to none of it.
+ */
+const STIR_LIGHT_SLOW_BOOST = 6;
+const STIR_SLOW_TRAVEL = 0.004;
+/**
+ * Metres to each side over which the light's slope is taken: wider than a texel, to leave out the finest waves,
+ * which the light would magnify into a shimmering hatch.
+ */
+const STIR_SLOPE_SPAN = 0.012;
 
 /** The filter outlet: its place as fractions of the width and depth from the centre (back right). */
 const OUTLET_X = 0.36;
@@ -74,6 +88,8 @@ export type Ripples = {
   heightTexture: THREE.Texture;
   /** Upward unit normal of the water surface at world (x, z). */
   normalAt(xz: THREE.Node<'vec2'>): THREE.Node<'vec3'>;
+  /** Slope (dh/dx, dh/dz) at world (x, z) of the waves made by the stir and the clicks alone, for the light. */
+  stirSlopeAt(xz: THREE.Node<'vec2'>): THREE.Node<'vec2'>;
   /** Pushes the water along the finger's path since the last call, and drops into it for a new click. */
   stir(s: StirState): void;
   step(dt: number): void;
@@ -86,9 +102,10 @@ export function createRipples(
   resolution: number,
   sources: readonly BubbleSource[],
 ): Ripples {
-  const options = { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false };
-  // Red is the height now, green the height one pass ago. A step makes an even number of passes,
-  // so the latest heights always end up in `current`.
+  const options = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false };
+  // Red is the height now, green the height one pass ago. Blue and alpha are the same for a second sheet that
+  // only the stir and the clicks move, so that the light can follow them without the rest of the ripples.
+  // A step makes an even number of passes, so the latest heights always end up in `current`.
   const current = new THREE.RenderTarget(resolution, resolution, options);
   const other = new THREE.RenderTarget(resolution, resolution, options);
 
@@ -99,6 +116,7 @@ export function createRipples(
   const courant = uniform(new THREE.Vector2()).setName('rippleCourant');
   const motionKept = uniform(1).setName('rippleMotionKept');
   const levelKept = uniform(1).setName('rippleLevelKept');
+  const stirKept = uniform(1).setName('rippleStirKept');
   /** A soft bump rising into the surface: a drop, or the push of an arriving bubble. */
   const createBump = (name: string) => ({
     centre: uniform(new THREE.Vector2()).setName(`${name}Centre`),
@@ -120,12 +138,14 @@ export function createRipples(
   const stirRadius = STIR_RADIUS * Math.sqrt(stirScale);
   const stirFrom = uniform(new THREE.Vector2()).setName('rippleStirFrom');
   const stirTo = uniform(new THREE.Vector2()).setName('rippleStirTo');
-  /** How far this pass lifts the water at each point of the path. */
+  /** How far this pass lifts the water, and the light's copy of it, at each point of the path. */
   const stirRise = uniform(0).setName('rippleStirRise');
+  const stirLightRise = uniform(0).setName('rippleStirLightRise');
   const outletRise = uniform(0).setName('rippleOutletRise');
 
   const here = texture(current.texture, uv());
-  const neighbour = (x: number, y: number) => here.sample(uv().add(vec2(x * texel, y * texel))).r;
+  const neighbour = (x: number, y: number) => here.sample(uv().add(vec2(x * texel, y * texel)));
+  const around = [neighbour(-1, 0), neighbour(1, 0), neighbour(0, -1), neighbour(0, 1)] as const;
   const place = uv().sub(0.5).mul(vec2(d.width, d.depth));
   /** A soft bump with a shallow ring around it, so that it adds no water overall. */
   const bump = (centre: THREE.Node<'vec2'>, radius: THREE.Node<'float'>) => {
@@ -134,21 +154,35 @@ export function createRipples(
     return float(1).sub(r2).mul(exp(r2.negate()));
   };
 
+  /** The wave equation over one pass, without pushes, for a sheet now at `now`, at `before` one pass ago. */
+  const wave = (now: THREE.Node<'float'>, before: THREE.Node<'float'>, [left, right, down, up]: THREE.Node<'float'>[]) => {
+    const spreadX = left!.add(right!).sub(now.mul(2)).mul(courant.x);
+    const spreadZ = down!.add(up!).sub(now.mul(2)).mul(courant.y);
+    return now.add(now.sub(before).mul(motionKept)).add(spreadX).add(spreadZ);
+  };
   const height = here.r;
-  const spreadX = neighbour(-1, 0).add(neighbour(1, 0)).sub(height.mul(2)).mul(courant.x);
-  const spreadZ = neighbour(0, -1).add(neighbour(0, 1)).sub(height.mul(2)).mul(courant.y);
   const outlet = bump(vec2(OUTLET_X * d.width, OUTLET_Z * d.depth), float(OUTLET_RADIUS)).mul(outletRise);
-  const next = height.add(height.sub(here.g).mul(motionKept)).add(spreadX).add(spreadZ).add(outlet).mul(levelKept);
+  const next = wave(height, here.g, around.map((one) => one.r))
+    .add(outlet)
+    .mul(levelKept);
   // Bumps move both heights, so they displace the water without giving it a speed.
-  const stirred = Array.from({ length: STIR_SAMPLES }, (_, i) =>
+  const path = Array.from({ length: STIR_SAMPLES }, (_, i) =>
     bump(mix(stirFrom, stirTo, (i + 0.5) / STIR_SAMPLES), float(stirRadius)),
-  )
-    .reduce((sum, one) => sum.add(one))
-    .mul(stirRise);
-  const lifted = bumps.map((one) => bump(one.centre, one.radius).mul(one.rise)).reduce((sum, one) => sum.add(one), stirred);
+  ).reduce((sum, one) => sum.add(one));
+  const stirred = path.mul(stirRise);
+  const lift = (some: typeof bumps, onto: THREE.Node<'float'>) =>
+    some.reduce((sum, one) => sum.add(bump(one.centre, one.radius).mul(one.rise)), onto);
+  const lifted = lift(bumps, stirred);
+  const stirLifted = lift(taps, path.mul(stirLightRise));
+  const stirNext = wave(here.b, here.a, around.map((one) => one.b)).mul(levelKept);
 
   const material = new THREE.NodeMaterial();
-  material.fragmentNode = vec4(next.add(lifted), height.add(lifted), 0, 1);
+  material.fragmentNode = vec4(
+    next.add(lifted),
+    height.add(lifted),
+    stirNext.add(stirLifted).mul(stirKept),
+    here.b.add(stirLifted).mul(stirKept),
+  );
   material.blending = THREE.NoBlending;
   const quad = new THREE.QuadMesh(material);
 
@@ -158,6 +192,7 @@ export function createRipples(
     courant.value.set((travel / dx) ** 2, (travel / dz) ** 2);
     motionKept.value = Math.exp(-passSeconds / MOTION_DECAY_SECONDS);
     levelKept.value = Math.exp(-passSeconds / LEVEL_DECAY_SECONDS);
+    stirKept.value = Math.exp(-passSeconds / STIR_LIGHT_DECAY_SECONDS);
 
     const previousTarget = renderer.getRenderTarget();
     for (let pass = 0; pass < passes; pass++) {
@@ -167,6 +202,7 @@ export function createRipples(
       quad.render(renderer);
       for (const one of bumps) one.rise.value = 0;
       stirRise.value = 0;
+      stirLightRise.value = 0;
     }
     renderer.setRenderTarget(previousTarget);
   }
@@ -203,25 +239,39 @@ export function createRipples(
     push.stepsDone = 0;
   });
 
+  /** The sheet at world (x, z), moved by whole texels. */
+  const sampleAt = (xz: THREE.Node<'vec2'>, x: number, y: number) =>
+    texture(current.texture, xz.div(vec2(d.width, d.depth)).add(0.5).add(vec2(x * texel, y * texel)));
+
   return {
     heightTexture: current.texture,
     normalAt(xz) {
-      const at = xz.div(vec2(d.width, d.depth)).add(0.5);
-      const sample = (x: number, y: number) => texture(current.texture, at.add(vec2(x * texel, y * texel))).r;
-      const slopeX = sample(1, 0).sub(sample(-1, 0)).div(2 * dx);
-      const slopeZ = sample(0, 1).sub(sample(0, -1)).div(2 * dz);
+      const slopeX = sampleAt(xz, 1, 0).r.sub(sampleAt(xz, -1, 0).r).div(2 * dx);
+      const slopeZ = sampleAt(xz, 0, 1).r.sub(sampleAt(xz, 0, -1).r).div(2 * dz);
       return vec3(slopeX.negate(), 1, slopeZ.negate()).normalize();
+    },
+    stirSlopeAt(xz) {
+      // At least a texel to each side.
+      const spanX = Math.max(1, STIR_SLOPE_SPAN / dx);
+      const spanZ = Math.max(1, STIR_SLOPE_SPAN / dz);
+      const slopeX = sampleAt(xz, spanX, 0).b.sub(sampleAt(xz, -spanX, 0).b).div(2 * spanX * dx);
+      const slopeZ = sampleAt(xz, 0, spanZ).b.sub(sampleAt(xz, 0, -spanZ).b).div(2 * spanZ * dz);
+      return vec2(slopeX, slopeZ);
     },
     stir(s) {
       stirFrom.value.copy(stirTo.value);
       stirTo.value.set(s.x, s.z);
       // The push is proportional to the length of path, so the trail is as deep however far one step goes.
-      const path = stirFrom.value.distanceTo(stirTo.value) / stirRadius;
+      const travel = stirFrom.value.distanceTo(stirTo.value);
+      const fullRise = (-STIR_DEPTH * stirScale * (travel / stirRadius)) / STIR_SAMPLES;
       // Its root, so that a slow movement, whose waves run off ahead of it, still shows.
-      stirRise.value = (-STIR_DEPTH * stirScale * Math.sqrt(s.strength) * path) / STIR_SAMPLES;
+      stirRise.value = fullRise * Math.sqrt(s.strength);
+      // Nothing without strength: a finger that has just come in has jumped, not moved.
+      const slow = Math.exp(-((travel / (STIR_SLOW_TRAVEL * stirScale)) ** 2));
+      stirLightRise.value = s.strength > 0 ? fullRise * (1 + STIR_LIGHT_SLOW_BOOST * slow) : 0;
       if (s.tap > tapsSeen) {
         const tap = taps[tapCount++ % TAP_SLOTS]!;
-        tap.centre.value.set(s.x, s.z);
+        tap.centre.value.set(s.aimX, s.aimZ);
         tap.radius.value = TAP_RADIUS * Math.sqrt(stirScale);
         tap.height = -TAP_DEPTH * stirScale;
         tap.steps = TAP_STEPS;

@@ -41,6 +41,15 @@ test('clicks are counted through to the state', () => {
   expect(s.state.tap).toBe(2);
 });
 
+test('a click lands under the pointer, not under the finger trailing it', () => {
+  const s = createStir(d);
+  s.step(dt, { x: -0.5, y: 0.4, z: 0 }, 0);
+  s.step(dt, { x: 0.5, y: 0.4, z: 0.1 }, 1);
+  expect(s.state.x).toBeLessThan(0);
+  expect(s.state.aimX).toBe(0.5);
+  expect(s.state.aimZ).toBe(0.1);
+});
+
 /** The point stirred by the view ray that meets the back pane at height `y`, straight ahead. */
 function pointAt(y: number) {
   const eye = cameraFrame(d);

@@ -152,7 +152,7 @@ export function createTankScene(ctx: {
     camera,
     keyLight,
     step(dt, pointer) {
-      stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? 0);
+      stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? stir.state.tap);
       lean.step(dt, stir.state, stir.previous);
       // The fish stand-ins hold still.
       ripples.stir(stir.state);
