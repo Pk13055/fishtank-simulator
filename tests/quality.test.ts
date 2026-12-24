@@ -7,6 +7,12 @@ test('tiers follow AGENTS.md section 11', () => {
   expect(getQuality('ultra')).toMatchObject({ shadowMap: 4096, ripple: 512, shaftSteps: 32, aoScale: 1 });
 });
 
+test('the sun has its own shadow map size', () => {
+  expect(getQuality('low').sunShadowMap).toBe(512);
+  expect(getQuality('high').sunShadowMap).toBe(1024);
+  expect(getQuality('ultra').sunShadowMap).toBe(2048);
+});
+
 test('surface mirror is reduced on low only', () => {
   expect(getQuality('low').surfaceMirrorScale).toBe(0.5);
   expect(getQuality('high').surfaceMirrorScale).toBe(1);

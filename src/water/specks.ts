@@ -6,7 +6,7 @@ import type { BubbleSource } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import type { TankDims } from '../sim/tank';
-import { billboard, createBillboardGeometry, lampLightNode } from './billboard';
+import { billboard, createBillboardGeometry, billboardLightNode } from './billboard';
 import type { Lean } from './lean';
 
 const SPECK_SEED = 29;
@@ -111,7 +111,7 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
     return quad.position;
   })();
   // Brighter near the lamp.
-  const lit = lampLightNode().mul(mix(float(0.6), float(1.2), varying(current.centre.y).div(d.height)));
+  const lit = billboardLightNode().mul(mix(float(0.6), float(1.2), varying(current.centre.y).div(d.height)));
   material.colorNode = vec3(0.62, 0.72, 0.56).mul(lit);
   const soft = smoothstep(1, 0.2, length(positionGeometry.xy));
   material.opacityNode = soft.mul(varying(quad.coverage.mul(current.shows).mul(driftNode.w)));

@@ -5,6 +5,8 @@ export type Quality = {
   sceneScale: number;
   taau: boolean;
   shadowMap: number;
+  /** Texels per side of the sun's shadow map. */
+  sunShadowMap: number;
   ripple: number;
   shaftSteps: number;
   aoScale: number;
@@ -18,9 +20,9 @@ export const CAUSTICS_RESOLUTION = 1024;
 export const CAUSTICS_GRID = 256;
 
 const TIERS: Record<QualityTier, Quality> = {
-  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, ripple: 128, shaftSteps: 0, aoScale: 0, surfaceMirrorScale: 0.5, sideMirrors: false },
-  high: { sceneScale: 1, taau: false, shadowMap: 2048, ripple: 256, shaftSteps: 16, aoScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
-  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, ripple: 512, shaftSteps: 32, aoScale: 1, surfaceMirrorScale: 1, sideMirrors: true },
+  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, surfaceMirrorScale: 0.5, sideMirrors: false },
+  high: { sceneScale: 1, taau: false, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
+  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, surfaceMirrorScale: 1, sideMirrors: true },
 };
 
 export function getQuality(tier: QualityTier): Quality {

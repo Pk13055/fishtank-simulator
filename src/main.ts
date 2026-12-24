@@ -6,6 +6,7 @@ import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { getQuality, pickTier } from './renderer/quality';
 import { createTankScene } from './scene/tankScene';
+import { parseSunPin } from './sim/dayCycle';
 import { createLoop } from './sim/loop';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
@@ -76,6 +77,7 @@ async function prepareScene() {
           renderer,
           quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
           settings: parseSettings(params),
+          sunPin: parseSunPin(params.get('sun')),
           angelfish,
         });
   if (frozen) {
