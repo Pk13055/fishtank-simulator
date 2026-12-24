@@ -8,7 +8,7 @@ The scan defaults to `assets-src/angelfish/scene.gltf`. The result is 1 unit lon
 
 The scan is only turned and straightened before its detail is baked, so its colour and bumps stay as
 photographed. The mouth is capped on the low mesh before the bake and painted afterwards; fin outlines,
-pectoral pose, eyes and shader masks change only the low mesh and its textures. All coordinates below
+new pectoral fins, eyes and shader masks change only the low mesh and its textures. All coordinates below
 are in the finished fish's units, measured on this one scan.
 """
 
@@ -29,7 +29,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 OUT_DIR = os.path.join(REPO, "assets-src/angelfish/build")
 CHART_MATERIAL = "Material.001"
 # Before the mouth and eyes are added, which subdivide locally: the total stays under 30,000.
-BODY_TRIANGLES = 20000
+BODY_TRIANGLES = 17800
 TEXTURE_SIZE = 2048
 # Ambient occlusion is soft; half size saves over a megabyte with no visible difference.
 AO_SIZE = 1024
@@ -40,21 +40,31 @@ EYE_RADIUS = 0.0245
 EYE_DOME = 0.45  # height of the cornea above its rim, as a share of the radius
 EYE_TEXTURE_SIZE = 256
 
-# The damaged mouth: everything inside this sphere is replaced by a new snout tip with closed lips.
+# The damaged mouth: everything inside this sphere is cut off and replaced by a new snout tip.
 MOUTH_CENTRE = (0.482, 0.0, 0.017)
 MOUTH_RADIUS = 0.047
-MOUTH_TIP = (0.497, 0.0, 0.017)
-MOUTH_HALF_WIDTH = 0.022
-# Side-view lip line, from the snout tip back to the corner of the mouth.
-LIP_FRONT = (0.497, 0.018)
-LIP_CORNER = (0.458, 0.006)
+# The new snout from the lips inwards: (x, half width, half height) of each elliptical ring.
+MOUTH_HEIGHT = 0.014
+LIP_RINGS = [(0.4965, 0.0165, 0.0140), (0.5030, 0.0155, 0.0112), (0.5055, 0.0132, 0.0066), (0.5040, 0.0115, 0.0010)]
+# Skin is cloned over damage from this far along the fish (dx, dz).
+SNOUT_SOURCE = (-0.080, -0.012)
+SCAR_CENTRE = (0.246, -0.070)  # side view; where the scan's pectoral fins sat
+SCAR_RADII = (0.060, 0.052)
 
 # Pectoral fins are the thin parts in this box that stand out sideways from the body.
 PECTORAL_X = (0.0, 0.30)
 PECTORAL_SEED_Y = 0.13
 PECTORAL_MIN_Y = 0.070
 PECTORAL_THICKNESS = 0.020
-PECTORAL_SWEEP = math.radians(30)  # the specimen's fins stand out like wings; a live fish holds them back
+# The new pectoral fins: (x, z) of the top and bottom of the base, the longest ray and the sweep.
+PECTORAL_BASE = ((0.268, -0.057), (0.261, -0.083))
+PECTORAL_LENGTH = 0.118
+PECTORAL_SWEEP = math.radians(32)  # out from the flank
+PECTORAL_RAYS = 14
+PECTORAL_SEGMENTS = (3 * PECTORAL_RAYS, 12)  # across the fan, base to tip
+PECTORAL_TEXTURE_SIZE = 256
+# Both faces of a fin membrane are kept at least this far from its middle, so they never cross.
+FIN_HALF_THICKNESS = 0.0013
 
 # Outline of the muscular body in side view; everything outside it is median or pelvic fin.
 BODY_OUTLINE = [
@@ -207,20 +217,6 @@ def solve_region(edges, values, free, order):
     return result
 
 
-def lip_coordinates(points):
-    """Signed side-view distance from the lip line (positive above) and how far along it, 0 to 1."""
-    start, end = np.array(LIP_FRONT), np.array(LIP_CORNER)
-    direction = (end - start) / np.linalg.norm(end - start)
-    offset = points[:, [0, 2]] - start
-    along = offset @ direction / np.linalg.norm(end - start)
-    above = offset @ np.array([direction[1], -direction[0]])
-    return above, along
-
-
-def lip_fade(along):
-    return 1 - smoothstep(0.8, 1.15, along)
-
-
 def boundary_loop(mesh):
     """The vertices of the single open edge loop of `mesh`, in order."""
     open_edges = [e for e in mesh.edges if e.is_boundary]
@@ -238,8 +234,7 @@ def boundary_loop(mesh):
 
 
 def rebuild_mouth(obj):
-    """Cuts off the gaping mouth and caps the snout with a rounded tip and two closed lips.
-    The new vertices are 1 in the `mouth` attribute, for `repaint`."""
+    """Cuts off the gaping mouth and lofts a small snout with thin closed lips onto the cut."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
     centre = Vector(MOUTH_CENTRE)
@@ -248,56 +243,49 @@ def rebuild_mouth(obj):
     for _ in range(2):  # finer round the cut, so the lips have vertices to shape
         bmesh.ops.subdivide_edges(mesh, edges=[e for e in mesh.edges if e.is_boundary], cuts=1)
         bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
-    mouth = mesh.verts.layers.float.new("mouth")  # before `loop`: a new layer invalidates vertices
     loop = boundary_loop(mesh)
-    for vertex in loop:
-        vertex[mouth] = 1
-    for _ in range(20):  # the cut follows the triangles; even out its zigzag or the cap folds over it
-        even = [(loop[k - 1].co + loop[k].co * 2 + loop[(k + 1) % len(loop)].co) / 4 for k in range(len(loop))]
+    count = len(loop)
+    for _ in range(30):  # the cut follows the triangles; even out its zigzag
+        even = [(loop[k - 1].co + loop[k].co * 2 + loop[(k + 1) % count].co) / 4 for k in range(count)]
         for vertex, co in zip(loop, even):
             vertex.co = co
-    middle = sum((v.co for v in loop), Vector()) / len(loop)
-    half_width = max(abs(v.co.y - middle.y) for v in loop)
-    # Which way each boundary vertex's surface is heading, so the cap carries on from it smoothly.
-    headings = []
-    for vertex in loop:
-        behind = [e.other_vert(vertex) for e in vertex.link_edges if not e.other_vert(vertex)[mouth]]
-        # A corner of the cut may touch no vertex behind it; its neighbours' headings cover it.
-        heading = vertex.co - sum((v.co for v in behind), Vector()) / len(behind) if behind else Vector()
-        headings.append(heading.normalized())
-    headings = [
-        sum((headings[(k + j) % len(loop)] for j in range(-4, 5)), Vector()).normalized() for k in range(len(loop))
-    ]
+
     # Wind the faces the way the surrounding surface is wound.
     edge = mesh.edges.get((loop[0], loop[1]))
     flipped = edge.link_loops[0].vert is loop[0]
-    previous = loop
-    rings = 14
-    for i in range(1, rings + 1):
-        t = i / rings
+    # Every ring takes its angles evenly by arc length round the cut, so no vertices bunch into creases.
+    lengths = np.cumsum([0.0] + [(loop[(k + 1) % count].co - loop[k].co).length for k in range(count)])
+    turn = 1 if sum(
+        math.atan2(a.y * b.z - a.z * b.y, a.y * b.y + a.z * b.z)
+        for a, b in ((loop[k].co - centre, loop[(k + 1) % count].co - centre) for k in range(count))
+    ) > 0 else -1
+    offsets = [math.atan2(loop[k].co.z - centre.z, loop[k].co.y) - turn * math.tau * lengths[k] / lengths[-1]
+               for k in range(count)]
+    start_angle = math.atan2(sum(map(math.sin, offsets)), sum(map(math.cos, offsets)))
+    angles = [start_angle + turn * math.tau * lengths[k] / lengths[-1] for k in range(count)]
+
+    def lip_ring(index):
+        x, width, height = LIP_RINGS[index]
+        return [Vector((x, width * math.cos(a), MOUTH_HEIGHT + height * math.sin(a))) for a in angles]
+
+    base = lip_ring(0)
+    rings = []
+    for i in range(1, 11):
+        t = i / 10
         ring = []
-        for vertex, heading in zip(loop, headings):
-            start = vertex.co
-            # The cap closes on a slit, the mouth, not on a point.
-            height = (start - middle).z / MOUTH_RADIUS
-            end = Vector((
-                MOUTH_TIP[0],
-                MOUTH_TIP[1] + (start.y - middle.y) / half_width * MOUTH_HALF_WIDTH,
-                MOUTH_TIP[2] + 0.0015 * height,
-            ))
-            reach = (end - start).length
-            into = Vector((0, end.y - start.y, end.z - start.z)).normalized()
-            point = (
-                start * (2 * t**3 - 3 * t**2 + 1)
-                + heading * reach * (t**3 - 2 * t**2 + t)
-                + end * (-2 * t**3 + 3 * t**2)
-                + into * reach * 1.7 * (t**3 - t**2)
-            )
-            ring.append(mesh.verts.new(point))
-        for vertex in ring:
-            vertex[mouth] = 1
-        for k in range(len(loop)):
-            corners = [previous[k], previous[(k + 1) % len(loop)], ring[(k + 1) % len(loop)], ring[k]]
+        for vertex, end in zip(loop, base):
+            point = vertex.co.lerp(end, t)
+            outward = Vector((0, point.y, point.z - centre.z)).normalized()
+            ring.append(point + outward * 0.0045 * math.sin(math.pi * t))
+        rings.append(ring)
+    for index in range(1, len(LIP_RINGS)):
+        rings.append(lip_ring(index))
+
+    previous = loop
+    for points in rings:
+        ring = [mesh.verts.new(point) for point in points]
+        for k in range(count):
+            corners = [previous[k], previous[(k + 1) % count], ring[(k + 1) % count], ring[k]]
             if flipped:
                 corners.reverse()
             mesh.faces.new(corners)
@@ -309,20 +297,8 @@ def rebuild_mouth(obj):
     obj.data.shade_smooth()
 
     co = positions(obj)
-    cap = attribute_values(obj, "mouth")
-    around = np.linalg.norm(co - MOUTH_CENTRE, axis=1) < MOUTH_RADIUS * 1.5
-    smooth(obj, around.astype(float), 40)
-    co = positions(obj)
-    normals = np.array([v.normal for v in obj.data.vertices])
-    above, along = lip_coordinates(co)
-    near = np.maximum(cap, 1 - smoothstep(1.0, 1.3, np.linalg.norm(co - MOUTH_CENTRE, axis=1) / MOUTH_RADIUS))
-    shape = (
-        0.0040 * np.exp(-(((above - 0.0085) / 0.0055) ** 2))
-        + 0.0030 * np.exp(-(((above + 0.0080) / 0.005) ** 2))
-        - 0.0050 * np.exp(-((above / 0.0028) ** 2))
-    )
-    set_positions(obj, co + normals * (shape * near * lip_fade(along))[:, None])
-    smooth(obj, cap, 12)
+    near = 1 - smoothstep(MOUTH_RADIUS * 1.1, MOUTH_RADIUS * 1.4, np.linalg.norm(co - MOUTH_CENTRE, axis=1))
+    smooth(obj, near * (1 - smoothstep(0.490, 0.4965, co[:, 0])), 30)
 
 
 def smooth(obj, weights, iterations):
@@ -367,13 +343,11 @@ def thickness_of(obj):
     return np.where(np.isinf(result), 0.0, result)
 
 
-def pectoral_weights(obj, thickness):
-    """Returns for each vertex 0 off the pectoral fins, rising to 1 a short way out from each base,
-    and the base of each fin."""
+def scan_pectorals(obj, thickness):
+    """The vertices of the scan's pectoral fins."""
     co = positions(obj)
     edges = edges_of(obj)
-    weights = np.zeros(len(co))
-    bases = {}
+    result = np.zeros(len(co), dtype=bool)
     for side in (1, -1):
         allowed = (
             (co[:, 0] > PECTORAL_X[0])
@@ -390,7 +364,7 @@ def pectoral_weights(obj, thickness):
             if grown.sum() == fin.sum():
                 break
             fin = grown
-        # Ragged tips fail the thickness test; leaving them behind would stretch them into spikes.
+        # Ragged tips fail the thickness test; take them too.
         for _ in range(4):
             grown = fin.copy()
             for a, b in (edges.T, edges.T[::-1]):
@@ -398,62 +372,90 @@ def pectoral_weights(obj, thickness):
             fin = grown & (co[:, 1] * side > PECTORAL_MIN_Y) & (co[:, 0] < PECTORAL_X[1])
         if fin.sum() < 50:
             raise RuntimeError(f"pectoral fin on side {side} not found")
-        reach = co[fin, 1] * side
-        base = co[fin][reach < reach.min() + 0.008].mean(0)
-        bases[side] = base
-        weights[fin] = smoothstep(0.0, 0.035, np.linalg.norm(co[fin] - base, axis=1))
-    return weights, bases
+        result |= fin
+    return result
 
 
-def round_pectorals(obj, weights, bases):
-    """Trims broken ray tips and fills the tears between them: each fin's reach from its base, as a
-    function of direction in the fin's own plane, is replaced by a smoothed one."""
+def scar_distance(points):
+    """0 at the middle of the pectoral scar, 1 at its edge, in side view."""
+    return np.hypot((points[..., 0] - SCAR_CENTRE[0]) / SCAR_RADII[0], (points[..., 2] - SCAR_CENTRE[1]) / SCAR_RADII[1])
+
+
+def flank_fit(co, thickness, side):
+    """The flank under the pectoral fin on `side` as a function of side-view (x, z) giving |y|: a
+    quadratic fitted to the thick body round the scar."""
+    distance = scar_distance(co)
+    ring = (co[:, 1] * side > 0.02) & (distance > 0.9) & (distance < 1.7) & (thickness > 0.05)
+
+    def terms(points):
+        x, z = points[:, 0] - SCAR_CENTRE[0], points[:, 2] - SCAR_CENTRE[1]
+        return np.c_[np.ones_like(x), x, z, x * x, x * z, z * z]
+
+    rows, values = terms(co[ring]), co[ring, 1] * side
+    keep = np.ones(len(values), dtype=bool)
+    for _ in range(4):  # drop the fin root and the gill cover's edge
+        factors = np.linalg.lstsq(rows[keep], values[keep], rcond=None)[0]
+        keep = np.abs(rows @ factors - values) < 0.006
+    return lambda points: terms(points) @ factors
+
+
+def remove_pectorals(obj, scan_image):
+    """Cuts the scan's pectoral fins off `obj`, closes and smooths the flank and returns their colour
+    from base to tip (from the yellow membrane in `scan_image`). Call while `obj` has the scan's UVs."""
+    thickness = thickness_of(obj)
+    fin = scan_pectorals(obj, thickness)
     co = positions(obj)
-    for side, base in bases.items():
-        fin = (weights > 0) & (co[:, 1] * side > 0)
-        offset = co[fin] - base
-        _, _, axes = np.linalg.svd(offset - offset.mean(0), full_matrices=False)
-        flat = offset @ axes[:2].T
-        middle = flat.mean(0)
-        angle = np.arctan2(flat[:, 1], flat[:, 0]) - np.arctan2(middle[1], middle[0])
-        angle = (angle + math.pi) % math.tau - math.pi
-        radius = np.linalg.norm(flat, axis=1)
-        bins = np.linspace(angle.min(), angle.max() + 1e-6, 33)
-        at = np.digitize(angle, bins) - 1
-        reach = np.array([radius[at == i].max() if (at == i).any() else np.nan for i in range(32)])
-        reach = np.interp(np.arange(32), np.flatnonzero(~np.isnan(reach)), reach[~np.isnan(reach)])
-        padded = np.pad(reach, 2, mode="edge")
-        median = np.array([np.median(padded[i : i + 5]) for i in range(32)])
-        kernel = np.exp(-0.5 * (np.arange(-4, 5) / 1.2) ** 2)
-        soft = np.convolve(np.pad(median, 4, mode="edge"), kernel / kernel.sum(), mode="valid")
-        centres = (bins[:-1] + bins[1:]) / 2
-        full = np.interp(angle, centres, reach)
-        scale = np.interp(angle, centres, soft) / np.maximum(full, 1e-9)
-        outer = smoothstep(0.4, 0.9, radius / np.maximum(full, 1e-9))
-        in_plane = flat @ axes[:2]
-        co[fin] += in_plane * ((np.clip(scale, 0.85, 1.25) - 1) * outer)[:, None]
-    set_positions(obj, co)
+    colours = vertex_colours_from(obj, read_image(scan_image))
+    reach = np.hypot(co[:, 0] - SCAR_CENTRE[0], co[:, 2] - SCAR_CENTRE[1])
+    yellow = fin & (colours[:, 1] > 0.75 * colours[:, 0]) & (colours[:, 0] - colours[:, 2] > 0.2)
+    share = reach / reach[fin].max()
+    profile = []
+    for lo, hi in ((0.0, 0.4), (0.4, 0.65), (0.65, 1.01)):
+        band = yellow & (share >= lo) & (share < hi)
+        profile.append(np.median(colours[band if band.any() else yellow], axis=0))
+    flanks = {side: flank_fit(co, thickness, side) for side in (1, -1)}
+    # Whatever still stands off the flank is a stub or tatter of the fin.
+    for side, flank in flanks.items():
+        height = co[:, 1] * side - flank(co)
+        near = (co[:, 1] * side > 0.02) & (scar_distance(co) < 1.35) & (co[:, 0] < PECTORAL_X[1])
+        fin |= near & ((height > 0.012) | ((height > 0.004) & (thickness < 0.02)))
 
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    mesh.verts.ensure_lookup_table()
+    bmesh.ops.delete(mesh, geom=[mesh.verts[i] for i in np.flatnonzero(fin)], context="VERTS")
+    keep_largest_island(mesh)
+    before = set(mesh.faces)
+    for _ in range(10):
+        bmesh.ops.delete(mesh, geom=[e for e in mesh.edges if not e.link_faces], context="EDGES")
+        bmesh.ops.holes_fill(mesh, edges=[e for e in mesh.edges if e.is_boundary], sides=0)
+        open_vertices = {v for e in mesh.edges if e.is_boundary for v in e.verts}
+        if not open_vertices:
+            break
+        # Holes that touch at a vertex cannot be filled; widen them into one.
+        bmesh.ops.delete(mesh, geom=list(open_vertices), context="VERTS")
+        keep_largest_island(mesh)
+    else:
+        raise RuntimeError("the flank did not close after cutting the pectoral fins")
+    filled = bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if f not in before])["faces"]
+    for _ in range(3):
+        inner = list({e for f in filled if f.is_valid for e in f.edges if e.calc_length() > 0.008})
+        cut_up = bmesh.ops.subdivide_edges(mesh, edges=inner, cuts=1)
+        faces = list({f for g in cut_up["geom"] if isinstance(g, bmesh.types.BMVert) for f in g.link_faces})
+        filled = bmesh.ops.triangulate(mesh, faces=faces)["faces"]
+        bmesh.ops.beautify_fill(mesh, faces=filled, edges=list({e for f in filled for e in f.edges}))
+    mesh.to_mesh(obj.data)
+    mesh.free()
+    obj.data.shade_smooth()
 
-def pectoral_reach(co, weights, bases):
-    """0 at the base of a pectoral fin to 1 at its tip; 0 off the fins."""
-    reach = np.zeros(len(co))
-    for side, base in bases.items():
-        fin = (weights > 0) & (co[:, 1] * side > 0)
-        length = np.linalg.norm(co[fin] - base, axis=1)
-        reach[fin] = length / length.max()
-    return reach
-
-
-def sweep_pectorals(obj, weights, bases):
     co = positions(obj)
-    for side, base in bases.items():
-        fin = (weights > 0) & (co[:, 1] * side > 0)
-        angle = side * PECTORAL_SWEEP * weights[fin]
-        dx, dy = co[fin, 0] - base[0], co[fin, 1] - base[1]
-        co[fin, 0] = base[0] + dx * np.cos(angle) - dy * np.sin(angle)
-        co[fin, 1] = base[1] + dx * np.sin(angle) + dy * np.cos(angle)
+    for side, flank in flanks.items():
+        onto = 1 - smoothstep(0.75, 1.15, scar_distance(co))
+        onto *= (co[:, 1] * side > 0.02) & (co[:, 1] * side > flank(co) - 0.02)
+        co[:, 1] += side * (flank(co) - co[:, 1] * side) * onto
     set_positions(obj, co)
+    smooth(obj, 1 - smoothstep(0.8, 1.2, scar_distance(co)), 12)
+    return profile
 
 
 # --- side-view outline ----------------------------------------------------------------------------
@@ -564,36 +566,81 @@ class Outline:
         return np.where(self.inside[rows, columns], distance, -distance), closest
 
 
-def trim_fin_edges(obj, pectorals):
-    """Moves the rim of the median and pelvic fins onto a smoothed copy of its own outline, which
-    fills tears and blunts broken points. The dorsal spines are anatomy and are smoothed less."""
-    mask = side_mask(obj, pectorals == 0)
+def spine_zone(points):
+    """1 over the front dorsal spines, which keep the scan's own outline."""
+    return smoothstep(0.165, 0.19, points[:, 1]) * smoothstep(-0.02, 0.03, points[:, 0])
+
+
+def pelvic_zone(points):
+    return smoothstep(-0.04, 0.0, points[:, 0]) * (1 - smoothstep(-0.19, -0.16, points[:, 1]))
+
+
+def vertex_normals(obj):
+    return np.array([v.normal for v in obj.data.vertices])
+
+
+def round_fin_rims(obj):
+    """Gives the median fins smooth outlines: the rim is made finer and its vertices moved onto a
+    smoothed copy of the fin's own side-view outline, which also fills tears. Returns that outline."""
+    mask = side_mask(obj, np.ones(len(obj.data.vertices), dtype=bool))
     raw = Outline(blur(mask.astype(float), 1.0))
-    soft = smoothed_mask(mask, 0.016, 0.009)
-    gentle = smoothed_mask(mask, 0.006, 0.0028)
+    soft = Outline(smoothed_mask(mask, 0.016, 0.008))
+    pelvic_soft = Outline(smoothed_mask(mask, 0.003, 0.006))
+
+    co = positions(obj)
+    distance, _ = raw.nearest(co[:, [0, 2]])
+    fin = (body_distance(co[:, [0, 2]]) > 0) & (co[:, 0] < 0.38)
+    fine = fin & (distance < 0.012) & (spine_zone(co[:, [0, 2]]) < 0.5) & (pelvic_zone(co[:, [0, 2]]) < 0.5)
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    mesh.verts.ensure_lookup_table()
+    edges = [e for e in mesh.edges if fine[e.verts[0].index] and fine[e.verts[1].index] and e.calc_length() > 0.005]
+    bmesh.ops.subdivide_edges(mesh, edges=edges, cuts=1)
+    bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
+    mesh.to_mesh(obj.data)
+    mesh.free()
 
     co = positions(obj)
     side_view = co[:, [0, 2]]
-    raw_distance, edge_point = raw.nearest(side_view)
-    dorsal = smoothstep(0.17, 0.21, co[:, 2]) * smoothstep(-0.08, 0.0, co[:, 0])
-    moved = np.zeros((len(co), 2))
-    for field, share in ((soft, 1 - dorsal), (gentle, dorsal)):
-        target = Outline(field)
-        # For each rim point, how far outward (negative: inward) the smoothed outline lies.
-        offset, _ = target.nearest(edge_point)
-        dz, dx = np.gradient(blur(field, 5.0))
-        columns, rows = np.clip(to_grid(edge_point).astype(int), 0, np.array(field.shape[::-1]) - 1).T
-        outward = -np.c_[dx[rows, columns], dz[rows, columns]]
-        outward /= np.linalg.norm(outward, axis=1, keepdims=True) + 1e-12
-        moved += outward * (np.clip(offset, -0.014, 0.014) * share)[:, None]
-    weight = 1 - smoothstep(0.004, 0.035, np.abs(raw_distance))
-    weight *= (pectorals == 0) * (1 - smoothstep(0.38, 0.43, co[:, 0]))  # leave the face alone
-    # Closing the gap between the pelvic fins and the belly would stretch a web across it.
-    pelvic = smoothstep(-0.04, 0.0, co[:, 0]) * (1 - smoothstep(-0.19, -0.16, co[:, 2]))
-    weight *= 1 - pelvic
-    co[:, [0, 2]] += moved * weight[:, None]
+    distance, _ = raw.nearest(side_view)
+    target_distance, target = soft.nearest(side_view)
+    free = (1 - spine_zone(side_view)) * (1 - pelvic_zone(side_view)) * (body_distance(side_view) > 0)
+    free *= 1 - smoothstep(0.34, 0.38, co[:, 0])
+    rim = np.abs(vertex_normals(obj)[:, 1]) < 0.6
+    # Rim vertices go onto the smooth outline; those just inside follow part of the way.
+    onto = free * np.where(rim & (distance < 0.008), 1.0, 0.0)
+    near = free * (1 - smoothstep(0.0, 0.02, np.abs(distance))) * (target_distance < 0)
+    weight = np.maximum(onto, near)
+    move = target - side_view
+    move *= np.minimum(1, 0.016 / (np.linalg.norm(move, axis=1) + 1e-12))[:, None]
+    co[:, [0, 2]] += move * weight[:, None]
+    pelvic = pelvic_zone(side_view) * rim * (distance < 0.004) * (body_distance(side_view) > 0.005)
+    _, pelvic_target = pelvic_soft.nearest(side_view)
+    move = pelvic_target - side_view
+    move *= np.minimum(1, 0.008 / (np.linalg.norm(move, axis=1) + 1e-12))[:, None]
+    co[:, [0, 2]] += move * pelvic[:, None]
     set_positions(obj, co)
-    return Outline(soft)
+    return soft
+
+
+def separate_fin_sheets(obj, thickness):
+    """Keeps the two faces of every fin membrane apart, so none crosses the other and shows through."""
+    co = positions(obj)
+    normals = vertex_normals(obj)
+    membrane = (thickness < 0.02) & (body_distance(co[:, [0, 2]]) > 0) & (co[:, 0] < 0.36)
+    membrane &= pelvic_zone(co[:, [0, 2]]) < 0.01  # the paired fins are not in the middle plane
+    cells = to_grid(co[:, [0, 2]]).astype(int) // 8
+    shape = cells.max(0) + 1
+    total, count = np.zeros(shape), np.zeros(shape)
+    near = thickness < 0.03
+    np.add.at(total, tuple(cells[near].T), co[near, 1])
+    np.add.at(count, tuple(cells[near].T), 1)
+    middle = (blur(total, 2.0) / np.maximum(blur(count, 2.0), 1e-9))[tuple(cells.T)]
+    side = np.where(normals[:, 1] > 0.3, 1.0, np.where(normals[:, 1] < -0.3, -1.0, 0.0))
+    offset = co[:, 1] - middle
+    apart = np.where(side != 0, side * np.maximum(side * offset, FIN_HALF_THICKNESS), 0.0)
+    co[:, 1] = np.where(membrane, middle + apart, co[:, 1])
+    set_positions(obj, co)
 
 
 def body_distance(points):
@@ -663,7 +710,7 @@ def vertex_colours_from(obj, pixels):
     at = np.clip((uv_of(obj) * size).astype(int), 0, size - 1)
     total = np.zeros((len(obj.data.vertices), 3))
     np.add.at(total, loop_vertex, pixels[at[:, 1], at[:, 0], :3])
-    return total / np.bincount(loop_vertex, minlength=len(total))[:, None]
+    return total / np.maximum(np.bincount(loop_vertex, minlength=len(total)), 1)[:, None]
 
 
 def median5(pixels, where):
@@ -697,7 +744,41 @@ def mix(a, b, amount):
     return a + (b - a) * amount[..., None]
 
 
-def repaint(obj, images, outline, thickness, pectorals, bases, mouth):
+def skin_sampler(obj, pixels):
+    """Returns a function giving the colour of `obj`'s skin at side-view (x, z) points on a side."""
+    obj.data.calc_loop_triangles()
+    triangles = obj.data.loop_triangles
+    tree = BVHTree.FromPolygons([v.co for v in obj.data.vertices], [t.vertices for t in triangles])
+    uv = uv_of(obj)
+    corners = [[Vector(obj.data.vertices[i].co) for i in t.vertices] for t in triangles]
+    corner_uvs = [uv[list(t.loops)] for t in triangles]
+    size = pixels.shape[0]
+
+    def sample(x, z, side):
+        result = np.zeros((len(x), 3))
+        for n, (px, pz, s) in enumerate(zip(x, z, side)):
+            hit, _, index, _ = tree.ray_cast(Vector((px, s * 0.5, pz)), Vector((0, -s, 0)))
+            if hit is None:
+                hit, _, index, _ = tree.find_nearest(Vector((px, 0, pz)))
+            a, b, c = corners[index]
+            e0, e1, e2 = b - a, c - a, hit - a
+            d00, d01, d11, d20, d21 = e0.dot(e0), e0.dot(e1), e1.dot(e1), e2.dot(e0), e2.dot(e1)
+            denominator = d00 * d11 - d01 * d01 or 1e-20
+            v = (d11 * d20 - d01 * d21) / denominator
+            w = (d00 * d21 - d01 * d20) / denominator
+            at = (1 - v - w) * corner_uvs[index][0] + v * corner_uvs[index][1] + w * corner_uvs[index][2]
+            column, line = np.clip(at * size - 0.5, 0, size - 1.001)
+            i, j = int(column), int(line)
+            fx, fy = column - i, line - j
+            block = pixels[j : j + 2, i : i + 2, :3]
+            result[n] = (block[0, 0] * (1 - fx) + block[0, 1] * fx) * (1 - fy) + (
+                block[1, 0] * (1 - fx) + block[1, 1] * fx) * fy
+        return result
+
+    return sample
+
+
+def repaint(obj, images, outline, thickness):
     """Cleans the baked maps where the specimen was damaged: fin rims, mouth and eye sockets."""
     base = read_image(images["basecolor"])
     normal = read_image(images["normal"])
@@ -712,11 +793,9 @@ def repaint(obj, images, outline, thickness, pectorals, bases, mouth):
     edge_distance, _ = outline.nearest(co[:, [0, 2]])
     fin = smoothstep(0.0, 0.02, body_distance(co[:, [0, 2]]))
     rim = (1 - smoothstep(0.006, 0.016, edge_distance)) * fin
-    rim = np.maximum(rim, smoothstep(0.75, 0.9, pectoral_reach(co, pectorals, bases)))
 
     # Flecks of dried mucus and grit on the fins.
-    membrane = np.maximum(fin, pectorals)
-    base = median5(base, covered & (per_texel(membrane) > 0.5))
+    base = median5(base, covered & (per_texel(fin) > 0.5))
 
     # Dark tatters on the rims: replace what is much darker or lighter than the fin just inside.
     free = rim > 0.05
@@ -726,33 +805,55 @@ def repaint(obj, images, outline, thickness, pectorals, bases, mouth):
     ratio = (base[..., :3] @ luminance + 0.02) / (inner_texel @ luminance + 0.02)
     outlier = np.maximum(1 - smoothstep(0.6, 0.85, ratio), smoothstep(1.25, 1.6, ratio))
     base[..., :3] = mix(base[..., :3], inner_texel, per_texel(rim) * np.maximum(outlier, 0.25))
-    ao[..., :3] = np.maximum(ao[..., :3], (0.9 * per_texel(np.clip(fin + pectorals, 0, 1)))[..., None])
+    ao[..., :3] = np.maximum(ao[..., :3], (0.9 * per_texel(fin))[..., None])
 
-    # The mouth: skin colour carried in from around it, fresh grain, pale lips and a dark lip line.
-    for _ in range(3):  # reach past the cap, to skin the scan did not damage
-        grown = mouth.copy()
-        for a, b in (edges_of(obj).T, edges_of(obj).T[::-1]):
-            np.maximum.at(grown, b, mouth[a] - 0.25)
-        mouth = grown
-    colours = vertex_colours_from(obj, base)
-    filled = solve_region(edges_of(obj), colours, mouth > 0, order=1)
-    # The cut runs close to the damage, so lean on the clean yellow skin a little further back.
-    distance = np.linalg.norm(co - MOUTH_CENTRE, axis=1)
-    yellow = colours[:, 0] - colours[:, 2] > 0.3  # not a blue stripe
-    clean = np.median(colours[yellow & (distance > MOUTH_RADIUS * 1.4) & (distance < MOUTH_RADIUS * 2.4)], axis=0)
-    filled[mouth > 0] += (clean - filled[mouth > 0]) * (0.7 * mouth[mouth > 0])[:, None]
-    above, along = lip_coordinates(point.reshape(-1, 3))
-    above, along = above.reshape(covered.shape), along.reshape(covered.shape)
-    patch = np.clip(per_texel(mouth) * 1.3, 0, 1)
-    skin = per_texel(filled) * (1 + 0.09 * value_noise(point, 0.0035) + 0.05 * value_noise(point, 0.0013))[..., None]
-    lips = np.exp(-(((np.abs(above) - 0.0075) / 0.006) ** 2)) * lip_fade(along)
-    skin = mix(skin, np.array([0.86, 0.70, 0.43]) * (1 + 0.08 * value_noise(point, 0.002))[..., None], 0.45 * lips)
-    line = np.exp(-((above / 0.0024) ** 2)) * lip_fade(along)
-    skin = mix(skin, np.array([0.30, 0.15, 0.08]), 0.85 * line)
-    base[..., :3] = mix(base[..., :3], skin, patch)
+    # Damage is covered with real skin cloned from further back: the snout and the pectoral scars.
+    sample = skin_sampler(obj, base.copy())
     flat = np.array([0.5, 0.5, 1.0])
-    normal[..., :3] = mix(normal[..., :3], flat, patch)
-    ao[..., :3] = mix(ao[..., :3], np.ones(3), patch)
+    facing = np.abs(per_texel(vertex_normals(obj))[..., 0])
+
+    def clone(amount, dx, dz):
+        where = covered & (amount > 0.002)
+        p = point[where]
+        side = np.where(p[:, 1] >= 0, 1.0, -1.0)
+        return where, p, sample(p[:, 0] + dx, p[:, 2] + dz, side)
+
+    def paste(where, colour, amount):
+        base[where, :3] += (colour - base[where, :3]) * amount[where][:, None]
+        normal[where, :3] += (flat - normal[where, :3]) * amount[where][:, None]
+        ao[where, :3] += (1 - ao[where, :3]) * amount[where][:, None]
+
+    scar = (1 - smoothstep(0.82, 1.12, scar_distance(point))) * (np.abs(point[..., 1]) > 0.02)
+    # The shift that best continues the stripes: compare the ring round each scar with its source.
+    ring = covered & (np.abs(scar_distance(point) - 1.12) < 0.08) & (np.abs(point[..., 1]) > 0.02)
+    ring_points = point[ring][::7]
+    ring_colours = base[ring][::7, :3]
+    ring_sides = np.sign(ring_points[:, 1])
+    shifts = [(dx, dz) for dx in (-0.11, -0.125, -0.14) for dz in np.arange(-0.012, 0.045, 0.004)]
+    dx, dz = min(shifts, key=lambda d: np.abs(
+        sample(ring_points[:, 0] + d[0], ring_points[:, 2] + d[1], ring_sides) - ring_colours).mean())
+    print(f"scar cloned from dx {dx:.3f} dz {dz:.3f}")
+    where, _, colour = clone(scar, dx, dz)
+    paste(where, colour, scar)
+
+    from_mouth = np.linalg.norm(point - MOUTH_CENTRE, axis=-1)
+    snout = 1 - smoothstep(MOUTH_RADIUS * 1.15, MOUTH_RADIUS * 1.6, from_mouth)
+    where, p, colour = clone(snout, *SNOUT_SOURCE)
+    # Seen from the front a side projection streaks; there, lay the flank on across the snout instead.
+    front = sample(0.385 + p[:, 1], p[:, 2] + SNOUT_SOURCE[1], np.ones(len(p)))
+    colour += (front - colour) * smoothstep(0.55, 0.85, facing[where])[:, None]
+    # No stripe runs into the mouth: the tip takes the skin's own orange.
+    orange = np.median(colour[colour[:, 0] - colour[:, 2] > 0.3], axis=0)
+    tip = smoothstep(0.482, 0.494, p[:, 0])
+    colour += (orange * (1 + 0.07 * value_noise(p, 0.0018) + 0.05 * value_noise(p, 0.0007))[:, None] - colour) * tip[:, None]
+    paste(where, colour, snout)
+
+    # Thin lips, a little paler than the skin, and the line where they meet.
+    lips = smoothstep(0.4955, 0.5005, point[..., 0]) * (from_mouth < MOUTH_RADIUS)
+    base[..., :3] = mix(base[..., :3], np.array([0.78, 0.60, 0.36]) * (1 + 0.1 * value_noise(point, 0.0015))[..., None], 0.55 * lips)
+    above = point[..., 2] - MOUTH_HEIGHT
+    line = lips * np.exp(-((above / 0.0017) ** 2))
+    base[..., :3] = mix(base[..., :3], np.array([0.25, 0.12, 0.07]), 0.9 * line)
 
     # Eye sockets: the new eye covers the old lens; its pale ring becomes a dusky orbit.
     for side, (x, z) in EYES.items():
@@ -894,12 +995,120 @@ def surface_y(obj, x, z, side):
     return location.y * side
 
 
+# --- new pectoral fins -------------------------------------------------------------------------
+
+
+def pectoral_image(profile):
+    """The fin seen flat: u across the fan, v from the base to the tip. Alpha thins toward the edge."""
+    size = PECTORAL_TEXTURE_SIZE
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    pixels = np.ones((size, size, 4))
+    for channel in range(3):
+        pixels[..., channel] = np.interp(v, (0.2, 0.55, 0.85), [c[channel] for c in profile])
+    # The preserved membrane has faded; bring back the live fish's yellow.
+    pixels[..., :3] = mix(pixels[..., :3], np.array([0.82, 0.56, 0.02]), np.full(u.shape, 0.75))
+    ray = np.exp(-((((u * PECTORAL_RAYS) % 1) - 0.5) / 0.11) ** 2) * smoothstep(0.1, 0.35, v)
+    grain = value_noise(np.stack([u * 90, v * 30, u * 0], -1), 1.0)
+    # Olive membrane between lighter yellow rays.
+    pixels[..., :3] *= (0.94 + 0.06 * grain)[..., None]
+    pixels[..., :3] = mix(pixels[..., :3], np.array([0.98, 0.80, 0.16]), 0.65 * ray)
+    pixels[..., 3] = 0.98 - 0.24 * smoothstep(0.3, 1.0, v) * (1 - 0.7 * ray)
+    # The fleshy root is the flank's own orange, so the fin grows out of the skin.
+    root = 1 - smoothstep(0.04, 0.24, v)
+    pixels[..., :3] = mix(pixels[..., :3], np.array([0.80, 0.52, 0.18]) * (1 + 0.1 * grain)[..., None], root)
+    pixels[..., 3] = np.maximum(pixels[..., 3], root)
+    image = bpy.data.images.new("angelfish_pectoral", size, size, alpha=True)
+    image.pixels.foreach_set(np.clip(pixels, 0, 1).astype(np.float32).ravel())
+    image.pack()
+    return image
+
+
+def fin_material(image):
+    material = bpy.data.materials.new("angelfish_fin")
+    tree = material.node_tree
+    principled = tree.nodes["Principled BSDF"]
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    tree.links.new(texture.outputs["Color"], principled.inputs["Base Color"])
+    tree.links.new(texture.outputs["Alpha"], principled.inputs["Alpha"])
+    principled.inputs["Roughness"].default_value = 0.45
+    material.surface_render_method = "BLENDED"
+    material.use_backface_culling = True
+    return material
+
+
+def build_pectorals(body, profile):
+    """One closed, thin, rounded fan of rays on each side, rooted just inside the flank, with the shader
+    masks: R = 0 at the base to 1 at the edge, G = thinness, B = 1."""
+    across, along = PECTORAL_SEGMENTS
+    co_list, faces, uvs, masks = [], [], [], []
+    (top_x, top_z), (bottom_x, bottom_z) = PECTORAL_BASE
+    for side in (1, -1):
+        top = Vector((top_x, side * (surface_y(body, top_x, top_z, side) - 0.006), top_z))
+        bottom = Vector((bottom_x, side * (surface_y(body, bottom_x, bottom_z, side) - 0.006), bottom_z))
+        backward = Vector((-math.cos(PECTORAL_SWEEP), side * math.sin(PECTORAL_SWEEP), 0))
+        up = Vector((0, 0, 1))
+        normal = backward.cross(up).normalized()
+        if normal.y * side < 0:
+            normal.negate()
+        start = len(co_list)
+        for face in (1, -1):
+            for j in range(along + 1):
+                v = j / along
+                for i in range(across + 1):
+                    u = i / across  # 0 the bottom ray, 1 the top one
+                    spread = 2 * u - 1
+                    angle = math.radians(-6 + 36 * spread)
+                    length = PECTORAL_LENGTH * math.sqrt(1 - (0.72 * (spread - 0.15) / 1.15) ** 2)
+                    length *= 1 - 0.003 * (1 + math.cos(math.tau * u * PECTORAL_RAYS))
+                    root = bottom.lerp(top, u)
+                    tip = (top + bottom) / 2 + (backward * math.cos(angle) + up * math.sin(angle)) * length
+                    ridge = 0.00025 * math.cos(math.tau * (u * PECTORAL_RAYS - 0.5)) * min(1, 4 * v)
+                    cup = 0.006 * math.sin(math.pi * v) * (1 - 0.5 * spread**2)
+                    half = 0.0045 * (1 - v) ** 5 + 0.0022 * (1 - v) ** 2 + 0.00035
+                    co_list.append(root.lerp(tip, v) + normal * (cup + ridge + face * half))
+                    uvs.append((u, v))
+                    masks.append((v, 0.55 + 0.45 * v, 1.0, 1.0))
+        row = across + 1
+        grid = lambda layer, i, j: start + layer * row * (along + 1) + j * row + i
+        quads = []
+        for j in range(along):
+            for i in range(across):
+                for layer in (0, 1):
+                    quad = [grid(layer, i, j), grid(layer, i + 1, j), grid(layer, i + 1, j + 1), grid(layer, i, j + 1)]
+                    quads.append(quad if layer == 0 else quad[::-1])
+        rim = [(i, 0) for i in range(across)] + [(across, j) for j in range(along)]
+        rim += [(i, along) for i in range(across, 0, -1)] + [(0, j) for j in range(along, 0, -1)]
+        for k, (i, j) in enumerate(rim):
+            ni, nj = rim[(k + 1) % len(rim)]
+            quads.append([grid(0, ni, nj), grid(0, i, j), grid(1, i, j), grid(1, ni, nj)])
+        # Make the first layer face along `normal`, whichever way round this side came out.
+        a, b, c = (co_list[index] for index in quads[0][:3])
+        if (b - a).cross(c - a).dot(normal) < 0:
+            quads = [quad[::-1] for quad in quads]
+        faces.extend(quads)
+
+    mesh = bpy.data.meshes.new("angelfish_pectorals")
+    mesh.from_pydata(co_list, [], faces)
+    layer = mesh.uv_layers.new(name="UVMap")
+    layer.data.foreach_set("uv", [c for loop in mesh.loops for c in uvs[loop.vertex_index]])
+    mesh.shade_smooth()
+    mesh.materials.append(fin_material(pectoral_image(profile)))
+    attribute = mesh.color_attributes.new("finMasks", "FLOAT_COLOR", "POINT")
+    attribute.data.foreach_set("color", [c for mask in masks for c in mask])
+    mesh.color_attributes.active_color = attribute
+    mesh.color_attributes.render_color_index = 0
+    fins = bpy.data.objects.new("angelfish_pectorals", mesh)
+    bpy.context.scene.collection.objects.link(fins)
+    return fins
+
+
 # --- masks ----------------------------------------------------------------------------------------
 
 
-def paint_masks(obj, outline, thickness, pectorals, bases):
+def paint_masks(obj, outline, thickness):
     """Vertex colours for the fish shader: R = fin, 0 on the body to 1 at a fin's edge;
-    G = thinness, for light shining through; B = pectoral fin."""
+    G = thinness, for light shining through; B = pectoral fin, which on the body is none."""
     co = positions(obj)
     side_view = co[:, [0, 2]]
     outside_body = body_distance(side_view)
@@ -907,10 +1116,8 @@ def paint_masks(obj, outline, thickness, pectorals, bases):
     median_fin = outside_body / (outside_body + np.maximum(from_edge - 0.004, 0) + 1e-9)
     median_fin *= (outside_body > 0) * (1 - smoothstep(0.38, 0.43, co[:, 0]))
 
-    # On the pectorals the same ramp runs from the base of each fin to its tip.
-    red = np.where(pectorals > 0, pectoral_reach(co, pectorals, bases), median_fin)
-    green = (1 - smoothstep(0.008, 0.045, thickness)) * np.maximum(smoothstep(0.0, 0.03, outside_body), pectorals)
-    colours = np.c_[red, green, pectorals, np.ones(len(co))]
+    green = (1 - smoothstep(0.008, 0.045, thickness)) * smoothstep(0.0, 0.03, outside_body)
+    colours = np.c_[median_fin, green, np.zeros(len(co)), np.ones(len(co))]
 
     attribute = obj.data.color_attributes.new("finMasks", "FLOAT_COLOR", "POINT")
     attribute.data.foreach_set("color", colours.astype(np.float32).ravel())
@@ -927,6 +1134,8 @@ def main():
     to_fish_axes(high)
     body = duplicate(high, "angelfish_body")
     decimate_to(body, BODY_TRIANGLES)
+    skin_texture = next(n.image for n in high.active_material.node_tree.nodes if n.type == "TEX_IMAGE")
+    pectoral_colours = remove_pectorals(body, skin_texture)
     rebuild_mouth(body)
     bake_to(high, body, TEXTURE_SIZE, OUT_DIR)
     bpy.data.batch_remove([high])
@@ -938,31 +1147,28 @@ def main():
     skin.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.45
     images = {name: bpy.data.images[f"angelfish_body_{name}"] for name in ("basecolor", "normal", "ao")}
 
+    outline = round_fin_rims(body)
     thickness = thickness_of(body)
-    pectorals, bases = pectoral_weights(body, thickness)
-    outline = trim_fin_edges(body, pectorals)
-    round_pectorals(body, pectorals, bases)
-    smooth(body, 1 - smoothstep(0.010, 0.022, thickness), 40)
-    sweep_pectorals(body, pectorals, bases)
-    body.data.attributes.new("pectoral", "FLOAT", "POINT").data.foreach_set("value", pectorals.astype(np.float32))
+    # Jags off the median fins, except the spines.
+    co = positions(body)
+    fins_only = (body_distance(co[:, [0, 2]]) > 0) * (co[:, 0] < 0.36) * (1 - spine_zone(co[:, [0, 2]]))
+    smooth(body, (1 - smoothstep(0.010, 0.022, thickness)) * fins_only * (1 - pelvic_zone(co[:, [0, 2]])), 6)
+    separate_fin_sheets(body, thickness)
     eyes = add_eyes(body)
 
-    # Adding the eyes subdivided the sockets, so measure again; the attribute was interpolated.
+    # Adding the eyes subdivided the sockets, so measure again.
     thickness = thickness_of(body)
-    pectorals = attribute_values(body, "pectoral")
-    body.data.attributes.remove(body.data.attributes["pectoral"])
-    mouth = attribute_values(body, "mouth")
-    body.data.attributes.remove(body.data.attributes["mouth"])
-    repaint(body, images, outline, thickness, pectorals, bases, mouth)
-    paint_masks(body, outline, thickness, pectorals, bases)
-    normalise([body, eyes])
+    repaint(body, images, outline, thickness)
+    paint_masks(body, outline, thickness)
+    fins = build_pectorals(body, pectoral_colours)
+    normalise([body, eyes, fins])
 
-    total = triangle_count(body) + triangle_count(eyes)
-    if not 20000 <= total <= 30000:
-        raise RuntimeError(f"{total} triangles, wanted 20,000 to 30,000")
+    total = sum(triangle_count(obj) for obj in (body, eyes, fins))
+    if not 20000 <= total <= 34000:
+        raise RuntimeError(f"{total} triangles, wanted 20,000 to 34,000")
     out = os.path.join(OUT_DIR, "angelfish.glb")
-    export_glb([body, eyes], out, export_vertex_color="ACTIVE")
-    print(f"angelfish: {triangle_count(body)} + {triangle_count(eyes)} triangles -> {out}")
+    export_glb([body, eyes, fins], out, export_vertex_color="ACTIVE")
+    print(f"angelfish: {triangle_count(body)} + {triangle_count(eyes)} + {triangle_count(fins)} triangles -> {out}")
 
 
 main()

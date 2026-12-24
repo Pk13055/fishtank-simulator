@@ -3,10 +3,11 @@ import type { createAssetLoader } from '../renderer/assets';
 
 /**
  * Loads the angelfish built by `tools/blender/angelfish.py`: 1 unit long, centred, head toward +x,
- * +y up. It holds the meshes `angelfish_body` and `angelfish_eyes`.
+ * +y up. It holds the meshes `angelfish_body`, `angelfish_eyes` and `angelfish_pectorals` (alpha
+ * blended).
  *
- * The body's `color` attribute is not a colour but the shader masks: R = fin (0 on the body to 1 at a
- * fin's edge), G = thinness, B = pectoral fin. Meshopt packing keeps each mesh's true size and position
+ * The `color` attribute of the body and pectorals is not a colour but the shader masks: R = fin (0 on
+ * the body to 1 at a fin's edge), G = thinness, B = pectoral fin. Meshopt packing keeps each mesh's true size and position
  * in its node transform, so the geometry alone is not to scale.
  */
 export async function loadAngelfish(
