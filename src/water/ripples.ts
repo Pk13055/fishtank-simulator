@@ -19,15 +19,20 @@ const DROP_GAP_RANGE = 0.27;
 /** Radius and height (metres) of a drop's soft bump; it is pushed up or down. */
 const DROP_RADIUS_MIN = 0.012;
 const DROP_RADIUS_RANGE = 0.012;
-const DROP_HEIGHT_MIN = 0.002;
-const DROP_HEIGHT_RANGE = 0.0024;
+const DROP_HEIGHT_MIN = 0.001;
+const DROP_HEIGHT_RANGE = 0.001;
+/** A drop rises over this many steps, so that it swells into the reflection instead of popping up. */
+const DROP_STEPS_MIN = 6;
+const DROP_STEPS_MAX = 10;
+/** Drops that can be rising at once; each new one takes the place of the oldest. */
+const DROP_SLOTS = 2;
 
 /** The filter outlet: its place as fractions of the width and depth from the centre (back right). */
 const OUTLET_X = 0.36;
 const OUTLET_Z = -0.34;
 const OUTLET_RADIUS = 0.018;
 /** Peak push of the outlet on the water, m/s². Two unrelated beats keep it from looking periodic. */
-const OUTLET_PUSH = 0.8;
+const OUTLET_PUSH = 0.55;
 const OUTLET_HERTZ = [2.9, 4.3] as const;
 
 export type Ripples = {
@@ -53,9 +58,15 @@ export function createRipples(renderer: THREE.WebGPURenderer, d: TankDims, resol
   const courant = uniform(new THREE.Vector2()).setName('rippleCourant');
   const motionKept = uniform(1).setName('rippleMotionKept');
   const levelKept = uniform(1).setName('rippleLevelKept');
-  const dropCentre = uniform(new THREE.Vector2()).setName('rippleDropCentre');
-  const dropRadius = uniform(1).setName('rippleDropRadius');
-  const dropHeight = uniform(0).setName('rippleDropHeight');
+  const drops = Array.from({ length: DROP_SLOTS }, (_, slot) => ({
+    centre: uniform(new THREE.Vector2()).setName(`rippleDropCentre${slot}`),
+    radius: uniform(1).setName(`rippleDropRadius${slot}`),
+    /** How far this pass lifts the drop's middle. */
+    rise: uniform(0).setName(`rippleDropRise${slot}`),
+    height: 0,
+    steps: 0,
+    stepsDone: 0,
+  }));
   const outletRise = uniform(0).setName('rippleOutletRise');
 
   const here = texture(current.texture, uv());
@@ -73,15 +84,15 @@ export function createRipples(renderer: THREE.WebGPURenderer, d: TankDims, resol
   const spreadZ = neighbour(0, -1).add(neighbour(0, 1)).sub(height.mul(2)).mul(courant.y);
   const outlet = bump(vec2(OUTLET_X * d.width, OUTLET_Z * d.depth), float(OUTLET_RADIUS)).mul(outletRise);
   const next = height.add(height.sub(here.g).mul(motionKept)).add(spreadX).add(spreadZ).add(outlet).mul(levelKept);
-  // A drop moves both heights, so it displaces the water without giving it a speed.
-  const drop = bump(dropCentre, dropRadius).mul(dropHeight);
+  // Drops move both heights, so they displace the water without giving it a speed.
+  const lifted = drops.map((drop) => bump(drop.centre, drop.radius).mul(drop.rise)).reduce((sum, one) => sum.add(one));
 
   const material = new THREE.NodeMaterial();
-  material.fragmentNode = vec4(next.add(drop), height.add(drop), 0, 1);
+  material.fragmentNode = vec4(next.add(lifted), height.add(lifted), 0, 1);
   material.blending = THREE.NoBlending;
   const quad = new THREE.QuadMesh(material);
 
-  /** Runs `passes` passes, an even number, of `passSeconds` each. The pending drop falls in the first one. */
+  /** Runs `passes` passes, an even number, of `passSeconds` each. The drops rise in the first one. */
   function simulate(passes: number, passSeconds: number): void {
     const travel = WAVE_SPEED * passSeconds;
     courant.value.set((travel / dx) ** 2, (travel / dz) ** 2);
@@ -94,7 +105,7 @@ export function createRipples(renderer: THREE.WebGPURenderer, d: TankDims, resol
       here.value = from.texture;
       renderer.setRenderTarget(from === current ? other : current);
       quad.render(renderer);
-      dropHeight.value = 0;
+      for (const drop of drops) drop.rise.value = 0;
     }
     renderer.setRenderTarget(previousTarget);
   }
@@ -111,6 +122,9 @@ export function createRipples(renderer: THREE.WebGPURenderer, d: TankDims, resol
   const random = createRng(RIPPLE_SEED);
   let time = 0;
   let nextDrop = 0;
+  let dropCount = 0;
+  /** Share of a drop's height reached after `share` of its steps: eased in and out. */
+  const risen = (share: number) => share * share * (3 - 2 * share);
 
   return {
     heightTexture: current.texture,
@@ -125,9 +139,18 @@ export function createRipples(renderer: THREE.WebGPURenderer, d: TankDims, resol
       time += dt;
       if (time >= nextDrop) {
         nextDrop += DROP_GAP_MIN + DROP_GAP_RANGE * random();
-        dropCentre.value.set((random() - 0.5) * d.width, (random() - 0.5) * d.depth);
-        dropRadius.value = DROP_RADIUS_MIN + DROP_RADIUS_RANGE * random();
-        dropHeight.value = (random() < 0.5 ? -1 : 1) * (DROP_HEIGHT_MIN + DROP_HEIGHT_RANGE * random());
+        const drop = drops[dropCount++ % DROP_SLOTS]!;
+        drop.centre.value.set((random() - 0.5) * d.width, (random() - 0.5) * d.depth);
+        drop.radius.value = DROP_RADIUS_MIN + DROP_RADIUS_RANGE * random();
+        drop.height = (random() < 0.5 ? -1 : 1) * (DROP_HEIGHT_MIN + DROP_HEIGHT_RANGE * random());
+        drop.steps = DROP_STEPS_MIN + Math.floor((DROP_STEPS_MAX - DROP_STEPS_MIN + 1) * random());
+        drop.stepsDone = 0;
+      }
+      for (const drop of drops) {
+        if (drop.stepsDone >= drop.steps) continue;
+        const before = risen(drop.stepsDone / drop.steps);
+        drop.stepsDone++;
+        drop.rise.value = drop.height * (risen(drop.stepsDone / drop.steps) - before);
       }
       const passes = 2 * Math.ceil((WAVE_SPEED * dt * Math.hypot(1 / dx, 1 / dz)) / (2 * MAX_COURANT));
       const passSeconds = dt / passes;

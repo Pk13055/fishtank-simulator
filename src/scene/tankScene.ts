@@ -8,6 +8,7 @@ import { cameraFrame, tankDims } from '../sim/tank';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
 import { createWaterTint } from '../water/waterTint';
+import { LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createFishStandIns } from './standIns';
 
 /** The camera drifts this far to each side and back once per period. */
@@ -74,7 +75,7 @@ export function createTankScene(ctx: {
 
   // The cone just covers the corners of the water surface.
   const coneAngle = Math.atan(Math.hypot(d.width / 2, d.depth / 2) / LAMP_ABOVE_SURFACE);
-  const keyLight = new THREE.SpotLight(0xfff2d8, 1, 0, coneAngle, LAMP_PENUMBRA);
+  const keyLight = new THREE.SpotLight(LAMP_COLOUR, 1, 0, coneAngle, LAMP_PENUMBRA);
   const lampHeight = d.height + LAMP_ABOVE_SURFACE;
   keyLight.position.set(0, lampHeight, 0);
   keyLight.castShadow = true;
@@ -84,6 +85,7 @@ export function createTankScene(ctx: {
   // Without it the volcano and thatch, lit at a grazing angle, shade themselves in stripes.
   keyLight.shadow.normalBias = 0.003;
   // Rendered once per frame and shared with the mirror cameras, which would otherwise each render it again.
+  // `update` asks for it, so anything that renders without calling `tank.update` gets the previous shadow.
   keyLight.shadow.autoUpdate = false;
   // A layer of its own keeps three from copying the layers of whichever camera asks for the shadow.
   keyLight.shadow.camera.layers.enable(LAYER_DIRECT);
@@ -97,7 +99,7 @@ export function createTankScene(ctx: {
   scene.backgroundNode = background;
 
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple);
-  const mirrors = createMirrors(d, camera, ripples, ctx.quality, keyLight.position);
+  const mirrors = createMirrors(d, camera, ripples, ctx.quality);
   const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
   contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
