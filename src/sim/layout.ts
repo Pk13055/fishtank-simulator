@@ -71,7 +71,7 @@ const CHEST_MOUTH_SHARE = 0.3;
  * between the decor. The first is the only one in the 60 cm tank.
  */
 const STONE_SPOTS: readonly { x: number; z: number; minSize: TankSize; rate: number; rhythm: BubbleRhythm }[] = [
-  { x: 0.42, z: -0.74, minSize: 60, rate: 30, rhythm: 'lively' },
+  { x: 0.42, z: -0.6, minSize: 60, rate: 30, rhythm: 'lively' },
   { x: -0.73, z: -0.72, minSize: 95, rate: 10, rhythm: 'lazy' },
 ];
 

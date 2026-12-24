@@ -44,10 +44,12 @@ const RHYTHMS: Record<BubbleRhythm, Rhythm> = {
 };
 
 /** Diameters in metres and rise speeds in metres per second, least and most. */
-const SMALL = { diameter: [0.002, 0.004], speed: [0.17, 0.21] } as const;
-const MEDIUM = { diameter: [0.005, 0.008], speed: [0.22, 0.27] } as const;
-const BIG = { diameter: [0.01, 0.016], speed: [0.3, 0.35] } as const;
+const SMALL = { diameter: [0.002, 0.004], speed: [0.18, 0.22] } as const;
+const MEDIUM = { diameter: [0.005, 0.008], speed: [0.23, 0.27] } as const;
+const BIG = { diameter: [0.01, 0.016], speed: [0.28, 0.32] } as const;
 
+/** How far a small bubble, the one that wobbles most, strays to each side of its path at the surface, in metres. */
+export const SMALL_WOBBLE = 0.007;
 /** How far a whole column meanders where it reaches the surface, as a share of its radius. */
 export const SWAY_SHARE = 0.45;
 /** Radians by which each column's meander is out of step with the one before it in the schedule. */
@@ -115,4 +117,41 @@ export function arrivalPoint(
     source.x + bubble.outX * source.spread + sway * Math.sin(height * SWAY_X.waves - time * SWAY_X.rate + phase),
     source.z + bubble.outZ * source.spread + sway * Math.sin(height * SWAY_Z.waves - time * SWAY_Z.rate + phase * 3),
   );
+}
+
+/**
+ * Follows the bubbles of at least `fromRadius` metres to the surface. The returned function, called with a time
+ * that never goes back, calls `arrive` once for each that has got there since the last call, in the order they
+ * did in its column, with the time `due` at which it did. It allocates nothing.
+ */
+export function createArrivals(
+  columns: readonly BubbleColumn[],
+  fromRadius: number,
+  arrive: (bubble: Bubble, column: BubbleColumn, number: number, due: number) => void,
+): (time: number) => void {
+  const queues = columns
+    .map((column, number) => ({
+      column,
+      number,
+      /** By the time in the column's period at which each reaches the surface. */
+      arrivals: column.bubbles
+        .filter((bubble) => bubble.radius >= fromRadius)
+        .map((bubble) => ({ bubble, at: (bubble.birth + bubble.duration) % column.period }))
+        .sort((a, b) => a.at - b.at),
+      /** How many have arrived, counting on through every period. */
+      arrived: 0,
+    }))
+    .filter(({ arrivals }) => arrivals.length > 0);
+  return (time) => {
+    for (const queue of queues) {
+      const { column, number, arrivals } = queue;
+      for (;;) {
+        const { bubble, at } = arrivals[queue.arrived % arrivals.length]!;
+        const due = Math.floor(queue.arrived / arrivals.length) * column.period + at;
+        if (due > time) break;
+        queue.arrived++;
+        arrive(bubble, column, number, due);
+      }
+    }
+  };
 }

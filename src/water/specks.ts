@@ -108,6 +108,7 @@ export function createSpecks(d: TankDims, sources: BubbleSource[]): Specks {
   const object = new THREE.Mesh(geometry, material);
   // The square sits at the origin until the vertex shader moves it.
   object.frustumCulled = false;
+  object.matrixAutoUpdate = false;
 
   return {
     object,

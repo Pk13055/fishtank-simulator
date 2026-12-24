@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { SMALL_WOBBLE, SWAY_SHARE } from '../src/sim/bubbleSchedule';
 import { bubbleSources, groundHeight, layoutDecor } from '../src/sim/layout';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
@@ -37,8 +38,10 @@ test('air stones: one in the small tank, two in bigger ones, clear of decor and 
     expect(sources.length).toBe(stones + 1);
     for (const s of sources.slice(0, stones)) {
       expect(s.z).toBeLessThan(0);
-      expect(Math.abs(s.x) + s.spread).toBeLessThan(d.width / 2);
-      expect(Math.abs(s.z) + s.spread).toBeLessThan(d.depth / 2);
+      // How far a bubble's middle gets from its source along x or z: the column, its meander and the wobble.
+      const reach = s.spread * (1 + SWAY_SHARE) + SMALL_WOBBLE;
+      expect(Math.abs(s.x) + reach).toBeLessThan(d.width / 2);
+      expect(Math.abs(s.z) + reach).toBeLessThan(d.depth / 2);
       for (const p of layoutDecor(size)) expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(p.radius + 0.01);
     }
   }

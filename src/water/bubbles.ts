@@ -1,9 +1,9 @@
 // The bubbles of the air stones and the chest. Each one's place is a function of the time alone, so any moment
 // can be drawn directly, and the place one frame earlier comes from the same function. A little stylised in
 // shape and rhythm, but lit like glass.
-import { attribute, exp, float, Fn, length, max, min, mix, mod, positionGeometry, positionPrevious, sin, smoothstep, step, uniform, varying, vec2, vec3 } from 'three/tsl';
+import { attribute, exp, float, Fn, length, max, min, mix, mod, positionGeometry, positionPrevious, sin, smoothstep, step, uniformArray, varying, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { bubbleSchedule, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
+import { bubbleSchedule, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { billboard, createBillboardGeometry, lampLightNode } from './billboard';
@@ -15,9 +15,9 @@ const MOUTH_RADIUS = 0.01;
 /** Diameters in metres between which a bubble goes from moving like a small one to moving like a big one. */
 const SMALL_DIAMETER = 0.004;
 const BIG_DIAMETER = 0.011;
-/** Sideways wobble in metres at the surface and its radians per second, for a small and for a big bubble. */
-const SMALL_WOBBLE = 0.007;
+/** Sideways wobble of a big bubble in metres at the surface; a small one's is `SMALL_WOBBLE`. */
 const BIG_WOBBLE = 0.0025;
+/** Radians per second of the wobble, for a small and for a big bubble. */
 const SMALL_WOBBLE_RATE = 11;
 const BIG_WOBBLE_RATE = 6;
 /** How much wider than tall a big bubble is, as a share, and how far it squashes and stretches about that. */
@@ -31,8 +31,13 @@ const DOME = 0.65;
 /** A bubble spreads out this far below the surface before it bursts, by this share more. */
 const SPLAT_RISE = 0.02;
 const SPLAT = 0.2;
-/** Metres over which a bubble appears above its source and vanishes below the surface. */
-const APPEAR_RISE = 0.004;
+/**
+ * A bubble swells from this share of its size, and fades in, while it climbs this many of its radii above its
+ * source, so that a big and fast one takes several frames to appear.
+ */
+const BORN_SIZE = 0.4;
+const APPEAR_RADII = 6;
+/** Metres over which a bubble vanishes below the surface. */
 const BURST_RISE = 0.004;
 /** Smallest radius drawn, in pixels. */
 const MIN_PIXELS = 1.5;
@@ -73,8 +78,20 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   geometry.setAttribute('bubblePath', new THREE.InstancedBufferAttribute(path, 4));
   geometry.setAttribute('bubbleSpread', new THREE.InstancedBufferAttribute(spread, 1));
 
-  const now = uniform(0).setName('bubbleTime');
-  const before = uniform(0).setName('bubblePreviousTime');
+  // The clock of each column, wrapped here in full precision: the shader's 32-bit floats would lose it after
+  // hours. x: seconds into the column's period; y and z: the phases of its meander along x and z.
+  const createClocks = () => columns.map(() => new THREE.Vector3());
+  const nowClocks = createClocks();
+  const previousClocks = createClocks();
+  const setClocks = (clocks: THREE.Vector3[], time: number) => {
+    for (let number = 0; number < columns.length; number++) {
+      clocks[number]!.set(
+        time % columns[number]!.period,
+        (time * SWAY_X.rate) % (Math.PI * 2),
+        (time * SWAY_Z.rate) % (Math.PI * 2),
+      );
+    }
+  };
   const startNode = attribute<'vec4'>('bubbleStart', 'vec4');
   const riseNode = attribute<'vec4'>('bubbleRise', 'vec4');
   const pathNode = attribute<'vec4'>('bubblePath', 'vec4');
@@ -82,10 +99,14 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   /** 0 for a small bubble, 1 for a big one. */
   const bigness = smoothstep(SMALL_DIAMETER / 2, BIG_DIAMETER / 2, startNode.w);
 
-  /** The bubble at `time`: its middle, its radius and shape, how far up it is (0 to 1) and how much of it shows. */
-  function bubbleAt(time: THREE.Node<'float'>) {
+  const sourceNumber = pathNode.w.toInt();
+  const now = uniformArray<'vec3'>(nowClocks, 'vec3').element(sourceNumber);
+  const before = uniformArray<'vec3'>(previousClocks, 'vec3').element(sourceNumber);
+
+  /** The bubble at its column's `clock`: its middle, its radius and shape, how far up it is (0 to 1) and how much of it shows. */
+  function bubbleAt(clock: THREE.Node<'vec3'>) {
     // Seconds since it last left its source; past `duration` it has burst and waits for its turn to come round.
-    const age = mod(time.add(riseNode.w).sub(riseNode.z), riseNode.w);
+    const age = mod(clock.x.add(riseNode.w).sub(riseNode.z), riseNode.w);
     const share = min(age.div(riseNode.y), 1);
     const climbed = min(age, riseNode.y).mul(riseNode.x);
     const travel = riseNode.x.mul(riseNode.y);
@@ -94,8 +115,8 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
     // Shared by neighbouring bubbles, so the column snakes as one body of water, not as separate dots.
     const phase = pathNode.w.mul(SWAY_PHASE);
     const sway = vec2(
-      sin(height.mul(SWAY_X.waves).sub(time.mul(SWAY_X.rate)).add(phase)),
-      sin(height.mul(SWAY_Z.waves).sub(time.mul(SWAY_Z.rate)).add(phase.mul(3))),
+      sin(height.mul(SWAY_X.waves).sub(clock.y).add(phase)),
+      sin(height.mul(SWAY_Z.waves).sub(clock.z).add(phase.mul(3))),
     ).mul(spreadNode.mul(SWAY_SHARE)).mul(share);
     const turn = age.mul(mix(float(SMALL_WOBBLE_RATE), BIG_WOBBLE_RATE, bigness)).add(pathNode.z);
     const wobble = vec2(sin(turn), sin(turn.mul(0.83).add(pathNode.z.mul(2.7))))
@@ -107,13 +128,14 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
     const splat = smoothstep(travel.sub(SPLAT_RISE), travel, climbed).mul(SPLAT).mul(bigness);
     const flat = squash.add(splat);
     const alive = step(age, riseNode.y);
+    const appeared = smoothstep(0, startNode.w.mul(APPEAR_RADII), climbed);
     return {
       centre: vec3(xz.x, height, xz.y),
-      radius: startNode.w.mul(share.mul(GROWTH).add(1)),
+      radius: startNode.w.mul(share.mul(GROWTH).add(1)).mul(mix(float(BORN_SIZE), 1, appeared)),
       stretch: vec2(flat.add(1), flat.oneMinus()).mul(alive),
       tilt: sin(age.mul(SQUASH_RATE * 0.37).add(pathNode.z.mul(1.7))).mul(ROCK).mul(bigness),
       share,
-      shows: smoothstep(0, APPEAR_RISE, climbed).mul(smoothstep(0, BURST_RISE, travel.sub(climbed))).mul(alive),
+      shows: appeared.mul(smoothstep(0, BURST_RISE, travel.sub(climbed))).mul(alive),
     };
   }
 
@@ -157,12 +179,13 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   const object = new THREE.Mesh(geometry, material);
   // The square sits at the origin until the vertex shader moves it.
   object.frustumCulled = false;
+  object.matrixAutoUpdate = false;
 
   return {
     object,
     update(time, previousTime) {
-      now.value = time;
-      before.value = previousTime;
+      setClocks(nowClocks, time);
+      setClocks(previousClocks, previousTime);
     },
     dispose() {
       geometry.dispose();

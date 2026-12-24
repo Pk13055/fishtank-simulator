@@ -1,7 +1,7 @@
 // The heightfield of the water surface: a damped wave equation on the GPU, advanced at the fixed step.
 import { exp, float, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { arrivalPoint, bubbleSchedule } from '../sim/bubbleSchedule';
+import { arrivalPoint, bubbleSchedule, createArrivals } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
@@ -37,9 +37,9 @@ const PUSH_FROM = 0.0025;
 /** Bubbles of this radius and up are big, and their rings have slots of their own, so no smaller one cuts them off. */
 const BIG_FROM = 0.005;
 /** A push's height (metres) for a bubble of 8 mm radius; it falls with the square of the radius. */
-const PUSH_HEIGHT = 0.0075;
+const PUSH_HEIGHT = 0.0045;
 /** A push's radius (metres): this much more than twice the bubble's. */
-const PUSH_RADIUS_BASE = 0.008;
+const PUSH_RADIUS_BASE = 0.012;
 const PUSH_STEPS = 8;
 const BIG_PUSH_STEPS = 12;
 const PUSH_SLOTS = 5;
@@ -154,38 +154,18 @@ export function createRipples(
   /** Share of a bump's height reached after `share` of its steps: eased in and out. */
   const risen = (share: number) => share * share * (3 - 2 * share);
 
-  // Every bubble that moves the water, by the time in its column's period at which it reaches the surface.
-  const columns = bubbleSchedule(d, sources).map((column, number) => ({
-    column,
-    number,
-    arrivals: column.bubbles
-      .filter((bubble) => bubble.radius >= PUSH_FROM)
-      .map((bubble) => ({ bubble, at: (bubble.birth + bubble.duration) % column.period }))
-      .sort((a, b) => a.at - b.at),
-    /** How many have arrived, counting on through every period. */
-    arrived: 0,
-  })).filter(({ arrivals }) => arrivals.length > 0);
   let pushCount = 0;
   let bigPushCount = 0;
   /** Starts a push for every bubble that has reached the surface by now. */
-  function pushArrivals(): void {
-    for (const state of columns) {
-      const { column, number, arrivals } = state;
-      for (;;) {
-        const { bubble, at } = arrivals[state.arrived % arrivals.length]!;
-        const due = Math.floor(state.arrived / arrivals.length) * column.period + at;
-        if (due > time) break;
-        state.arrived++;
-        const big = bubble.radius >= BIG_FROM;
-        const push = big ? bigPushes[bigPushCount++ % BIG_PUSH_SLOTS]! : pushes[pushCount++ % PUSH_SLOTS]!;
-        arrivalPoint(push.centre.value, d, column, number, bubble, due);
-        push.radius.value = PUSH_RADIUS_BASE + 2 * bubble.radius;
-        push.height = PUSH_HEIGHT * (bubble.radius / 0.008) ** 2;
-        push.steps = big ? BIG_PUSH_STEPS : PUSH_STEPS;
-        push.stepsDone = 0;
-      }
-    }
-  }
+  const pushArrivals = createArrivals(bubbleSchedule(d, sources), PUSH_FROM, (bubble, column, number, due) => {
+    const big = bubble.radius >= BIG_FROM;
+    const push = big ? bigPushes[bigPushCount++ % BIG_PUSH_SLOTS]! : pushes[pushCount++ % PUSH_SLOTS]!;
+    arrivalPoint(push.centre.value, d, column, number, bubble, due);
+    push.radius.value = PUSH_RADIUS_BASE + 2 * bubble.radius;
+    push.height = PUSH_HEIGHT * (bubble.radius / 0.008) ** 2;
+    push.steps = big ? BIG_PUSH_STEPS : PUSH_STEPS;
+    push.stepsDone = 0;
+  });
 
   return {
     heightTexture: current.texture,
@@ -207,7 +187,7 @@ export function createRipples(
         drop.steps = DROP_STEPS_MIN + Math.floor((DROP_STEPS_MAX - DROP_STEPS_MIN + 1) * random());
         drop.stepsDone = 0;
       }
-      pushArrivals();
+      pushArrivals(time);
       for (const one of bumps) {
         if (one.stepsDone >= one.steps) continue;
         const before = risen(one.stepsDone / one.steps);

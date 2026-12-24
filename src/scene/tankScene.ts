@@ -11,7 +11,7 @@ import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
-import { LAMP_COLOUR } from './lamp';
+import { fillLight, LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createFishStandIns } from './standIns';
 
 /** The camera drifts this far to each side and back once per period. */
@@ -24,9 +24,6 @@ const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
 const LAMP_FLOOR_LIGHT_FULL = 11;
-/** Brightness of the environment fill, with the lamp off and at full strength. */
-const FILL_LAMP_OFF = 0.4;
-const FILL_LAMP_FULL = 1.7;
 
 export type TankScene = {
   scene: THREE.Scene;
@@ -146,7 +143,7 @@ export function createTankScene(ctx: {
       // Inverse-square falloff, so every tank size gets the same light on its floor.
       keyLight.intensity = floorLight * lampHeight * lampHeight;
       mirrors.setLamp(s.lamp);
-      scene.environmentIntensity = THREE.MathUtils.lerp(FILL_LAMP_OFF, FILL_LAMP_FULL, s.lamp);
+      scene.environmentIntensity = fillLight(s.lamp);
     },
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();

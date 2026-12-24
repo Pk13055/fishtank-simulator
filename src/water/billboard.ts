@@ -1,9 +1,7 @@
 // Small round things in the water (bubbles, specks): flat squares turned to face whichever camera draws them.
 import { cameraPosition, cameraProjectionMatrix, cos, cross, float, max, positionGeometry, renderGroup, screenSize, sin, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-
-/** The scene's environment brightness at the default lamp strength, where `lampLight` is 1. */
-const DEFAULT_FILL = 1.3;
+import { DEFAULT_FILL } from '../scene/lamp';
 
 /** How brightly the lamp lights the water now, 1 at the default strength. It follows the scene's fill light. */
 export function lampLightNode(): THREE.Node<'float'> {
