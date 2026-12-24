@@ -14,7 +14,7 @@ const SPECKS_PER_SQUARE_METRE = 3400;
 /** Share of them left in perfectly clear water. */
 const CLEAR_SHARE = 0.05;
 /** Over 1, so that the water thickens mostly toward the murky end. */
-const MURK_CURVE = 1.4;
+const MURK_CURVE = 1.9;
 const RADIUS_MIN = 0.0003;
 const RADIUS_RANGE = 0.0011;
 /** Reach in metres of the slow currents that carry the specks to and fro, and their rates in radians per second. */
@@ -23,7 +23,7 @@ const CURRENT_RATE = 0.13;
 /** Metres per second: how fast specks settle, and how fast one in the middle of a stone's column is lifted. */
 const SETTLE_SPEED = 0.0015;
 const LIFT_SPEED = 0.045;
-const LIFT_RATE = 200;
+const LIFT_RATE = 30;
 /** A column lifts the water within about this many times its radius at the surface. */
 const LIFT_REACH = 1.6;
 /** Height of the lowest specks, and the distance over which one fades where it wraps from top to bottom. */
@@ -58,7 +58,7 @@ export function createSpecks(d: TankDims, sources: BubbleSource[]): Specks {
       lift += ((LIFT_SPEED * source.rate) / LIFT_RATE) * Math.exp(-away * away);
     }
     home.set([x, y, z, RADIUS_MIN + RADIUS_RANGE * random() ** 2], i * 4);
-    drift.set([lift - SETTLE_SPEED, random() * Math.PI * 2, random() * Math.PI * 2, 0.35 + 0.55 * random()], i * 4);
+    drift.set([lift - SETTLE_SPEED, random() * Math.PI * 2, random() * Math.PI * 2, 0.3 + 0.5 * random()], i * 4);
   }
 
   const geometry = createBillboardGeometry(total);

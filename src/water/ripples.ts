@@ -1,6 +1,7 @@
 // The heightfield of the water surface: a damped wave equation on the GPU, advanced at the fixed step.
 import { exp, float, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { arrivalPoint, bubbleSchedule } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
@@ -29,18 +30,20 @@ const DROP_STEPS_MAX = 10;
 const DROP_SLOTS = 2;
 
 /**
- * The churn where a column of bubbles breaks the surface: soft bumps like drops, but smaller, closer together and
- * overlapping. It has its own seed, so the drops do not depend on the columns.
+ * The soft push of a bubble breaking the surface, when and where the bubble schedule has it arrive: a big one
+ * makes a ring that shows. Small bubbles, under `PUSH_FROM` metres in radius, are too slight to move the water.
  */
-const CHURN_SEED = 23;
-const CHURN_SLOTS = 2;
-const CHURN_RADIUS_MIN = 0.01;
-const CHURN_RADIUS_RANGE = 0.009;
-/** Largest height (metres) of one bump of a column of `CHURN_RATE` bubbles a second; it scales with the rate. */
-const CHURN_HEIGHT = 0.0045;
-const CHURN_RATE = 200;
-const CHURN_STEPS_MIN = 8;
-const CHURN_STEPS_MAX = 14;
+const PUSH_FROM = 0.0025;
+/** Bubbles of this radius and up are big, and their rings have slots of their own, so no smaller one cuts them off. */
+const BIG_FROM = 0.005;
+/** A push's height (metres) for a bubble of 8 mm radius; it falls with the square of the radius. */
+const PUSH_HEIGHT = 0.009;
+/** A push's radius (metres): this much more than twice the bubble's. */
+const PUSH_RADIUS_BASE = 0.008;
+const PUSH_STEPS = 8;
+const BIG_PUSH_STEPS = 12;
+const PUSH_SLOTS = 5;
+const BIG_PUSH_SLOTS = 3;
 
 /** The filter outlet: its place as fractions of the width and depth from the centre (back right). */
 const OUTLET_X = 0.36;
@@ -89,10 +92,9 @@ export function createRipples(
     stepsDone: 0,
   });
   const drops = Array.from({ length: DROP_SLOTS }, (_, slot) => createBump(`rippleDrop${slot}`));
-  const churns = sources.flatMap((source, number) =>
-    Array.from({ length: CHURN_SLOTS }, (_, slot) => ({ source, slot, ...createBump(`rippleChurn${number}_${slot}`) })),
-  );
-  const bumps = [...drops, ...churns];
+  const pushes = Array.from({ length: PUSH_SLOTS }, (_, slot) => createBump(`ripplePush${slot}`));
+  const bigPushes = Array.from({ length: BIG_PUSH_SLOTS }, (_, slot) => createBump(`rippleBigPush${slot}`));
+  const bumps = [...drops, ...pushes, ...bigPushes];
   const outletRise = uniform(0).setName('rippleOutletRise');
 
   const here = texture(current.texture, uv());
@@ -146,16 +148,44 @@ export function createRipples(
   simulate(2, 0);
 
   const random = createRng(RIPPLE_SEED);
-  const churnRandom = createRng(CHURN_SEED);
-  // The slots of one column start out of step, so that one bump is rising while the other ends.
-  for (const churn of churns) {
-    churn.steps = Math.round((CHURN_STEPS_MIN * churn.slot) / CHURN_SLOTS);
-  }
   let time = 0;
   let nextDrop = 0;
   let dropCount = 0;
   /** Share of a drop's height reached after `share` of its steps: eased in and out. */
   const risen = (share: number) => share * share * (3 - 2 * share);
+
+  // Every bubble that moves the water, by the time in its column's period at which it reaches the surface.
+  const columns = bubbleSchedule(d, sources).map((column, number) => ({
+    column,
+    number,
+    arrivals: column.bubbles
+      .filter((bubble) => bubble.radius >= PUSH_FROM)
+      .map((bubble) => ({ bubble, at: (bubble.birth + bubble.duration) % column.period }))
+      .sort((a, b) => a.at - b.at),
+    /** How many have arrived, counting on through every period. */
+    arrived: 0,
+  }));
+  let pushCount = 0;
+  let bigPushCount = 0;
+  /** Starts a push for every bubble that has reached the surface by now. */
+  function pushArrivals(): void {
+    for (const state of columns) {
+      const { column, number, arrivals } = state;
+      for (;;) {
+        const { bubble, at } = arrivals[state.arrived % arrivals.length]!;
+        const due = Math.floor(state.arrived / arrivals.length) * column.period + at;
+        if (due > time) break;
+        state.arrived++;
+        const big = bubble.radius >= BIG_FROM;
+        const push = big ? bigPushes[bigPushCount++ % BIG_PUSH_SLOTS]! : pushes[pushCount++ % PUSH_SLOTS]!;
+        arrivalPoint(push.centre.value, d, column, number, bubble, due);
+        push.radius.value = PUSH_RADIUS_BASE + 2 * bubble.radius;
+        push.height = PUSH_HEIGHT * (bubble.radius / 0.008) ** 2;
+        push.steps = big ? BIG_PUSH_STEPS : PUSH_STEPS;
+        push.stepsDone = 0;
+      }
+    }
+  }
 
   return {
     heightTexture: current.texture,
@@ -177,16 +207,7 @@ export function createRipples(
         drop.steps = DROP_STEPS_MIN + Math.floor((DROP_STEPS_MAX - DROP_STEPS_MIN + 1) * random());
         drop.stepsDone = 0;
       }
-      for (const churn of churns) {
-        if (churn.stepsDone < churn.steps) continue;
-        const angle = Math.PI * 2 * churnRandom();
-        const out = churn.source.spread * Math.sqrt(churnRandom());
-        churn.centre.value.set(churn.source.x + out * Math.cos(angle), churn.source.z + out * Math.sin(angle));
-        churn.radius.value = CHURN_RADIUS_MIN + CHURN_RADIUS_RANGE * churnRandom();
-        churn.height = ((2 * churnRandom() - 1) * CHURN_HEIGHT * churn.source.rate) / CHURN_RATE;
-        churn.steps = CHURN_STEPS_MIN + Math.floor((CHURN_STEPS_MAX - CHURN_STEPS_MIN + 1) * churnRandom());
-        churn.stepsDone = 0;
-      }
+      pushArrivals();
       for (const one of bumps) {
         if (one.stepsDone >= one.steps) continue;
         const before = risen(one.stepsDone / one.steps);

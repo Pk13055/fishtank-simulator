@@ -1,37 +1,39 @@
 // The bubbles of the air stones and the chest. Each one's place is a function of the time alone, so any moment
-// can be drawn directly, and the place one frame earlier comes from the same function.
-import { attribute, exp, float, Fn, length, max, min, mix, mod, positionGeometry, positionPrevious, sin, smoothstep, uniform, varying, vec2, vec3 } from 'three/tsl';
+// can be drawn directly, and the place one frame earlier comes from the same function. A little stylised in
+// shape and rhythm, but lit like glass.
+import { attribute, exp, float, Fn, length, max, min, mix, mod, positionGeometry, positionPrevious, sin, smoothstep, step, uniform, varying, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { bubbleSchedule, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
-import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
 import { billboard, createBillboardGeometry, lampLightNode } from './billboard';
 
-const BUBBLE_SEED = 17;
-/** Diameters in metres. The power skews them toward the small end. */
-const DIAMETER_MIN = 0.001;
-const DIAMETER_RANGE = 0.003;
-const DIAMETER_SKEW = 2.6;
-/** Rise speed in metres per second, 0.18 to 0.28: bigger bubbles are faster, and no two quite alike. */
-const SPEED_MIN = 0.18;
-const SPEED_BY_SIZE = 0.08;
-const SPEED_VARIATION = 0.02;
-/** Share by which a bubble has grown when it reaches the surface. */
-const GROWTH = 0.12;
 /** Radius of the column where it leaves its source. */
 const MOUTH_RADIUS = 0.01;
-/** Sideways wobble of one bubble, in metres at the source and at the surface, and its rates in radians per second. */
-const WOBBLE_LOW = 0.0006;
-const WOBBLE_HIGH = 0.0045;
-const WOBBLE_RATE_MIN = 7;
-const WOBBLE_RATE_RANGE = 7;
-/** How far the whole column meanders at the surface, as a share of its radius. */
-const SWAY_SHARE = 0.45;
+/** Diameters in metres between which a bubble goes from moving like a small one to moving like a big one. */
+const SMALL_DIAMETER = 0.004;
+const BIG_DIAMETER = 0.011;
+/** Sideways wobble in metres at the surface and its radians per second, for a small and for a big bubble. */
+const SMALL_WOBBLE = 0.007;
+const BIG_WOBBLE = 0.0025;
+const SMALL_WOBBLE_RATE = 11;
+const BIG_WOBBLE_RATE = 6;
+/** How much wider than tall a big bubble is, as a share, and how far it squashes and stretches about that. */
+const FLATTEN = 0.13;
+const SQUASH = 0.11;
+const SQUASH_RATE = 15;
+/** Radians a big bubble rocks to each side. */
+const ROCK = 0.14;
+/** How much flatter the underside of a big bubble is than its dome. */
+const DOME = 0.65;
+/** A bubble spreads out this far below the surface before it bursts, by this share more. */
+const SPLAT_RISE = 0.02;
+const SPLAT = 0.2;
 /** Metres over which a bubble appears above its source and vanishes below the surface. */
 const APPEAR_RISE = 0.004;
-const BURST_RISE = 0.006;
+const BURST_RISE = 0.004;
 /** Smallest radius drawn, in pixels. */
-const MIN_PIXELS = 1.3;
+const MIN_PIXELS = 1.5;
 
 export type Bubbles = {
   object: THREE.Object3D;
@@ -41,36 +43,25 @@ export type Bubbles = {
 };
 
 export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
-  const random = createRng(BUBBLE_SEED);
-  const meanSpeed = SPEED_MIN + SPEED_BY_SIZE / (DIAMETER_SKEW + 1) + SPEED_VARIATION / 2;
-  // Enough for each source to release `rate` bubbles a second, each coming round again when it has burst.
-  const counts = sources.map((s) => Math.round((s.rate * (d.height - s.y)) / meanSpeed));
-  const total = counts.reduce((sum, count) => sum + count, 0);
+  const columns = bubbleSchedule(d, sources);
+  const total = columns.reduce((sum, column) => sum + column.bubbles.length, 0);
 
-  /** Where it starts, and its radius there. */
+  /** Where it starts, and its radius. */
   const start = new Float32Array(total * 4);
-  /** Rise speed, seconds from start to surface, seconds it is ahead at time 0, and its source's number. */
+  /** Rise speed, seconds from start to surface, seconds after its column's period begins, and that period. */
   const rise = new Float32Array(total * 4);
-  /** Where in the column it ends up (x, z within the unit circle), and its wobble's phase and rate. */
+  /** Where in the column it ends up (x, z within the unit circle), its wobble's phase and its column's number. */
   const path = new Float32Array(total * 4);
   /** The radius of its column at the surface. */
   const spread = new Float32Array(total);
   let at = 0;
-  sources.forEach((source, sourceNumber) => {
-    for (let i = 0; i < counts[sourceNumber]!; i++, at++) {
-      const share = random() ** DIAMETER_SKEW;
-      const radius = (DIAMETER_MIN + DIAMETER_RANGE * share) / 2;
-      const speed = SPEED_MIN + SPEED_BY_SIZE * share + SPEED_VARIATION * random();
-      const duration = (d.height - radius * (1 + GROWTH) - source.y) / speed;
-      const angle = random() * Math.PI * 2;
-      const out = Math.sqrt(random());
-      start.set([source.x, source.y, source.z, radius], at * 4);
-      rise.set([speed, duration, random() * duration, sourceNumber], at * 4);
-      path.set(
-        [Math.cos(angle) * out, Math.sin(angle) * out, random() * Math.PI * 2, WOBBLE_RATE_MIN + WOBBLE_RATE_RANGE * random()],
-        at * 4,
-      );
+  columns.forEach(({ source, period, bubbles }, number) => {
+    for (const b of bubbles) {
+      start.set([source.x, source.y, source.z, b.radius], at * 4);
+      rise.set([b.speed, b.duration, b.birth, period], at * 4);
+      path.set([b.outX, b.outZ, b.phase, number], at * 4);
       spread[at] = source.spread;
+      at++;
     }
   });
 
@@ -86,55 +77,79 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   const riseNode = attribute<'vec4'>('bubbleRise', 'vec4');
   const pathNode = attribute<'vec4'>('bubblePath', 'vec4');
   const spreadNode = attribute<'float'>('bubbleSpread', 'float');
+  /** 0 for a small bubble, 1 for a big one. */
+  const bigness = smoothstep(SMALL_DIAMETER / 2, BIG_DIAMETER / 2, startNode.w);
 
-  /** The bubble at `time`: its middle, its radius, how far up it is (0 to 1) and how much of it shows. */
+  /** The bubble at `time`: its middle, its shape, how far up it is (0 to 1) and how much of it shows. */
   function bubbleAt(time: THREE.Node<'float'>) {
-    const age = mod(time.add(riseNode.z), riseNode.y);
-    const share = age.div(riseNode.y);
-    const climbed = age.mul(riseNode.x);
+    // Seconds since it last left its source; past `duration` it has burst and waits for its turn to come round.
+    const age = mod(time.add(riseNode.w).sub(riseNode.z), riseNode.w);
+    const share = min(age.div(riseNode.y), 1);
+    const climbed = min(age, riseNode.y).mul(riseNode.x);
+    const travel = riseNode.x.mul(riseNode.y);
     const height = startNode.y.add(climbed);
     const columnRadius = mix(float(MOUTH_RADIUS), spreadNode, share.pow(0.8));
     // Shared by neighbouring bubbles, so the column snakes as one body of water, not as separate dots.
-    const phase = riseNode.w.mul(2.4);
+    const phase = pathNode.w.mul(SWAY_PHASE);
     const sway = vec2(
-      sin(height.mul(13).sub(time.mul(1.6)).add(phase)),
-      sin(height.mul(9).sub(time.mul(1.1)).add(phase.mul(3))),
+      sin(height.mul(SWAY_X.waves).sub(time.mul(SWAY_X.rate)).add(phase)),
+      sin(height.mul(SWAY_Z.waves).sub(time.mul(SWAY_Z.rate)).add(phase.mul(3))),
     ).mul(spreadNode.mul(SWAY_SHARE)).mul(share);
-    const turn = age.mul(pathNode.w).add(pathNode.z);
-    const wobble = vec2(sin(turn), sin(turn.mul(0.83).add(pathNode.z.mul(2.7)))).mul(mix(WOBBLE_LOW, WOBBLE_HIGH, share));
+    const turn = age.mul(mix(float(SMALL_WOBBLE_RATE), BIG_WOBBLE_RATE, bigness)).add(pathNode.z);
+    const wobble = vec2(sin(turn), sin(turn.mul(0.83).add(pathNode.z.mul(2.7))))
+      .mul(mix(float(SMALL_WOBBLE), BIG_WOBBLE, bigness))
+      .mul(share.mul(0.8).add(0.2));
     const xz = startNode.xz.add(pathNode.xy.mul(columnRadius)).add(sway).add(wobble);
-    const travel = riseNode.x.mul(riseNode.y);
+
+    const squash = sin(age.mul(SQUASH_RATE).add(pathNode.z)).mul(SQUASH).add(FLATTEN).mul(bigness);
+    const splat = smoothstep(travel.sub(SPLAT_RISE), travel, climbed).mul(SPLAT).mul(bigness);
+    const flat = squash.add(splat);
+    const alive = step(age, riseNode.y);
     return {
       centre: vec3(xz.x, height, xz.y),
-      radius: startNode.w.mul(share.mul(GROWTH).add(1)),
+      stretch: vec2(flat.add(1), flat.oneMinus()).mul(alive),
+      tilt: sin(age.mul(SQUASH_RATE * 0.37).add(pathNode.z.mul(1.7))).mul(ROCK).mul(bigness),
       share,
-      shows: smoothstep(0, APPEAR_RISE, climbed).mul(smoothstep(0, BURST_RISE, travel.sub(climbed))),
+      shows: smoothstep(0, APPEAR_RISE, climbed).mul(smoothstep(0, BURST_RISE, travel.sub(climbed))).mul(alive),
     };
   }
 
   const current = bubbleAt(now);
-  const quad = billboard(current.centre, current.radius, MIN_PIXELS);
+  const quad = billboard(current.centre, startNode.w, MIN_PIXELS, current.stretch, current.tilt);
   const previous = bubbleAt(before);
 
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.positionNode = Fn(() => {
-    positionPrevious.assign(billboard(previous.centre, previous.radius, MIN_PIXELS).position);
+    positionPrevious.assign(billboard(previous.centre, startNode.w, MIN_PIXELS, previous.stretch, previous.tilt).position);
     return quad.position;
   })();
 
-  // An air bubble seen under water: light meeting its edge is turned back completely, a silver rim, while the
-  // middle lets the view through, a little darkened. The lamp above lights the upper side and makes a glint there.
+  // An air bubble seen under water: light meeting its edge is turned back completely, a silver rim with a darker
+  // band just inside it, while the middle lets the view through. The lamp above lights the upper side, makes a
+  // glint there and, having crossed the bubble, a fainter crescent along the bottom.
   const corner = positionGeometry.xy;
-  const r = length(corner);
+  // Big bubbles are domes: flatter underneath.
+  const underside = min(corner.y, 0).mul(varying(bigness).mul(DOME));
+  const r = length(vec2(corner.x, corner.y.add(underside)));
   const pixelRadius = varying(quad.pixelRadius);
-  const edge = smoothstep(1, float(1).sub(min(pixelRadius.reciprocal(), 0.7)), r);
-  const rim = smoothstep(0.45, 0.8, r);
-  const glint = exp(length(corner.sub(vec2(-0.12, 0.52))).pow2().div(0.045).negate());
+  const edge = smoothstep(1, float(1).sub(min(pixelRadius.reciprocal().mul(1.4), 0.7)), r);
+  // The more pixels a bubble has, the thinner its rim; a tiny one is mostly rim.
+  const rimFrom = mix(float(0.45), float(0.76), smoothstep(2, 8, pixelRadius));
+  const rim = smoothstep(rimFrom, rimFrom.add(0.22), r);
+  const band = smoothstep(rimFrom.sub(0.32), rimFrom, r).mul(rim.oneMinus());
+  const upper = smoothstep(-0.5, 0.9, corner.y);
+  const glint = exp(length(corner.sub(vec2(-0.28, 0.42)).mul(vec2(1, 1.5))).pow2().div(0.025).negate());
+  const crescent = smoothstep(0.35, 0.62, r).mul(smoothstep(0.82, 0.62, r)).mul(smoothstep(-0.1, -0.65, corner.y));
   const lit = lampLightNode().mul(mix(float(0.8), float(1.2), varying(current.share)));
-  const rimColour = mix(vec3(0.22, 0.46, 0.54), vec3(2, 2.3, 2.3), smoothstep(-0.75, 0.85, corner.y));
-  material.colorNode = mix(vec3(0.008, 0.05, 0.075), rimColour, rim).add(vec3(2.6, 2.5, 2.2).mul(glint)).mul(lit);
+  const rimColour = mix(vec3(0.3, 0.62, 0.74), vec3(2.1, 2.5, 2.5), upper);
+  const body = mix(vec3(0.14, 0.36, 0.45), vec3(0.008, 0.05, 0.08), band);
+  material.colorNode = mix(body, rimColour, rim)
+    .add(vec3(0.7, 1.1, 1.2).mul(crescent))
+    .add(vec3(5, 4.8, 4.2).mul(glint))
+    .mul(lit);
   const coverage = varying(quad.coverage.pow(0.7).mul(current.shows));
-  material.opacityNode = max(mix(float(0.35), float(1), rim), glint).mul(edge).mul(coverage);
+  const glassy = mix(mix(float(0.1), float(0.55), band), mix(float(0.6), float(0.95), upper), rim);
+  material.opacityNode = max(max(glassy, glint), crescent.mul(0.65)).mul(edge).mul(coverage);
 
   const object = new THREE.Mesh(geometry, material);
   // The square sits at the origin until the vertex shader moves it.

@@ -44,10 +44,10 @@ test('air stones: one in the small tank, two in bigger ones, clear of decor and 
   }
 });
 
-test.each([60, 95, 130] as const)('the chest of the %i cm tank is the last bubble source, a fifth as fast as a stone', (size) => {
+test.each([60, 95, 130] as const)('the chest of the %i cm tank is the last bubble source, far slower than any stone', (size) => {
   const chest = layoutDecor(size).find((p) => p.id === 'chest')!;
   const sources = bubbleSources(size);
   const last = sources.at(-1)!;
   expect([last.x, last.z]).toEqual([chest.x, chest.z]);
-  expect(last.rate).toBeCloseTo(sources[0]!.rate / 5);
+  expect(last.rate).toBeLessThan(Math.min(...sources.slice(0, -1).map((s) => s.rate)) / 5);
 });
