@@ -28,7 +28,7 @@ const EDGE_SOFTNESS = 0.025;
  * Where the middle of the window's light is aimed: this high above the floor, at mid depth. It slides toward
  * the far side from the sun, by this many metres for each metre the rays go sideways per metre forward.
  */
-const AIM_HEIGHT = 0.09;
+const AIM_HEIGHT = 0.025;
 const SLIDE = 0.65;
 /** Texels per side of the window map. */
 const MAP_SIZE = 256;
