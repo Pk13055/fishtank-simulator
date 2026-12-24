@@ -5,7 +5,7 @@ export const LAMP_COLOUR = 0xfff2d8;
 
 /** Brightness of the environment fill, with the lamp off and at full strength. */
 const FILL_LAMP_OFF = 0.4;
-const FILL_LAMP_FULL = 1.7;
+const FILL_LAMP_FULL = 0.9;
 
 /** The environment's intensity at a lamp strength of 0 to 1. */
 export function fillLight(lamp: number): number {
