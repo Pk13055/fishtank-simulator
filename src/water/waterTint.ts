@@ -1,4 +1,4 @@
-import { cameraPosition, exp, max, mix, output, positionWorld, uniform, vec3, vec4 } from 'three/tsl';
+import { cameraPosition, exp, max, mix, output, positionWorld, renderGroup, uniform, vec3, vec4 } from 'three/tsl';
 import { Vector3, type Node } from 'three/webgpu';
 import type { Settings } from '../sim/settings';
 import type { TankDims } from '../sim/tank';
@@ -20,8 +20,10 @@ const SCATTER_LAMP_FULL = 1.9;
  */
 export function createWaterTint(d: TankDims): { fogNode: Node; update(s: Settings): void } {
   const frontZ = d.depth / 2;
-  const sigma = uniform(new Vector3()).setName('waterSigma');
-  const scatter = uniform(new Vector3()).setName('waterScatter');
+  // In the render group, as three's own fog is: per-object uniforms are not re-uploaded for an unchanged
+  // object whose material has no node property, which would leave it with the old tint.
+  const sigma = uniform(new Vector3()).setName('waterSigma').setGroup(renderGroup);
+  const scatter = uniform(new Vector3()).setName('waterScatter').setGroup(renderGroup);
 
   const behindPane = max(positionWorld.z.negate().add(frontZ), 0);
   // The floor on the divisor only matters for a point level with the camera, where nothing is in water.

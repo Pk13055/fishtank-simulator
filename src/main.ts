@@ -16,6 +16,8 @@ declare global {
 }
 
 const STEP_SECONDS = 1 / 60;
+/** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
+const MAX_FROZEN_SECONDS = 600;
 
 const canvas = document.querySelector('canvas');
 if (!canvas) throw new Error('index.html has no canvas');
@@ -44,7 +46,7 @@ const frozenAt = frozenParam ? Number(frozenParam) : NaN;
 const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
 let frozenTime = 0;
 if (frozen) {
-  const steps = Math.round(frozenAt / STEP_SECONDS);
+  const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
   for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS);
   frozenTime = steps * STEP_SECONDS;
 }
