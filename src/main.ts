@@ -1,5 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { createRenderer } from './renderer/createRenderer';
+import { getQuality, pickTier } from './renderer/quality';
+import { createTankScene } from './scene/tankScene';
+import { createLoop } from './sim/loop';
+import { parseSettings } from './sim/settings';
+import { fitFrame } from './sim/tank';
 
 declare global {
   interface Window {
@@ -10,36 +15,61 @@ declare global {
   }
 }
 
+const STEP_SECONDS = 1 / 60;
+/** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
+const MAX_FROZEN_SECONDS = 600;
+
 const canvas = document.querySelector('canvas');
 if (!canvas) throw new Error('index.html has no canvas');
 
 const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
-renderer.setSize(window.innerWidth, window.innerHeight, false);
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1a24);
+const tank = createTankScene({
+  renderer,
+  quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
+  settings: parseSettings(params),
+});
 
-const camera = new THREE.PerspectiveCamera(37, window.innerWidth / window.innerHeight, 0.05, 10);
-camera.position.set(0, 0, 1);
+/** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
+function resize(): void {
+  const { width, height } = fitFrame(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(width, height);
+}
+resize();
+window.addEventListener('resize', resize);
 
-const sphere = new THREE.Mesh(
-  new THREE.SphereGeometry(0.15, 64, 32),
-  new THREE.MeshStandardNodeMaterial({ color: 0x3f8fb5, roughness: 0.35 }),
-);
-scene.add(sphere);
+/** `?t=<seconds>` freezes the picture at that simulation time, for reproducible screenshots. */
+const frozenParam = params.get('t');
+const frozenAt = frozenParam ? Number(frozenParam) : NaN;
+const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
+let frozenTime = 0;
+if (frozen) {
+  const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
+  for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS);
+  frozenTime = steps * STEP_SECONDS;
+}
 
-const keyLight = new THREE.SpotLight(0xffffff, 8, 0, Math.PI / 6, 0.5);
-keyLight.position.set(0.4, 0.8, 0.5);
-scene.add(keyLight);
-
-await renderer.compileAsync(scene, camera);
+await renderer.compileAsync(tank.scene, tank.camera);
 
 const stats: NonNullable<Window['__stats']> = { backend: isWebGPU ? 'webgpu' : 'webgl2', drawCalls: 0, triangles: 0 };
 window.__stats = stats;
 
-renderer.setAnimationLoop(() => {
-  renderer.render(scene, camera);
+const loop = createLoop((dt) => tank.step(dt));
+const timer = new THREE.Timer();
+timer.connect(document);
+
+renderer.setAnimationLoop((timestamp: number) => {
+  if (frozen) {
+    tank.update(0, frozenTime);
+  } else {
+    timer.update(timestamp);
+    // The first frame's timestamp can be earlier than the timer's start.
+    const alpha = loop.advance(Math.max(0, timer.getDelta()));
+    tank.update(alpha, loop.time + alpha * STEP_SECONDS);
+  }
+  renderer.render(tank.scene, tank.camera);
   stats.drawCalls = renderer.info.render.drawCalls;
   stats.triangles = renderer.info.render.triangles;
   window.__ready = true;
