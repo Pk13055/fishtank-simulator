@@ -68,6 +68,8 @@ export type TankScene = {
   update(alpha: number, time: number): void;
   /** Applies clarity and lamp strength. The size is fixed: a new size needs a new tank scene. */
   applySettings(s: Settings): void;
+  /** Holds the sun at `seconds` after sunrise, or with null lets the day run; see `parseSunPin`. */
+  setSunPin(seconds: number | null): void;
   dispose(): void;
 };
 
@@ -99,7 +101,7 @@ export function createTankScene(ctx: {
   settings: Settings;
   /** Seconds after sunrise to hold the sun at, or null to let the day run with the simulation. */
   sunPin: number | null;
-  /** The loaded angelfish model; disposing the tank frees its textures, which three uploads again if reused. */
+  /** The loaded angelfish model, which the caller owns: disposing the tank leaves it for the next one. */
   angelfish: THREE.Group;
 }): TankScene {
   const d = tankDims(ctx.settings.size);
@@ -198,6 +200,12 @@ export function createTankScene(ctx: {
   for (const light of [keyLight, sun.light]) light.layers.enable(LAYER_UNRESOLVED);
   let settings = ctx.settings;
 
+  let sunPin = ctx.sunPin;
+  // The bubbles are drawn at the tank's own age, not at the game's time: the ripples, which start with the tank,
+  // ring where and when they surface.
+  let stepped = 0;
+  let stepSeconds = 0;
+
   // Everything that follows the time of day.
   const sunState: SunState = { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 };
   /** Sets the light that depends on both the settings and the time of day. */
@@ -215,7 +223,7 @@ export function createTankScene(ctx: {
     waterTint.setDaylight(sunState.daylight, sunState.strength);
   };
   const setTimeOfDay = (time: number) => {
-    sunAt(ctx.sunPin ?? CYCLE_START + time, sunState);
+    sunAt(sunPin ?? CYCLE_START + time, sunState);
     sun.update(sunState);
     backWindow.update(sunState, time);
     applyDaylight();
@@ -234,6 +242,8 @@ export function createTankScene(ctx: {
       ripples.stir(stir.state);
       ripples.step(dt);
       fishSim.step(dt);
+      stepped++;
+      stepSeconds = dt;
     },
     update(alpha, time) {
       angelfish.write(fishSim.fish, fishSim.previous, alpha);
@@ -247,8 +257,9 @@ export function createTankScene(ctx: {
       setTimeOfDay(time);
       caustics.update(settings, time);
       shafts.update(time);
-      bubbles.update(time);
-      specks.update(time);
+      const age = (stepped + alpha) * stepSeconds;
+      bubbles.update(age);
+      specks.update(age);
       sway.update(time, drawnTime ?? time);
       leanNodes.update(lean.previous, lean.state, alpha);
       drawnTime = time;
@@ -260,6 +271,9 @@ export function createTankScene(ctx: {
       waterTint.update(s);
       specks.applySettings(s);
       applyDaylight();
+    },
+    setSunPin(seconds) {
+      sunPin = seconds;
     },
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();

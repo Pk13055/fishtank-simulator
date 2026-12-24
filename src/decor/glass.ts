@@ -1,6 +1,6 @@
 import { cameraProjectionMatrix, mix, modelViewMatrix, positionLocal, positionWorld, saturation, smoothstep, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { VIVIDNESS } from '../scene/vividness';
+import { vividness } from '../scene/vividness';
 import { cameraFrame, type TankDims } from '../sim/tank';
 import { LAYER_DIRECT, LAYER_MIRRORED } from '../water/mirrors';
 import { CLEAR_VIEW_CLARITY, type WaterTint } from '../water/waterTint';
@@ -19,7 +19,7 @@ const FAR_WATERLINE = vec3(0.46, 0.89, 2.09);
 function backingColour(water: WaterTint, factor: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
   const colour = water.colourNode.mul(mix(vec3(1), factor, smoothstep(0, CLEAR_VIEW_CLARITY, water.clarityNode)));
   // The factors deepen the blue again, so the vividness is applied to the result too.
-  return saturation(colour, VIVIDNESS);
+  return saturation(colour, vividness);
 }
 
 /**

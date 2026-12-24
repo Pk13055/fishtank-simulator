@@ -227,7 +227,8 @@ export function createRipples(
   const risen = (share: number) => share * share * (3 - 2 * share);
 
   let tapCount = 0;
-  let tapsSeen = 0;
+  /** Clicks before this surface was made are not its own: a new tank takes the count as it finds it. */
+  let tapsSeen: number | undefined;
 
   let pushCount = 0;
   let bigPushCount = 0;
@@ -274,7 +275,7 @@ export function createRipples(
       // Nothing without strength: a finger that has just come in has jumped, not moved.
       const slow = Math.exp(-((travel / (STIR_SLOW_TRAVEL * stirScale)) ** 2));
       stirLightRise.value = s.strength > 0 ? fullRise * (1 + STIR_LIGHT_SLOW_BOOST * slow) : 0;
-      if (s.tap > tapsSeen) {
+      if (tapsSeen !== undefined && s.tap > tapsSeen) {
         const tap = taps[tapCount++ % TAP_SLOTS]!;
         tap.centre.value.set(s.aimX, s.aimZ);
         tap.radius.value = TAP_RADIUS * Math.sqrt(stirScale);

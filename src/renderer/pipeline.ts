@@ -29,6 +29,7 @@ import {
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
+import { tankScale } from '../sim/tank';
 import { LAYER_MIRRORED } from '../water/mirrors';
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
@@ -43,6 +44,8 @@ const AO_SCALE = 2.2;
  * it nothing looks to touch the gravel.
  */
 const AO_ON_LAMP = 0.65;
+/** Distance from a side pane over which the occlusion fades in, in the 130 cm tank; other tanks scale it. */
+const AO_CLEAR_OF_PANES = AO_RADIUS * 2;
 /** Bloom, very gentle: only the sun, its brightest sky and glints reach the threshold (linear light). */
 const BLOOM_STRENGTH = 0.07;
 const BLOOM_RADIUS = 0.3;
@@ -111,7 +114,7 @@ export function createPipeline(
     gtao.useTemporalFiltering = true; // the temporal resolve averages its noise
     occlusion = gtao.getTextureNode().sample(screenUV).r;
     // The side panes are mirrors, which shade nothing: without this a dark line runs along the foot of each.
-    const clearOfPanes = smoothstep(0, AO_RADIUS * 2, float(tank.dims.width / 2).sub(abs(positionWorld.x)));
+    const clearOfPanes = smoothstep(0, AO_CLEAR_OF_PANES * tankScale(tank.dims), float(tank.dims.width / 2).sub(abs(positionWorld.x)));
     const occlusionContext = (read: THREE.Node<'float'>) => {
       const shade = mix(float(1), read, clearOfPanes);
       return builtinAOContext(shade, builtinShadowContext(mix(float(1), shade, AO_ON_LAMP), tank.keyLight));
@@ -203,28 +206,40 @@ export function createPipeline(
       // then be built one at a time. So the mirror panes sit this out, and a plain view of all that the mirrors
       // see builds their shaders here instead.
       const plain = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType });
-      for (const swap of standIn) swap();
-      for (const mirror of tank.mirrors) mirror.visible = false;
-      // Mesh by mesh, so that the progress moves: three.js reports none of its own for a whole pass.
-      const meshes: THREE.Object3D[] = [];
-      scene.traverseVisible((object) => {
-        if (object instanceof THREE.Mesh && object.layers.test(mirrored)) meshes.push(object);
-      });
-      const total = meshes.length + (volumePass ? 4 : 3);
-      let finished = 0;
-      const counted = (batch: Promise<unknown>) => batch.then(() => onProgress(++finished / total));
-      // Each call projects the scene before it first waits, so the render target and the panes may be put back
-      // at once. The plain view goes first: with all batches at once the whole takes longer.
-      renderer.setRenderTarget(plain);
-      const seen = meshes.map((mesh) => counted(compileWithLayers(mirrored, () => renderer.compileAsync(mesh, camera, scene))));
-      renderer.setRenderTarget(null);
-      await Promise.all(seen);
-      const passes = [prePass.compileAsync(renderer), beautyPass.compileAsync(renderer), unresolved.compileAsync(renderer)];
-      if (volumePass) passes.push(compileWithLayers(shaftLayers, () => volumePass.compileAsync(renderer)));
-      for (const mirror of tank.mirrors) mirror.visible = true;
-      await Promise.all(passes.map(counted));
-      for (const swap of restore) swap();
-      plain.dispose();
+      const compiling: Promise<unknown>[] = [];
+      try {
+        for (const swap of standIn) swap();
+        for (const mirror of tank.mirrors) mirror.visible = false;
+        // Mesh by mesh, so that the progress moves: three.js reports none of its own for a whole pass.
+        const meshes: THREE.Object3D[] = [];
+        scene.traverseVisible((object) => {
+          if (object instanceof THREE.Mesh && object.layers.test(mirrored)) meshes.push(object);
+        });
+        const total = meshes.length + (volumePass ? 4 : 3);
+        let finished = 0;
+        const counted = (batch: Promise<unknown>) => {
+          const done = batch.then(() => onProgress(++finished / total));
+          compiling.push(done);
+          return done;
+        };
+        // Each call projects the scene before it first waits, so the render target and the panes may be put back
+        // at once. The plain view goes first: with all batches at once the whole takes longer.
+        renderer.setRenderTarget(plain);
+        const seen = meshes.map((mesh) => counted(compileWithLayers(mirrored, () => renderer.compileAsync(mesh, camera, scene))));
+        renderer.setRenderTarget(null);
+        await Promise.all(seen);
+        const passes = [prePass.compileAsync(renderer), beautyPass.compileAsync(renderer), unresolved.compileAsync(renderer)];
+        if (volumePass) passes.push(compileWithLayers(shaftLayers, () => volumePass.compileAsync(renderer)));
+        for (const mirror of tank.mirrors) mirror.visible = true;
+        await Promise.all(passes.map(counted));
+      } finally {
+        // After a failure, the other batches are let finish first, so that nothing is disposed under them.
+        await Promise.allSettled(compiling);
+        renderer.setRenderTarget(null);
+        for (const mirror of tank.mirrors) mirror.visible = true;
+        for (const swap of restore) swap();
+        plain.dispose();
+      }
     },
     dispose() {
       for (const item of disposables) item.dispose();
