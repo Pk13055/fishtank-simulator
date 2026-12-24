@@ -39,17 +39,29 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 
 **Tank (decided: 130 cm):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. The size setting also offers 60 cm (0.60 x 0.35 x 0.32) and 95 cm (0.95 x 0.545 x 0.51). A size change rebuilds the layout behind a short fade. Decor positions are fractions of the tank; the hut and extra plants appear only from 95 cm up.
 
-**Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The backing is plain blue, darker at the bottom (the owner's last click in the mock); a blurred room is not built.
+**Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The back pane is clear and looks onto a window (below), which replaces the plain blue backing first chosen in the mock.
 
 **Water surface:** seen from below. It mirrors the tank and ripples gently, with the lamp visible as a bright patch only at steep angles. Bubbles disturb it; interaction with fish or food is out of scope.
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
 
-**Bubblers (decided, added while building):** air stones on the floor send columns of fine bubbles up through the water, so it has texture and motion through its whole depth.
+**Bubblers (decided, added while building):** air stones on the floor send bubbles up through the water, so it has texture and motion through its whole depth.
 - Call: two at 130 and 95 cm, one at 60 cm, set towards the back so the columns stand behind the decor and fish. Gentle, not a jacuzzi.
-- Call: bubbles vary in size, wobble, spread as they rise and look silvery, as real ones do. The surface churns softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
+- Decided: large and small bubbles together, with an irregular, gurgling flow that differs from stone to stone; slightly cartoonish in shape and rhythm, not a fine steady stream. Call: 2 to 16 mm, big ones flattened and wobbling, still lit like real glassy air. The surface churns softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
 
 **Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
+
+**Water reacts to the mouse (decided, added while building):** moving the cursor stirs the tank, to show off the water and light.
+- Call: the cursor acts like a fingertip in the water. The surface ripples above it, so reflections, light patterns and shafts respond wherever it moves. Nearby bubbles, specks and plants are nudged along and settle again.
+- Call: strength follows cursor speed. A still cursor does nothing, and a click gives one round drop. Gentle by default, and it dies away within a few seconds.
+- Fish reacting to the cursor is out of scope for now.
+
+**Window and sun (decided, added while building):** a window on the wall behind the tank, with the sun crossing it.
+- The window is bright and out of focus, seen through the back glass and the water, with a slight glassy distortion and shimmer. Around it is only a blurred, darker wall. No other room detail.
+- Sunbeams enter through the back glass toward the viewer, divided by the window's bars. They light the water as shafts, glow through fins and leaves, and cast shadows of fish and decor forward over the gravel. The barred patch of light slides across the tank as the sun moves.
+- A short day (decided): about 10 minutes from warm, low morning light through white midday to warm late light, then a dim blue evening lit mostly by the lamp. Call: the evening lasts 3 minutes, changes are gradual, and the cycle repeats. The page opens at mid-morning, when the beams look best.
+- The sun lights the scene alongside the lamp. Call: the lamp setting doesn't affect the sun, so a better lamp matters most in the evening.
+- Water clarity affects the beams and the view of the window like everything else.
 
 **Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a thatched hut (centre back), plants at the sides and back.
 - Call: the chest lid is still, with a slow bubble stream; the volcano has none.
@@ -95,6 +107,7 @@ The agreed mix: scans for anything looked at closely; approach 3 for gravel, pla
 - **Section 6, step 1** assumes a tank seen from outside. Replace with: view from inside, distance-based water tint, mirrored underside of the surface, mirrored side panes.
 - **Section 10** allows two full-scene passes plus shadows. Mirrors need an exception. `reflector()` in three.js r188 suits the surface. For the side panes the builder may use it or cheaper mirrored copies of the scene.
 - **Section 5** asks for an HDR environment for reflections and fill. Underwater, a visible room reflection would look wrong. Call: use an environment tinted to match the water, so it gives soft blue fill and no recognisable room.
+- **Sections 5 and 10**: the sun is a second `SpotLight` that casts shadows, so the limit becomes two shadow-casting lights. The sun's shadow map is 1024 on `high`, 2048 on `ultra` and 512 on `low`.
 - **Section 11** gains a row for mirrors: full on `high` and `ultra`, reduced on `low`. Call: `low` keeps the surface mirror at reduced resolution and drops the side-pane mirrors.
 - **README** first milestone moves its school of fish to the next milestone.
 

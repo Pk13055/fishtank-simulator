@@ -1,0 +1,161 @@
+import { expect, test } from 'vitest';
+import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
+import { groundHeight, layoutDecor } from '../src/sim/layout';
+import { createRng } from '../src/sim/rng';
+import type { TankSize } from '../src/sim/settings';
+import { tankDims } from '../src/sim/tank';
+
+const DT = 1 / 60;
+const specs: FishSpec[] = [
+  { length: 0.12, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75] },
+  { length: 0.07, cruise: 0.06, maxTurn: 1.8, depthBand: [0.2, 0.55] },
+];
+const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), layoutDecor(size), createRng(seed));
+
+test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touching anything', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size), sim = make(size);
+  for (let i = 0; i < 36000; i++) {
+    sim.step(DT);
+    sim.fish.forEach((f, k) => {
+      const r = specs[k].length / 2;
+      expect(Math.abs(f.x)).toBeLessThan(d.width / 2 - r * 0.9);
+      expect(Math.abs(f.z)).toBeLessThan(d.depth / 2 - r * 0.9);
+      expect(f.y).toBeGreaterThan(groundHeight(f.x, f.z, d) + 0.02);
+      expect(f.y).toBeLessThan(d.height - 0.03);
+      for (const o of decor) if (o.id !== 'plant' && f.y < o.height) expect(Math.hypot(f.x - o.x, f.z - o.z)).toBeGreaterThan(o.radius);
+    });
+    const [a, b] = sim.fish; expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(0.06);
+  }
+});
+test('no snapping', () => {
+  const sim = make(130);
+  for (let i = 0; i < 36000; i++) { sim.step(DT); sim.fish.forEach((f, k) => {
+    const p = sim.previous[k], dy = Math.atan2(Math.sin(f.yaw - p.yaw), Math.cos(f.yaw - p.yaw));
+    expect(Math.abs(dy)).toBeLessThanOrEqual(specs[k].maxTurn * DT + 1e-6);
+    expect(Math.abs(f.speed - p.speed)).toBeLessThan(0.004);
+  }); }
+});
+test('same seed, same path', () => {
+  const a = make(130, 5), b = make(130, 5); for (let i = 0; i < 3000; i++) { a.step(DT); b.step(DT); }
+  expect(a.fish).toEqual(b.fish);
+});
+test('fish actually explore', () => {
+  const sim = make(130); let lo = 9, hi = -9;
+  for (let i = 0; i < 18000; i++) { sim.step(DT); lo = Math.min(lo, sim.fish[0].x); hi = Math.max(hi, sim.fish[0].x); }
+  expect(hi - lo).toBeGreaterThan(0.6);
+});
+
+/** Half the body height of a fish whose spec gives no `height`. */
+const halfHeight = (spec: FishSpec) => spec.length * 0.3;
+
+// The single seed above could pass by luck, above all in the small tank. The smallest margin by which each
+// limit holds is collected over several seeds and asserted once, which is much quicker than asserting every step.
+// These limits are for the whole body: the centre, the nose and the tail, and half the height above and below.
+test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i cm tank and never get stuck', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size);
+  let wall = 9, gravel = 9, surface = 9, ornament = 9, apart = 9;
+  // The least ground any fish covered in any one minute, as a fraction of the tank.
+  let roam = 9;
+  for (const seed of [2, 3, 4, 27, 43]) {
+    const sim = make(size, seed);
+    const fresh = () => specs.map(() => ({ left: 9, right: -9, back: 9, front: -9 }));
+    let spans = fresh();
+    for (let i = 1; i <= 36000; i++) {
+      sim.step(DT);
+      for (let k = 0; k < specs.length; k++) {
+        const f = sim.fish[k], half = specs[k].length / 2, span = spans[k];
+        for (let along = -half; along <= half; along += half) {
+          const x = f.x + Math.cos(f.yaw) * Math.cos(f.pitch) * along;
+          const y = f.y + Math.sin(f.pitch) * along;
+          const z = f.z - Math.sin(f.yaw) * Math.cos(f.pitch) * along;
+          const tall = along === 0 ? halfHeight(specs[k]) : 0;
+          wall = Math.min(wall, d.width / 2 - Math.abs(x), d.depth / 2 - Math.abs(z));
+          gravel = Math.min(gravel, y - tall - groundHeight(x, z, d));
+          surface = Math.min(surface, d.height - y - tall);
+          for (const o of decor) if (o.id !== 'plant' && y - tall < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
+        }
+        span.left = Math.min(span.left, f.x);
+        span.right = Math.max(span.right, f.x);
+        span.back = Math.min(span.back, f.z);
+        span.front = Math.max(span.front, f.z);
+      }
+      const [a, b] = sim.fish;
+      apart = Math.min(apart, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - (specs[0].length + specs[1].length) / 2);
+      if (i % 3600 === 0) {
+        for (const s of spans) roam = Math.min(roam, Math.max((s.right - s.left) / d.width, (s.front - s.back) / d.depth));
+        spans = fresh();
+      }
+    }
+  }
+  expect({ wall, gravel, surface, ornament, apart }).toSatisfy((m: object) => Object.values(m).every((v) => v > 0));
+  expect(roam).toBeGreaterThan(0.2);
+});
+
+// Just above the rock but well inside the room a fish normally leaves over it, as if it had slipped in.
+test.each([60, 95, 130] as const)('a fish just above the volcano in the %i cm tank never swims down into it', (size) => {
+  const volcano = layoutDecor(size).find((o) => o.id === 'volcano')!;
+  let inside = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    for (let k = 0; k < specs.length; k++) {
+      const sim = make(size, seed), f = sim.fish[k];
+      f.x = volcano.x;
+      f.z = volcano.z;
+      f.y = volcano.height + 0.006;
+      f.speed = 0;
+      f.pitch = 0;
+      for (let i = 0; i < 1800; i++) {
+        sim.step(DT);
+        if (f.y < volcano.height && Math.hypot(f.x - volcano.x, f.z - volcano.z) <= volcano.radius) inside++;
+      }
+    }
+  }
+  expect(inside).toBe(0);
+});
+
+test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size);
+  // Five of the larger fish are the hardest to fit.
+  for (const crowd of [[specs[0]], Array<FishSpec>(5).fill(specs[0])]) {
+    for (let seed = 1; seed <= 5; seed++) {
+      const sim = createFishSim(crowd, d, decor, createRng(seed));
+      let outside = 0;
+      for (let i = 0; i < 3600; i++) {
+        sim.step(DT);
+        for (const f of sim.fish) {
+          const open = Math.abs(f.x) < d.width / 2 && Math.abs(f.z) < d.depth / 2 && f.y > groundHeight(f.x, f.z, d) && f.y < d.height;
+          if (!open) outside++;
+          for (const o of decor) if (o.id !== 'plant' && f.y < o.height && Math.hypot(f.x - o.x, f.z - o.z) <= o.radius) outside++;
+        }
+      }
+      expect(sim.fish).toHaveLength(crowd.length);
+      expect(outside).toBe(0);
+    }
+  }
+});
+
+test('previous holds the state one step earlier', () => {
+  const sim = make(95);
+  for (let i = 0; i < 600; i++) {
+    const before = sim.fish.map((f) => ({ ...f }));
+    sim.step(DT);
+    expect(sim.previous).toEqual(before);
+  }
+});
+
+test('a fish moves where its yaw and pitch point, turned like a three.js rotation about +y', () => {
+  const sim = make(130);
+  for (let i = 0; i < 3000; i++) {
+    sim.step(DT);
+    sim.fish.forEach((f, k) => {
+      const p = sim.previous[k], along = f.speed * DT;
+      // +x rotated by `yaw` about +y is (cos yaw, 0, -sin yaw).
+      expect(f.x - p.x).toBeCloseTo(Math.cos(f.yaw) * Math.cos(f.pitch) * along, 9);
+      expect(f.y - p.y).toBeCloseTo(Math.sin(f.pitch) * along, 9);
+      expect(f.z - p.z).toBeCloseTo(-Math.sin(f.yaw) * Math.cos(f.pitch) * along, 9);
+      // Neither angle nor phase wraps, so rendering can interpolate them linearly.
+      expect(Math.abs(f.yaw - p.yaw)).toBeLessThan(0.1);
+      expect(f.swimPhase).toBeGreaterThan(p.swimPhase);
+      expect(Math.abs(f.bend)).toBeLessThanOrEqual(1);
+    });
+  }
+});
