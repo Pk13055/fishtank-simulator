@@ -1,0 +1,29 @@
+export type QualityTier = 'low' | 'high' | 'ultra';
+
+/** Per-tier render settings (AGENTS.md section 11). A `shaftSteps` or `aoScale` of 0 turns the effect off. */
+export type Quality = {
+  sceneScale: number;
+  taau: boolean;
+  shadowMap: number;
+  ripple: number;
+  shaftSteps: number;
+  aoScale: number;
+  surfaceMirrorScale: number;
+  sideMirrors: boolean;
+};
+
+const TIERS: Record<QualityTier, Quality> = {
+  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, ripple: 128, shaftSteps: 0, aoScale: 0, surfaceMirrorScale: 0.5, sideMirrors: false },
+  high: { sceneScale: 1, taau: false, shadowMap: 2048, ripple: 256, shaftSteps: 16, aoScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
+  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, ripple: 512, shaftSteps: 32, aoScale: 1, surfaceMirrorScale: 1, sideMirrors: true },
+};
+
+export function getQuality(tier: QualityTier): Quality {
+  return TIERS[tier];
+}
+
+/** Resolves `?quality=`. A missing or unknown value gives the backend's default: `high` on WebGPU, `low` on WebGL 2. */
+export function pickTier(param: string | null, isWebGPU: boolean): QualityTier {
+  if (param === 'low' || param === 'high' || param === 'ultra') return param;
+  return isWebGPU ? 'high' : 'low';
+}

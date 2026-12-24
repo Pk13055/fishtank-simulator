@@ -17,7 +17,7 @@ A desktop browser game: one aquarium, rendered as close to a photograph as a bro
 
 ## First milestone
 
-A playable slice: one tank with transmissive glass and water, GPU surface ripples, caustics on the substrate, light shafts, and one instanced school of fish, running at 60 fps on both backends.
+A playable slice: one tank with transmissive glass and water, GPU surface ripples, caustics on the substrate and light shafts, running at 60 fps on both backends. One instanced school of fish follows in the next milestone.
 
 ## References
 
