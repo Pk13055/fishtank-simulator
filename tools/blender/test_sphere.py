@@ -55,10 +55,10 @@ def bumpy_sphere():
 
 
 source = os.path.join(OUT_DIR, "source.glb")
-export_glb(bumpy_sphere(), source)
+export_glb([bumpy_sphere()], source)
 high = import_clean(source)
 low = duplicate(high, "test_sphere")
 decimate_to(low, 2000)
 print(f"triangles: high {triangle_count(high)}, low {triangle_count(low)}")
 bake_to(high, low, TEXTURE_SIZE, OUT_DIR)
-export_glb(low, os.path.join(OUT_DIR, "test_sphere.glb"))
+export_glb([low], os.path.join(OUT_DIR, "test_sphere.glb"))
