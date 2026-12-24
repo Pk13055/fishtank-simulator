@@ -31,6 +31,13 @@ export type Shafts = {
   dispose(): void;
 };
 
+/**
+ * Every light but the lamp is weighted by this: the sun shines toward the viewer, and water scatters light
+ * mostly onward, so its beams look stronger than the same light from above. The red is raised most, so that
+ * the beams keep the sun's warmth through the water's blue scatter.
+ */
+const BACKLIGHT_GAIN = new THREE.Vector3(3.6, 2.9, 1.9);
+
 export function createShafts(d: TankDims, steps: number, keyLight: THREE.SpotLight): Shafts {
   const lampStrength = uniform(1).setName('shaftLampStrength').setGroup(renderGroup);
   const scatter = SCATTER.clone().multiplyScalar(REFERENCE_DEPTH / d.depth);
@@ -49,7 +56,7 @@ export function createShafts(d: TankDims, steps: number, keyLight: THREE.SpotLig
     model.direct = (data, lightBuilder) => {
       const isLamp = (data.lightNode as THREE.AnalyticLightNode<THREE.Light>).light === keyLight;
       const lightColor = data.lightColor as THREE.Node<'vec3'>;
-      direct(isLamp ? { ...data, lightColor: lightColor.mul(lampStrength) } : data, lightBuilder);
+      direct({ ...data, lightColor: lightColor.mul(isLamp ? vec3(lampStrength) : vec3(BACKLIGHT_GAIN.x, BACKLIGHT_GAIN.y, BACKLIGHT_GAIN.z)) }, lightBuilder);
     };
     return model;
   };

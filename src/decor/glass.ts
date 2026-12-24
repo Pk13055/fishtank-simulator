@@ -29,17 +29,25 @@ export function backgroundColour(water: WaterTint): THREE.Node<'vec3'> {
   return backingColour(water, FAR_WATERLINE);
 }
 
+/** The plain blue of the tank's far side: deep at the floor, lighter toward the water line. */
+export function backingNode(d: TankDims, water: WaterTint): THREE.Node<'vec3'> {
+  const height = smoothstep(0, d.height * 1.05, positionWorld.y);
+  return backingColour(water, mix(BACKING_BOTTOM, BACKING_TOP, height));
+}
+
 /**
  * The back pane, the dark seams in the back corners, and the plain side panes. The front pane is not drawn.
+ * The back pane is drawn with `backMaterial`: what is seen through it.
  * With `mirroredSides` the plain side panes, and a plain water surface, are only what a reflection shows:
  * the main camera sees the mirrors of `water/mirrors.ts` in their place.
  */
-export function createGlass(d: TankDims, water: WaterTint, mirroredSides: boolean): THREE.Group {
-  const height = smoothstep(0, d.height * 1.05, positionWorld.y);
-  const backing = backingColour(water, mix(BACKING_BOTTOM, BACKING_TOP, height));
-
-  const backMaterial = new THREE.MeshBasicNodeMaterial();
-  backMaterial.colorNode = backing;
+export function createGlass(
+  d: TankDims,
+  water: WaterTint,
+  backMaterial: THREE.Material,
+  mirroredSides: boolean,
+): THREE.Group {
+  const backing = backingNode(d, water);
   const sideMaterial = new THREE.MeshBasicNodeMaterial();
   sideMaterial.colorNode = backing.mul(SIDE_SHADE);
   const seamMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x050807 });
@@ -66,8 +74,10 @@ export function createGlass(d: TankDims, water: WaterTint, mirroredSides: boolea
   }
 
   if (mirroredSides) {
+    const surfaceMaterial = new THREE.MeshBasicNodeMaterial();
+    surfaceMaterial.colorNode = backing;
     // Faces down, so only the side mirrors see it: the surface's own mirror looks at its back.
-    const surface = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.depth), backMaterial);
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.depth), surfaceMaterial);
     surface.position.set(0, d.height, 0);
     surface.rotation.x = Math.PI / 2;
     surface.layers.set(LAYER_MIRRORED);
