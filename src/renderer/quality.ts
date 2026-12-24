@@ -14,7 +14,7 @@ export type Quality = {
 
 /** Texels per side of the caustics texture, on every tier. */
 export const CAUSTICS_RESOLUTION = 1024;
-/** Lamp rays per side of the grid that makes the caustics, on every tier. */
+/** Lamp rays across the width of the grid that makes the caustics, on every tier; its cells are square. */
 export const CAUSTICS_GRID = 256;
 
 const TIERS: Record<QualityTier, Quality> = {

@@ -63,8 +63,9 @@ const WATER_INDEX = 1.333;
  */
 const GRID_REACH = 1.4;
 /**
- * The sparse drops of the ripple simulation throw rings, not a net. A breeze of small crossing waves, too low
- * to see in the surface, is added to it for the pattern: [wavelength in metres, heading in radians].
+ * The sparse drops of the ripple simulation throw rings, not a net. A breeze of small crossing waves is added
+ * to it for the pattern only: [wavelength in metres, heading in radians]. The visible surface leaves the breeze
+ * out, although at about 1.2 mm RMS it is as high as the drops that show there.
  */
 const BREEZE = [
   [0.112, 0.35],
@@ -80,6 +81,8 @@ const BREEZE_SPEED = 0.045;
 /** Slow meander of the breeze's crests, so that they are not straight: metres, and waves per metre. */
 const MEANDER = 0.018;
 const MEANDER_PER_METRE = 21;
+/** How fast the meander shifts, in radians per second, for its x and z bends. */
+const MEANDER_RATES = [0.31, -0.27] as const;
 /** The simulation's slopes count for this much: at full strength each fresh drop throws a hard bright ring. */
 const DROP_SLOPE = 0.6;
 const BREEZE_SEED = 23;
@@ -138,9 +141,8 @@ export function createCaustics(
   const mirrorSign = vec2(beyond.x.greaterThan(0).select(-1, 1), beyond.y.greaterThan(0).select(-1, 1));
   const height = texture(ripples.heightTexture, inside.div(vec2(d.width, d.depth)).add(0.5)).r;
   const normal = ripples.normalAt(inside);
-  const time = uniform(0).setName('causticsTime');
-  const breeze = createBreezeSlope(d.height - floorHeight, time);
-  const slope = normal.xz.div(normal.y).mul(mirrorSign).mul(-DROP_SLOPE).add(breeze(at));
+  const breeze = createBreeze(d.height - floorHeight);
+  const slope = normal.xz.div(normal.y).mul(mirrorSign).mul(-DROP_SLOPE).add(breeze.slope(at));
   const rippled = vec3(slope.x.negate(), 1, slope.y.negate()).normalize();
 
   const land = (surfaceHeight: THREE.Node<'float'>, surfaceNormal: THREE.Node<'vec3'>) => {
@@ -171,7 +173,9 @@ export function createCaustics(
 
   const reachX = d.width * GRID_REACH;
   const reachZ = d.depth * GRID_REACH;
-  const grid = new THREE.PlaneGeometry(reachX, reachZ, CAUSTICS_GRID, CAUSTICS_GRID).rotateX(-Math.PI / 2);
+  // Square cells: the grid has fewer rows than columns, as the tank is shallower than it is wide.
+  const rows = Math.round((CAUSTICS_GRID * d.depth) / d.width);
+  const grid = new THREE.PlaneGeometry(reachX, reachZ, CAUSTICS_GRID, rows).rotateX(-Math.PI / 2);
   const rays = new THREE.Mesh(grid, rayMaterial);
   rays.frustumCulled = false;
   const rayScene = new THREE.Scene();
@@ -212,7 +216,7 @@ export function createCaustics(
     texture: pattern.texture,
     update(s, seconds) {
       contrast.value = s.clarity;
-      time.value = seconds;
+      breeze.setTime(seconds);
       const previousTarget = renderer.getRenderTarget();
       renderer.setRenderTarget(gathered);
       renderer.render(rayScene, lampView);
@@ -236,27 +240,39 @@ export function createCaustics(
   };
 }
 
-/** Slope (dh/dx, dh/dz) of the breeze waves at a place on the surface, for a water `depth` in metres. */
-function createBreezeSlope(depth: number, time: THREE.Node<'float'>) {
+/**
+ * The breeze waves for a water `depth` in metres: their slope (dh/dx, dh/dz) at a place on the surface, at the
+ * time last set. Each phase is wrapped on the CPU, so that the waves stay smooth however long the game runs.
+ */
+function createBreeze(depth: number) {
   const scale = depth / REFERENCE_DEPTH;
   const random = createRng(BREEZE_SEED);
-  const phases = BREEZE.map(() => random() * Math.PI * 2);
-  return (at: THREE.Node<'vec2'>): THREE.Node<'vec2'> => {
-    const p = at.div(scale);
-    const meander = vec2(
-      sin(p.y.mul(MEANDER_PER_METRE).add(time.mul(0.31))),
-      sin(p.x.mul(MEANDER_PER_METRE * 0.83).sub(time.mul(0.27))),
-    );
-    const bent = p.add(meander.mul(MEANDER));
-    let slope: THREE.Node<'vec2'> = vec2(0);
-    BREEZE.forEach(([wavelength, heading], i) => {
-      const k = (Math.PI * 2) / wavelength;
-      const direction = vec2(Math.cos(heading), Math.sin(heading));
-      const phase = bent.dot(direction).mul(k).sub(time.mul(k * BREEZE_SPEED)).add(phases[i]!);
-      // A wave of height A sin has slope A k cos and curvature A k²; the curvature is what focuses.
-      slope = slope.add(direction.mul(cos(phase).mul(BREEZE_CURVATURE / k)));
-    });
-    return slope;
+  const waves = BREEZE.map(([wavelength, heading]) => {
+    const k = (Math.PI * 2) / wavelength;
+    return { k, heading, start: random() * Math.PI * 2, phase: uniform(0) };
+  });
+  const meanderPhases = MEANDER_RATES.map((rate) => ({ rate, phase: uniform(0) }));
+  return {
+    slope(at: THREE.Node<'vec2'>): THREE.Node<'vec2'> {
+      const p = at.div(scale);
+      const meander = vec2(
+        sin(p.y.mul(MEANDER_PER_METRE).add(meanderPhases[0]!.phase)),
+        sin(p.x.mul(MEANDER_PER_METRE * 0.83).add(meanderPhases[1]!.phase)),
+      );
+      const bent = p.add(meander.mul(MEANDER));
+      let slope: THREE.Node<'vec2'> = vec2(0);
+      for (const wave of waves) {
+        const direction = vec2(Math.cos(wave.heading), Math.sin(wave.heading));
+        const angle = bent.dot(direction).mul(wave.k).add(wave.phase);
+        // A wave of height A sin has slope A k cos and curvature A k²; the curvature is what focuses.
+        slope = slope.add(direction.mul(cos(angle).mul(BREEZE_CURVATURE / wave.k)));
+      }
+      return slope;
+    },
+    setTime(seconds: number): void {
+      for (const wave of waves) wave.phase.value = (wave.start - seconds * wave.k * BREEZE_SPEED) % (Math.PI * 2);
+      for (const { rate, phase } of meanderPhases) phase.value = (seconds * rate) % (Math.PI * 2);
+    },
   };
 }
 

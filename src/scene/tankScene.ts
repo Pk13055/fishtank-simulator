@@ -117,7 +117,7 @@ export function createTankScene(ctx: {
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
   keyLight.map = caustics.texture;
   keyLight.layers.enable(LAYER_SHAFTS);
-  const shafts = createShafts(d, ctx.quality.shaftSteps);
+  const shafts = createShafts(d, ctx.quality.shaftSteps, keyLight);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   let settings = ctx.settings;
 
