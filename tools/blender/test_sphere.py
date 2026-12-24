@@ -1,6 +1,6 @@
 """Smoke test of the asset route: a bumpy, striped sphere through every step in common.py.
 
-    blender -b -P tools/blender/test_sphere.py
+    blender -b --factory-startup --python-exit-code 1 -P tools/blender/test_sphere.py
     tools/pack-assets.sh assets-src/test_sphere/test_sphere.glb public/assets/test_sphere.glb
 
 The sphere is not a game asset: do not commit the packed file.

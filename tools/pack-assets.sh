@@ -26,8 +26,10 @@ trap 'rm -rf "$work"' EXIT
 
 "$gltf_transform" resize "$input" "$work/resized.glb" --width 2048 --height 2048
 "$gltf_transform" etc1s "$work/resized.glb" "$work/etc1s.glb" --slots "{baseColorTexture,emissiveTexture}"
-# Textures that are already KTX2 are skipped, so this takes the rest.
-"$gltf_transform" uastc "$work/etc1s.glb" "$work/uastc.glb"
+# Data maps only: taking "the rest" would turn a base colour that failed above into UASTC and hide the
+# failure. A texture in a slot listed in neither step stays unconverted and fails the check below.
+data_slots="{normal,occlusion,metallicRoughness,clearcoat,clearcoatRoughness,clearcoatNormal,sheenRoughness,specular,transmission,thickness,iridescence,iridescenceThickness,anisotropy}Texture"
+"$gltf_transform" uastc "$work/etc1s.glb" "$work/uastc.glb" --slots "$data_slots"
 "$gltf_transform" meshopt "$work/uastc.glb" "$work/packed.glb"
 
 # gltf-transform only logs a texture it could not convert and still exits 0.

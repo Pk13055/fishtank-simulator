@@ -1,4 +1,8 @@
-"""Shared steps for the asset scripts in this folder, run as `blender -b -P tools/blender/<asset>.py`."""
+"""Shared steps for the asset scripts in this folder, run as
+`blender -b --factory-startup --python-exit-code 1 -P tools/blender/<asset>.py`.
+
+Without `--python-exit-code 1`, Blender exits 0 even when the script raises.
+"""
 
 import math
 import os
@@ -15,6 +19,9 @@ BAKE_MAX_RAY_DISTANCE = 0.02
 COLOUR_SAMPLES = 16
 NORMAL_SAMPLES = 16
 AO_SAMPLES = 64
+
+# How far over the requested triangle count `decimate_to` may end up.
+DECIMATE_TOLERANCE = 0.05
 
 RAY_VISIBILITY = tuple(f"visible_{ray}" for ray in ("camera", "diffuse", "glossy", "transmission", "volume_scatter", "shadow"))
 
@@ -77,7 +84,10 @@ def triangle_count(obj):
 
 
 def decimate_to(obj, triangles):
-    """Collapses edges of `obj`, in place, until it has about `triangles` triangles or fewer."""
+    """Collapses edges of `obj`, in place, until it has about `triangles` triangles or fewer.
+
+    Raises if the result is more than `DECIMATE_TOLERANCE` over `triangles`.
+    """
     current = triangle_count(obj)
     if current <= triangles:
         return
@@ -86,6 +96,9 @@ def decimate_to(obj, triangles):
     modifier.ratio = triangles / current
     modifier.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=modifier.name)
+    result = triangle_count(obj)
+    if result > triangles * (1 + DECIMATE_TOLERANCE):
+        raise RuntimeError(f"{obj.name}: decimated to {result} triangles, wanted {triangles}")
 
 
 def bake_to(high, low, size, out_dir):
