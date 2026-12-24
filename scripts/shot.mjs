@@ -11,6 +11,7 @@ import { createServer } from 'vite';
 const CHROME = '/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta';
 const DEFAULT_SIZE = '1920x1080';
 const READY_TIMEOUT_MS = 60_000;
+const CLOSE_TIMEOUT_MS = 10_000;
 
 const args = process.argv.slice(2);
 const sizeAt = args.indexOf('--size');
@@ -83,14 +84,11 @@ try {
 } catch (error) {
   if (error !== PAGE_FAILED) problems.push(`shot failed: ${error.stack ?? error}`);
 } finally {
-  try {
-    await browser?.close();
-  } finally {
-    await server?.close();
-  }
+  // Now and then a close never settles although Chrome is gone, so shutting down gets a deadline.
+  const closed = Promise.allSettled([browser?.close(), server?.close()]);
+  await Promise.race([closed, new Promise((done) => setTimeout(done, CLOSE_TIMEOUT_MS))]);
+  browser?.process()?.kill('SIGKILL');
 }
 
-if (problems.length > 0) {
-  console.error(problems.join('\n'));
-  process.exitCode = 1;
-}
+if (problems.length > 0) console.error(problems.join('\n'));
+process.exit(problems.length > 0 ? 1 : 0);
