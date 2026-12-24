@@ -1,6 +1,7 @@
 // Screenshot tool: node scripts/shot.mjs <out.png> "<query>" [--size WxH]
 // Serves the game with Vite, renders it in headless Chrome Beta (its own temporary profile),
 // prints window.__stats and exits 1 on any console warning or error.
+import { rmSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,14 +28,15 @@ const PAGE_FAILED = Symbol('page failed');
 
 let server;
 let browser;
-let cacheDir;
 try {
   // A failed run must not leave an older picture behind to be mistaken for this one.
   await rm(out, { force: true });
   await mkdir(dirname(resolve(out)), { recursive: true });
 
   const root = fileURLToPath(new URL('..', import.meta.url));
-  cacheDir = await mkdtemp(resolve(root, 'node_modules/.vite-shot-'));
+  const cacheDir = await mkdtemp(resolve(root, 'node_modules/.vite-shot-'));
+  // On `exit`, not in `finally`: on SIGTERM Vite, and on Ctrl-C Puppeteer, end the process without waiting for it.
+  process.on('exit', () => rmSync(cacheDir, { recursive: true, force: true }));
   server = await createServer({
     root,
     logLevel: 'warn',
@@ -85,7 +87,6 @@ try {
     await browser?.close();
   } finally {
     await server?.close();
-    if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
   }
 }
 
