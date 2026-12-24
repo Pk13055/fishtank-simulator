@@ -1,7 +1,7 @@
 // Screenshot tool: node scripts/shot.mjs <out.png> "<query>" [--size WxH]
 // Serves the game with Vite, renders it in headless Chrome Beta (its own temporary profile),
 // prints window.__stats and exits 1 on any console warning or error.
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -27,14 +27,22 @@ const PAGE_FAILED = Symbol('page failed');
 
 let server;
 let browser;
+let cacheDir;
 try {
   // A failed run must not leave an older picture behind to be mistaken for this one.
   await rm(out, { force: true });
   await mkdir(dirname(resolve(out)), { recursive: true });
 
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  cacheDir = await mkdtemp(resolve(root, 'node_modules/.vite-shot-'));
   server = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
+    root,
     logLevel: 'warn',
+    // Without HMR the page never reloads, so dependencies left over from an earlier run would load beside
+    // new ones, giving two copies of three.js. So each run optimises them again, in a folder of its own that
+    // no dev server or other run shares.
+    cacheDir,
+    optimizeDeps: { force: true },
     // The page's console is read through Puppeteer, so Vite must not wrap and forward it.
     server: { host: '127.0.0.1', port: 0, hmr: false, watch: null, forwardConsole: false },
   });
@@ -77,6 +85,7 @@ try {
     await browser?.close();
   } finally {
     await server?.close();
+    if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
   }
 }
 
