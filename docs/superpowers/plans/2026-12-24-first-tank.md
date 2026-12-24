@@ -37,9 +37,9 @@
 | Path | Responsibility |
 |---|---|
 | `src/main.ts` | bootstrap only |
-| `src/sim/settings.ts`, `tank.ts`, `rng.ts`, `loop.ts`, `layout.ts`, `fishMotion.ts` | settings, dimensions and framing, seeded random, timestep, decor placement, fish movement |
+| `src/sim/settings.ts`, `tank.ts`, `rng.ts`, `loop.ts`, `layout.ts`, `fishMotion.ts`, `dayCycle.ts` | sun's path, settings, dimensions and framing, seeded random, timestep, decor placement, fish movement |
 | `src/renderer/createRenderer.ts`, `quality.ts`, `pipeline.ts`, `assets.ts` | renderer, tiers, post pipeline, loaders |
-| `src/scene/tankScene.ts` | assembles, rebuilds and disposes one tank |
+| `src/scene/tankScene.ts`, `window.ts`, `sun.ts` | assembles, rebuilds and disposes one tank; the view behind it; sunlight |
 | `src/water/waterTint.ts`, `ripples.ts`, `mirrors.ts`, `caustics.ts`, `shafts.ts`, `bubbles.ts`, `specks.ts` | one water effect each |
 | `src/fish/species.ts`, `fishMaterial.ts`, `fishMesh.ts` | fish data and rendering |
 | `src/decor/`, `src/flora/plants.ts` | glass seams, gravel, volcano, tiki, chest, hut, plants |
@@ -232,6 +232,46 @@ test('air stones: one in the small tank, two in bigger ones, clear of decor and 
 - [ ] **Step 6:** Ripples: seeded soft pushes inside each column's radius, scaled by `rate`. Total surface height stays under about 4 mm, and `?t=` stays deterministic.
 - [ ] **Step 7:** Shots of 130 and 60 cm on both backends, at `t=14` and `t=14.2`, plus murky. Expected: columns read as rising air at a glance, sit behind the fish, and appear in the side mirrors. Commit `feat: bubblers and drifting specks`.
 
+### Task 16: Window and moving sun
+
+Added at the owner's request during the build. Runs after Tasks 5 and 15 are merged, and before Task 6.
+
+**Files:** Create `src/sim/dayCycle.ts`, `src/scene/window.ts`, `src/scene/sun.ts`. Modify `src/decor/glass.ts`, `src/scene/tankScene.ts`, `src/renderer/quality.ts`, `AGENTS.md` (as the spec's Constraints say). Test `tests/dayCycle.test.ts`.
+
+**Interfaces, produces:**
+- `DAY_SECONDS = 600`, `EVENING_SECONDS = 180`, `CYCLE_START = 150`
+- `SunState = { azimuth: number; elevation: number; strength: number; warmth: number; daylight: number }`: radians in air (azimuth 0 is straight through the window, positive toward +x), the rest 0 to 1
+- `sunAt(seconds: number, out: SunState): SunState`, where `seconds` counts from sunrise and any value is wrapped into the cycle; writes into `out`
+- `createBackWindow(d: TankDims): { material: NodeMaterial; update(sun: SunState): void; dispose(): void }`
+- `createSun(d: TankDims, quality: Quality): { light: SpotLight; update(sun: SunState): void; dispose(): void }`
+- `Quality` gains `sunShadowMap: number` (512, 1024, 2048)
+- URL: `?sun=<0..1>` pins the sun to that fraction of the day; `?sun=night` pins the middle of the evening
+
+- [ ] **Step 1: Failing tests**
+
+```ts
+const at = (s: number) => sunAt(s, { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 });
+test('the sun crosses the window during the day', () => {
+  expect(at(60).azimuth).toBeLessThan(0); expect(at(300).azimuth).toBeCloseTo(0, 1); expect(at(540).azimuth).toBeGreaterThan(0);
+  expect(at(300).elevation).toBeGreaterThan(at(60).elevation);
+  expect(at(300).strength).toBeGreaterThan(0.9); expect(at(30).warmth).toBeGreaterThan(at(300).warmth);
+});
+test('evening has no sun', () => { expect(at(690).strength).toBe(0); expect(at(690).daylight).toBeLessThan(0.2); });
+test('nothing jumps, even where the cycle repeats', () => {
+  for (let s = 0; s < 2 * (DAY_SECONDS + EVENING_SECONDS); s++) for (const k of ['strength', 'warmth', 'daylight'] as const)
+    expect(Math.abs(at(s + 1)[k] - at(s)[k])).toBeLessThan(0.02);
+});
+test('direction only jumps while the sun is off', () => {
+  for (let s = 0; s < 1560; s++) if (at(s).strength > 0) expect(Math.abs(at(s + 1).azimuth - at(s).azimuth)).toBeLessThan(0.02);
+});
+```
+
+- [ ] **Step 2:** Implement `dayCycle.ts` (no three.js). Azimuth about -0.9 to 0.9 rad, elevation about 0.25 to 0.8 rad.
+- [ ] **Step 3:** Window view. Draw it in the back pane's own material, not as geometry behind the tank, so the water tint measures only the path inside the water and the mirrors show it correctly: refract the view ray into air at the pane, intersect a wall plane about 1 m behind, and evaluate a soft-edged window (two by two panes, bright sky with a soft sun glow where `SunState` puts it) on a darker blurred wall. Add slight static waviness of the glass and a slow shimmer. It must read as a window at a glance and never compete with the fish.
+- [ ] **Step 4:** Sun light. A `SpotLight` far enough out for near-parallel rays, placed along the sun's direction after refraction into water, so beams, patch and shadows agree. Its `map` holds the window-bar mask, soft-edged, in the light's own projection, so light is black outside the window. It is on `LAYER_SHAFTS` too. Shadow map updated once per frame, and skipped while `strength` is 0.
+- [ ] **Step 5:** Environment and water scatter follow `daylight`, so evening is dim and blue, with the lamp clearly the main light.
+- [ ] **Step 6:** Shots at `sun=0.1, 0.25, 0.5, 0.9` and `night`, plus murky and 60 cm, on both backends. Expected: the barred patch moves from one side to the other, shadows point toward the viewer, and night looks calm rather than broken. Report the frame-time cost of the second shadow. Commit `feat: window and moving sun`.
+
 ### Task 6: Post pipeline, and matching the reference
 
 **Files:** Create `src/renderer/pipeline.ts`. Modify `src/main.ts`, `src/water/*` for tuning.
@@ -241,7 +281,7 @@ test('air stones: one in the small tank, two in bigger ones, clear of decor and 
 - [ ] **Step 1:** Build the order in `AGENTS.md` section 8, copying `webgpu_postprocessing_ao` (r188): pre-pass, GTAO through `builtinAOContext`, beauty, half-resolution shafts blurred and added, `traa` (or `taau` on `low`). `?view=velocity|ao|normal|shafts` shows one buffer.
 - [ ] **Step 2:** Mirror surfaces animate without moving vertices, so TRAA may smear them. Compare frames at `t=14` and `t=14.5`; if ripples ghost, write zero velocity and tighten the mirror's contribution before accepting.
 - [ ] **Step 3:** Compile all passes before the first visible frame.
-- [ ] **Step 4:** Tune light, tint and shafts against `target-130cm-blue.png` and `murky-dim-130cm-blue.png`. Judge colour, contrast and mood only, not shapes.
+- [ ] **Step 4:** With `sun=0.25`, tune light, tint and shafts against `target-130cm-blue.png` and `murky-dim-130cm-blue.png`. Judge colour, contrast and mood only, not shapes.
 - [ ] **Step 5:** Record frame time, draw calls and triangles for `high` and `low` in `docs/performance.md`. If `high` is already under 40 fps, lower side mirror resolution to 0.5 before continuing.
 - [ ] **Step 6:** Commit `feat: post pipeline and first light match`. Show the owner the running scene beside the reference.
 
