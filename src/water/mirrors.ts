@@ -2,6 +2,7 @@
 import { abs, cameraPosition, color, clamp, dot, float, max, positionWorld, reflector, smoothstep, sqrt, uniform, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../renderer/quality';
+import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import { LAMP_COLOUR } from '../scene/lamp';
 import { WATER_INDEX, type TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
@@ -54,15 +55,18 @@ export function createMirrors(
   const reflections: { dispose(): void }[] = [];
 
   /** A mirror facing its local +z, and the reflected image that falls on it. */
-  function addMirror(width: number, height: number) {
-    const image = reflector({ bounces: false, resolutionScale: quality.surfaceMirrorScale });
+  function addMirror(width: number, height: number, resolutionScale: number) {
+    const image = reflector({ bounces: false, resolutionScale });
     const mirrorCamera = image.reflector.getVirtualCamera(camera);
     mirrorCamera.layers.set(0);
     mirrorCamera.layers.enable(LAYER_MIRRORED);
+    mirrorCamera.layers.enable(LAYER_UNRESOLVED);
 
     const material = new THREE.MeshBasicNodeMaterial();
     // The reflected image is already tinted by the water it crossed.
     material.fog = false;
+    // An image and not a surface: without lighting it also takes no ambient occlusion from the pane's corners.
+    material.lights = false;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
     mesh.layers.set(LAYER_DIRECT);
     mesh.add(image.target);
@@ -72,7 +76,7 @@ export function createMirrors(
   }
 
   const glint = uniform(GLINT_FULL).setName('surfaceGlint');
-  const surface = addMirror(d.width, d.depth);
+  const surface = addMirror(d.width, d.depth, quality.surfaceMirrorScale);
   surface.mesh.position.set(0, d.height, 0);
   surface.mesh.rotation.x = Math.PI / 2;
 
@@ -99,7 +103,7 @@ export function createMirrors(
 
   if (quality.sideMirrors) {
     for (const side of [-1, 1]) {
-      const pane = addMirror(d.depth, d.height);
+      const pane = addMirror(d.depth, d.height, quality.sideMirrorScale);
       pane.mesh.position.set((side * d.width) / 2, d.height / 2, 0);
       pane.mesh.rotation.y = (-side * Math.PI) / 2;
       pane.material.colorNode = pane.image.rgb.mul(GLASS_TINT);

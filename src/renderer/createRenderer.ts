@@ -12,7 +12,8 @@ export async function createRenderer(
     forceWebGL: opts.forceWebGL,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.AgXToneMapping;
+  // Neutral keeps the water's blue and the fish's colours, which AgX greys.
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
 
   await renderer.init();

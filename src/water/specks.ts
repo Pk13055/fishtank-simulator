@@ -1,6 +1,6 @@
 // Fine matter drifting in the water, more of it the murkier the water. Each speck's place is a function of the
 // time alone, like a bubble's.
-import { attribute, float, Fn, length, mix, mod, positionGeometry, positionPrevious, sin, smoothstep, uniform, varying, vec3 } from 'three/tsl';
+import { attribute, float, length, mix, mod, positionGeometry, sin, smoothstep, uniform, varying, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { BubbleSource } from '../sim/layout';
 import { createRng } from '../sim/rng';
@@ -43,8 +43,8 @@ const MIN_PIXELS = 1;
 
 export type Specks = {
   object: THREE.Object3D;
-  /** Draws the specks as at `time` seconds; `previousTime` is the time of the frame before, for motion vectors. */
-  update(time: number, previousTime: number): void;
+  /** Draws the specks as at `time` seconds. */
+  update(time: number): void;
   /** Sets how thick they are from the clarity. */
   applySettings(s: Settings): void;
   dispose(): void;
@@ -78,12 +78,11 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
   geometry.setAttribute('speckDrift', new THREE.InstancedBufferAttribute(drift, 4));
 
   const now = uniform(0).setName('speckTime');
-  const before = uniform(0).setName('speckPreviousTime');
   const homeNode = attribute<'vec4'>('speckHome', 'vec4');
   const driftNode = attribute<'vec4'>('speckDrift', 'vec4');
 
-  /** The speck at `time`, leaning as `stirred` has it: its middle, and how much of it shows. */
-  function speckAt(time: THREE.Node<'float'>, stirred: Lean['now']) {
+  /** The speck at `time`: its middle, and how much of it shows. */
+  function speckAt(time: THREE.Node<'float'>) {
     const turn = time.mul(CURRENT_RATE);
     // The phases follow the place, so that neighbours drift together, as in one current.
     const flow = vec3(
@@ -96,20 +95,16 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
     const y = mod(homeNode.y.sub(FLOOR).add(driftNode.x.mul(time)), span).add(FLOOR);
     const undisturbed = vec3(homeNode.x, y, homeNode.z).add(flow).add(own);
     return {
-      centre: undisturbed.add(stirred(undisturbed, STIR_REACH)),
+      centre: undisturbed.add(lean.now(undisturbed, STIR_REACH)),
       shows: smoothstep(0, WRAP_FADE, y.sub(FLOOR)).mul(smoothstep(0, WRAP_FADE, float(d.height).sub(y))),
     };
   }
 
-  const current = speckAt(now, lean.now);
+  const current = speckAt(now);
   const quad = billboard(current.centre, homeNode.w, MIN_PIXELS);
-  const previous = speckAt(before, lean.previous);
 
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-  material.positionNode = Fn(() => {
-    positionPrevious.assign(billboard(previous.centre, homeNode.w, MIN_PIXELS).position);
-    return quad.position;
-  })();
+  material.positionNode = quad.position;
   // Brighter near the lamp.
   const lit = billboardLightNode().mul(mix(float(0.6), float(1.2), varying(current.centre.y).div(d.height)));
   material.colorNode = vec3(0.62, 0.72, 0.56).mul(lit);
@@ -123,9 +118,8 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
 
   return {
     object,
-    update(time, previousTime) {
+    update(time) {
       now.value = time % CLOCK_SECONDS;
-      before.value = previousTime % CLOCK_SECONDS;
     },
     applySettings(s) {
       const share = CLEAR_SHARE + (1 - CLEAR_SHARE) * (1 - s.clarity) ** MURK_CURVE;

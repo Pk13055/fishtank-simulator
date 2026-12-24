@@ -1,7 +1,7 @@
 import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
-import { backgroundColour, createGlass } from '../decor/glass';
+import { createGlass } from '../decor/glass';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
 import { createSway } from '../flora/sway';
@@ -13,14 +13,15 @@ import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
-import { cameraFrame, tankDims } from '../sim/tank';
+import { cameraFrame, tankDims, type TankDims } from '../sim/tank';
+import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Pointer } from '../ui/pointer';
 import { createBubbles } from '../water/bubbles';
 import { createCaustics } from '../water/caustics';
 import { createLeanNodes } from '../water/lean';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
-import { createShafts, lampShaftGain, LAYER_SHAFTS } from '../water/shafts';
+import { createShafts, lampShaftGain, LAYER_SHAFTS, type Shafts } from '../water/shafts';
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
@@ -43,7 +44,7 @@ const LAMP_FLOOR_LIGHT_FULL = 9;
  * beams read, and without sun, so that the evening is dim.
  */
 const LAMP_SHARE_SUNLIT = 0.3;
-const LAMP_SHARE_UNLIT = 0.5;
+const LAMP_SHARE_UNLIT = 0.4;
 /** Factor on the environment's fill at full sun: light bounced about the sunlit tank, which keeps the near sides readable. */
 const SUNLIT_FILL_GAIN = 1.1;
 /** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */
@@ -52,9 +53,15 @@ const SUN_ON_BILLBOARDS = 0.6;
 const FISH_SEED = 1;
 
 export type TankScene = {
+  /** Inside size of the water, metres. */
+  dims: TankDims;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   keyLight: THREE.SpotLight;
+  /** The mirror panes, each of which renders the scene again when it is drawn or compiled. */
+  mirrors: readonly THREE.Object3D[];
+  /** The light shafts, which a pass of their own draws, or null at a tier without them. */
+  shafts: Shafts | null;
   /** Advances the simulation by one fixed step, with the pointer as it is now, or null for none. */
   step(dt: number, pointer: Pointer | null): void;
   /** Poses the frame: `alpha` is the fraction of a step since the last one, `time` the seconds to draw. */
@@ -125,8 +132,8 @@ export function createTankScene(ctx: {
 
   const waterTint = createWaterTint(d);
   scene.fogNode = waterTint.fogNode;
-  const background = backgroundColour(waterTint);
-  scene.backgroundNode = background;
+  // What no mesh covers adds nothing to the shafts. The mirrors' water colour beyond the water line is a dome in `glass`.
+  scene.background = new THREE.Color(0);
 
   const sources = bubbleSources(ctx.settings.size);
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
@@ -158,7 +165,7 @@ export function createTankScene(ctx: {
     ray.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position);
     return stirPoint(d, camera.position, ray, under);
   };
-  // The time of the last frame drawn, for the motion of the bubbles, specks and plants since then.
+  // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
   for (const root of [contents, angelfish.object, ...mirrors.objects]) {
@@ -178,10 +185,17 @@ export function createTankScene(ctx: {
   scene.add(sun.light, sun.light.target);
   const lampGain = new THREE.Vector3();
   const shafts = createShafts(d, ctx.quality.shaftSteps, [
-    { light: keyLight, gain: lampGain },
+    { light: keyLight, gain: lampGain, beamsFrom: lampHeight },
     { light: sun.light, gain: sun.shaftGain },
-  ]);
+  ], ripples);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
+  // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
+  const unresolved = [bubbles.object, specks.object];
+  angelfish.object.traverse((object) => {
+    if (object instanceof THREE.Mesh && (object.material as THREE.Material).transparent) unresolved.push(object);
+  });
+  for (const object of unresolved) object.layers.set(LAYER_UNRESOLVED);
+  for (const light of [keyLight, sun.light]) light.layers.enable(LAYER_UNRESOLVED);
   let settings = ctx.settings;
 
   // Everything that follows the time of day.
@@ -208,9 +222,12 @@ export function createTankScene(ctx: {
   };
 
   const tank: TankScene = {
+    dims: d,
     scene,
     camera,
     keyLight,
+    mirrors: mirrors.objects,
+    shafts: ctx.quality.shaftSteps > 0 ? shafts : null,
     step(dt, pointer) {
       stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? stir.state.tap);
       lean.step(dt, stir.state, stir.previous);
@@ -229,8 +246,9 @@ export function createTankScene(ctx: {
       keyLight.shadow.needsUpdate = true;
       setTimeOfDay(time);
       caustics.update(settings, time);
-      bubbles.update(time, drawnTime ?? time);
-      specks.update(time, drawnTime ?? time);
+      shafts.update(time);
+      bubbles.update(time);
+      specks.update(time);
       sway.update(time, drawnTime ?? time);
       leanNodes.update(lean.previous, lean.state, alpha);
       drawnTime = time;
@@ -267,8 +285,6 @@ export function createTankScene(ctx: {
       environment.dispose();
       scene.environment = null;
       scene.fogNode = null;
-      background.dispose(); // frees the sphere and material three builds to draw it
-      scene.backgroundNode = null;
       scene.clear();
     },
   };

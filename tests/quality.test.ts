@@ -7,10 +7,19 @@ test('tiers follow AGENTS.md section 11', () => {
   expect(getQuality('ultra')).toMatchObject({ shadowMap: 4096, ripple: 512, shaftSteps: 32, aoScale: 1 });
 });
 
+test('low draws no shafts, ambient occlusion or bloom', () => {
+  expect(getQuality('low')).toMatchObject({ shaftSteps: 0, aoScale: 0, bloomScale: 0 });
+});
+
 test('the sun has its own shadow map size', () => {
   expect(getQuality('low').sunShadowMap).toBe(512);
   expect(getQuality('high').sunShadowMap).toBe(1024);
   expect(getQuality('ultra').sunShadowMap).toBe(2048);
+});
+
+test('side mirrors are at half resolution on high', () => {
+  expect(getQuality('high').sideMirrorScale).toBe(0.5);
+  expect(getQuality('ultra').sideMirrorScale).toBe(1);
 });
 
 test('surface mirror is reduced on low only', () => {

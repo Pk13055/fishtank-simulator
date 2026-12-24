@@ -46,7 +46,7 @@ const renderer = new THREE.WebGPURenderer({
   forceWebGL: params.get('renderer') === 'webgl2',
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.toneMapping = THREE.AgXToneMapping;   // or NeutralToneMapping; pick one and keep it
+renderer.toneMapping = THREE.NeutralToneMapping;   // chosen over AgX, which greys the water; keep it
 renderer.shadowMap.enabled = true;
 
 await renderer.init();                   // required before any render, compute, KTX2 or feature check
@@ -131,7 +131,7 @@ Default order, one `RenderPipeline`:
 3. Beauty pass: `pass(scene, camera)`.
 4. Light shafts pass (section 6), added to the beauty colour.
 5. `traa()` from `TRAANode.js` for anti-aliasing and to denoise GTAO.
-6. Optional and off by default: gentle `bloom()`, shallow `dof()`. Tone mapping and colour space are applied by the pipeline, not by hand.
+6. Optional and off by default: gentle `bloom()`, shallow `dof()`. Agreed exception: a very gentle bloom for the sun and glints is on at `high` and `ultra`. Tone mapping and colour space are applied by the pipeline, not by hand.
 
 - Reference for steps 1, 2, 3 and 5 together: `webgpu_postprocessing_ao`. Copy its structure.
 - Every temporal effect needs correct motion vectors. Add a `?view=velocity` debug output and look at it whenever you add animated geometry.
@@ -179,7 +179,7 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=` and stored in setti
 | Ripple heightfield | 128² | 256² | 512² |
 | Light shafts | off | 16 steps, half res | 32 steps, half res |
 | GTAO | off | half res | full res |
-| Mirrors | surface at reduced res, no side panes | full (surface and side panes) | full (surface and side panes) |
+| Mirrors | surface at reduced res, no side panes | surface full res, side panes half res | full (surface and side panes) |
 
 Every effect reads its settings from one `quality.ts`. No effect hard-codes a resolution or sample count. The WebGL 2 backend starts at `low`.
 

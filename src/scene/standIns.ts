@@ -22,6 +22,10 @@ import type { TankDims } from '../sim/tank';
 const GRAVEL_SEGMENTS = 100;
 /** Pebbles per metre across the gravel. */
 const PEBBLE_FREQUENCY = 120;
+/** The gravel's brightness as a factor on its pebbles' colours, and its broad unevenness. */
+const GRAVEL_ALBEDO = 0.68;
+const DRIFTS_PER_METRE = 7;
+const DRIFT_DEPTH = 0.4;
 const PLANT_BLADES = 10;
 const BLADE_SEGMENTS = 8;
 const PLANT_SEED = 3;
@@ -52,8 +56,10 @@ function createGravel(d: TankDims): THREE.Mesh {
   const slate = smoothstep(0.2, 0.45, mx_noise_float(xz.mul(PEBBLE_FREQUENCY * 0.45).add(17.3)));
   // Worley noise is the distance to the nearest pebble centre, so the gaps between pebbles go dark.
   const gap = smoothstep(0.35, 0.8, mx_worley_noise_float(xz.mul(PEBBLE_FREQUENCY)));
-  const pebble = mix(mix(color(0xb59a72), color(0xf6e6c8), tone), color(0x6b7880), slate);
-  material.colorNode = pebble.mul(mix(float(1), float(0.4), gap));
+  const pebble = mix(mix(color(0xaa9c88), color(0xeeeae2), tone), color(0x6d7a86), slate);
+  // Broad darker and lighter drifts, so that the floor does not read as one flat speckle.
+  const drifts = mx_noise_float(xz.mul(DRIFTS_PER_METRE)).mul(DRIFT_DEPTH).add(GRAVEL_ALBEDO);
+  material.colorNode = pebble.mul(mix(float(1), float(0.3), gap)).mul(drifts);
 
   const gravel = new THREE.Mesh(geometry, material);
   gravel.receiveShadow = true;

@@ -1,5 +1,5 @@
 // The heightfield of the water surface: a damped wave equation on the GPU, advanced at the fixed step.
-import { exp, float, mix, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { exp, float, int, mix, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { arrivalPoint, bubbleSchedule, createArrivals } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
@@ -86,10 +86,13 @@ const OUTLET_HERTZ = [2.9, 4.3] as const;
 export type Ripples = {
   /** Height above the still level in metres (red), over the whole surface: u = x / width + 0.5, v = z / depth + 0.5. */
   heightTexture: THREE.Texture;
-  /** Upward unit normal of the water surface at world (x, z). */
-  normalAt(xz: THREE.Node<'vec2'>): THREE.Node<'vec3'>;
+  /**
+   * Upward unit normal of the water surface at world (x, z). Inside a loop or a branch of a shader, where the
+   * mip level cannot be worked out, give the `level` to sample.
+   */
+  normalAt(xz: THREE.Node<'vec2'>, level?: number): THREE.Node<'vec3'>;
   /** Slope (dh/dx, dh/dz) at world (x, z) of the waves made by the stir and the clicks alone, for the light. */
-  stirSlopeAt(xz: THREE.Node<'vec2'>): THREE.Node<'vec2'>;
+  stirSlopeAt(xz: THREE.Node<'vec2'>, level?: number): THREE.Node<'vec2'>;
   /** Pushes the water along the finger's path since the last call, and drops into it for a new click. */
   stir(s: StirState): void;
   step(dt: number): void;
@@ -240,22 +243,24 @@ export function createRipples(
   });
 
   /** The sheet at world (x, z), moved by whole texels. */
-  const sampleAt = (xz: THREE.Node<'vec2'>, x: number, y: number) =>
-    texture(current.texture, xz.div(vec2(d.width, d.depth)).add(0.5).add(vec2(x * texel, y * texel)));
+  const sampleAt = (xz: THREE.Node<'vec2'>, x: number, y: number, level: number | undefined) => {
+    const sheet = texture(current.texture, xz.div(vec2(d.width, d.depth)).add(0.5).add(vec2(x * texel, y * texel)));
+    return level === undefined ? sheet : sheet.level(int(level));
+  };
 
   return {
     heightTexture: current.texture,
-    normalAt(xz) {
-      const slopeX = sampleAt(xz, 1, 0).r.sub(sampleAt(xz, -1, 0).r).div(2 * dx);
-      const slopeZ = sampleAt(xz, 0, 1).r.sub(sampleAt(xz, 0, -1).r).div(2 * dz);
+    normalAt(xz, level) {
+      const slopeX = sampleAt(xz, 1, 0, level).r.sub(sampleAt(xz, -1, 0, level).r).div(2 * dx);
+      const slopeZ = sampleAt(xz, 0, 1, level).r.sub(sampleAt(xz, 0, -1, level).r).div(2 * dz);
       return vec3(slopeX.negate(), 1, slopeZ.negate()).normalize();
     },
-    stirSlopeAt(xz) {
+    stirSlopeAt(xz, level) {
       // At least a texel to each side.
       const spanX = Math.max(1, STIR_SLOPE_SPAN / dx);
       const spanZ = Math.max(1, STIR_SLOPE_SPAN / dz);
-      const slopeX = sampleAt(xz, spanX, 0).b.sub(sampleAt(xz, -spanX, 0).b).div(2 * spanX * dx);
-      const slopeZ = sampleAt(xz, 0, spanZ).b.sub(sampleAt(xz, 0, -spanZ).b).div(2 * spanZ * dz);
+      const slopeX = sampleAt(xz, spanX, 0, level).b.sub(sampleAt(xz, -spanX, 0, level).b).div(2 * spanX * dx);
+      const slopeZ = sampleAt(xz, 0, spanZ, level).b.sub(sampleAt(xz, 0, -spanZ, level).b).div(2 * spanZ * dz);
       return vec2(slopeX, slopeZ);
     },
     stir(s) {

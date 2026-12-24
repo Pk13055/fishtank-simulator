@@ -43,10 +43,11 @@ const INTENSITY = 42;
 const LOW_SUN_BOOST = 0.4;
 /**
  * Weights of the sun's light in the shafts in clear water, at midday and when low. It shines toward the viewer,
- * and water scatters light mostly onward; the red is raised most, to make up for the water's blue scatter.
+ * and water scatters light mostly onward. Noon is close to white; a low sun's red is raised most, to make up for
+ * the water's blue scatter.
  */
-const SHAFT_GAIN_NOON = new THREE.Vector3(8.5, 4.6, 3.2);
-const SHAFT_GAIN_LOW = new THREE.Vector3(9.5, 4.4, 0.8);
+const SHAFT_GAIN_NOON = new THREE.Vector3(5.2, 4.6, 4.2);
+const SHAFT_GAIN_LOW = new THREE.Vector3(7.5, 4, 1.2);
 /** Shares of the sun's light on surfaces and in the shafts that are left in the murkiest water. */
 const MURKY_LIGHT = 0.5;
 const MURKY_SHAFTS = 0.55;
