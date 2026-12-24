@@ -5,13 +5,14 @@ import { createTankScene } from './scene/tankScene';
 import { createLoop } from './sim/loop';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
+import { LAYER_MIRRORED } from './water/mirrors';
 
 declare global {
   interface Window {
     /** Set once a frame has been rendered; `scripts/shot.mjs` waits for it. */
     __ready?: boolean;
     /** Figures for the last frame, printed by `scripts/shot.mjs`. */
-    __stats?: { backend: 'webgpu' | 'webgl2'; drawCalls: number; triangles: number };
+    __stats?: { backend: 'webgpu' | 'webgl2'; drawCalls: number; triangles: number; mirrorRenders: number };
   }
 }
 
@@ -53,8 +54,11 @@ if (frozen) {
 
 await renderer.compileAsync(tank.scene, tank.camera);
 
-const stats: NonNullable<Window['__stats']> = { backend: isWebGPU ? 'webgpu' : 'webgl2', drawCalls: 0, triangles: 0 };
+const stats: NonNullable<Window['__stats']> = { backend: isWebGPU ? 'webgpu' : 'webgl2', drawCalls: 0, triangles: 0, mirrorRenders: 0 };
 window.__stats = stats;
+tank.scene.onBeforeRender = (_renderer, _scene, camera) => {
+  if (camera.layers.isEnabled(LAYER_MIRRORED)) stats.mirrorRenders++;
+};
 
 const loop = createLoop((dt) => tank.step(dt));
 const timer = new THREE.Timer();
@@ -69,6 +73,7 @@ renderer.setAnimationLoop((timestamp: number) => {
     const alpha = loop.advance(Math.max(0, timer.getDelta()));
     tank.update(alpha, loop.time + alpha * STEP_SECONDS);
   }
+  stats.mirrorRenders = 0;
   renderer.render(tank.scene, tank.camera);
   stats.drawCalls = renderer.info.render.drawCalls;
   stats.triangles = renderer.info.render.triangles;
