@@ -1,0 +1,335 @@
+import { groundHeight, type Placement } from './layout';
+import type { TankDims } from './tank';
+
+export type FishSpec = {
+  /** Metres, nose to tail. */
+  length: number;
+  /** Usual swimming speed, m/s. */
+  cruise: number;
+  /** Fastest turn, rad/s. */
+  maxTurn: number;
+  /** Lowest and highest height the fish likes, as fractions of the tank height. */
+  depthBand: [number, number];
+};
+
+/**
+ * One fish after a simulation step. `yaw` is the rotation about +y as three.js applies it: at 0 the fish faces +x,
+ * at +PI/2 it faces -z (away from the viewer), so a growing yaw is a turn to the fish's left. `pitch` is then applied
+ * about the fish's own +z axis and is positive nose up (`rotation.set(0, yaw, pitch, 'YZX')`). The heading is
+ * (cos yaw cos pitch, sin pitch, -sin yaw cos pitch).
+ *
+ * `yaw` and `swimPhase` accumulate without wrapping, so two states can be interpolated linearly.
+ */
+export type FishState = {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  /** m/s along the heading. */
+  speed: number;
+  /** Radians of the tail beat. */
+  swimPhase: number;
+  /** How hard the body is curved into a turn, -1 to 1: the smoothed turn rate over `maxTurn`, same sign as yaw. */
+  bend: number;
+};
+
+/** What a fish is trying to do; not needed for drawing. */
+type Intent = {
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  /** Seconds until a new waypoint is chosen. */
+  targetSeconds: number;
+  /** Seconds of hovering left. */
+  hoverSeconds: number;
+  /** Speed for this leg, as a fraction of cruise. */
+  pace: number;
+  yawRate: number;
+  pitchRate: number;
+  /** Which way round obstacles the fish last chose: the sign of a yaw offset, or 0. */
+  side: number;
+  /** The fish's yaw when the waypoint was chosen. */
+  yawAtWaypoint: number;
+  /** Seconds spent barely moving without meaning to. */
+  heldSeconds: number;
+};
+
+const MAX_PITCH = 0.4;
+const MAX_PITCH_RATE = 0.6;
+/** How quickly turn rates build up, in multiples of the fastest rate per second. */
+const TURN_EASE = 3;
+/** m/s². Speeding up and ordinary slowing are gentle; braking in front of something is firmer. */
+const ACCELERATION = 0.05;
+const BRAKING = 0.2;
+/** A fish never goes faster than this times the free distance ahead (1/s), so it slows before it has to turn. */
+const APPROACH_RATE = 1.2;
+/** Centres of two fish stay at least this far apart, in multiples of their mean length. */
+const FISH_GAP = 0.9;
+const HOVER_CHANCE = 0.2;
+const HOVER_PACE = 0.08;
+const WAYPOINT_TRIES = 12;
+/** Room a fish likes to leave around things when picking its way, in body lengths. */
+const BERTH = 0.2;
+const YAW_OFFSETS = [0, 0.3, -0.3, 0.65, -0.65, 1.05, -1.05, 1.55, -1.55, 2.2, -2.2, Math.PI];
+const PITCH_OFFSETS = [0, 0.3, -0.3];
+const OPEN_WATER_WEIGHT = 4;
+/** Metres. */
+const NO_ROOM = 0.01;
+const BLOCKED_PENALTY = 20;
+const SIDE_BONUS = 0.4;
+const AHEAD_BONUS = 0.3;
+/** The turn rate with nothing ahead, as a fraction of the fastest. */
+const OPEN_WATER_TURN = 0.45;
+
+export function createFishSim(
+  specs: FishSpec[],
+  d: TankDims,
+  obstacles: Placement[],
+  rng: () => number,
+): { fish: FishState[]; previous: FishState[]; step(dt: number): void } {
+  const fish: FishState[] = [];
+  const intents: Intent[] = [];
+  /** The heading `chooseHeading` settled on, reused for each fish in turn. */
+  const aim = { yaw: 0, pitch: 0 };
+
+  const between = (low: number, high: number) => low + (high - low) * rng();
+
+  // The space a fish's centre may use. Each margin grows with the fish, so that its body stays out of things.
+  const halfWidth = (spec: FishSpec) => d.width / 2 - spec.length * 0.55;
+  const halfDepth = (spec: FishSpec) => d.depth / 2 - spec.length * 0.55;
+  const floorAt = (x: number, z: number) => groundHeight(x, z, d) + 0.032;
+  const ceiling = d.height - 0.045;
+  const heightInBand = (spec: FishSpec, x: number, z: number) =>
+    Math.min(ceiling, Math.max(floorAt(x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
+  const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + spec.length * 0.35;
+  const keepOutTop = (o: Placement, spec: FishSpec) => o.height + spec.length * 0.2;
+
+  function isOpen(spec: FishSpec, x: number, y: number, z: number): boolean {
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      if (y < keepOutTop(o, spec) && Math.hypot(x - o.x, z - o.z) < keepOutRadius(o, spec)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * A new place to head for: in open water in the depth band, preferably reachable in a straight line, so that the
+   * fish is not left circling something in the way, and preferably well away from here.
+   */
+  function chooseWaypoint(k: number): void {
+    const spec = specs[k], f = fish[k], intent = intents[k];
+    const farEnough = d.width * 0.4;
+    let best = -1;
+    for (let attempt = 0; attempt < WAYPOINT_TRIES && best < d.width + farEnough; attempt++) {
+      // Fish rarely get all the way to a waypoint, so waypoints lean toward the glass to draw them out of the middle.
+      const x = towardEnds(between(-1, 1)) * halfWidth(spec);
+      const z = towardEnds(between(-1, 1)) * halfDepth(spec);
+      const y = heightInBand(spec, x, z);
+      if (!isOpen(spec, x, y, z)) continue;
+      const distance = Math.hypot(x - f.x, y - f.y, z - f.z);
+      const free = freeDistance(k, Math.atan2(f.z - z, x - f.x), Math.asin((y - f.y) / distance), 0);
+      // Any reachable place beats any unreachable one, since no two places are a tank width plus this far apart.
+      const worth = Math.min(distance, farEnough) + (free >= distance ? d.width : 0);
+      if (worth > best) {
+        best = worth;
+        intent.targetX = x;
+        intent.targetY = y;
+        intent.targetZ = z;
+      }
+    }
+    intent.yawAtWaypoint = f.yaw;
+    intent.targetSeconds = between(4, 10);
+    intent.pace = between(0.65, 1.15);
+    intent.hoverSeconds = rng() < HOVER_CHANCE ? between(1.5, 4) : 0;
+  }
+
+  /** Puts fish `k` somewhere open and clear of the fish already placed. */
+  function spawn(k: number): void {
+    const spec = specs[k];
+    const f: FishState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, swimPhase: between(0, 2 * Math.PI), bend: 0 };
+    let placed = false;
+    for (let attempt = 0; attempt < 1000 && !placed; attempt++) {
+      f.x = between(-halfWidth(spec), halfWidth(spec));
+      f.z = between(-halfDepth(spec), halfDepth(spec));
+      f.y = heightInBand(spec, f.x, f.z);
+      placed =
+        isOpen(spec, f.x, f.y, f.z) &&
+        fish.every((other, i) => Math.hypot(f.x - other.x, f.y - other.y, f.z - other.z) > gap(k, i) * 1.5);
+    }
+    if (!placed) throw new Error(`No room in the tank for fish ${k}`);
+    fish.push(f);
+    intents.push({
+      targetX: 0, targetY: 0, targetZ: 0, targetSeconds: 0, hoverSeconds: 0, pace: 1,
+      yawRate: 0, pitchRate: 0, side: 0, yawAtWaypoint: 0, heldSeconds: 0,
+    });
+    chooseWaypoint(k);
+    f.yaw = Math.atan2(f.z - intents[k].targetZ, intents[k].targetX - f.x);
+    intents[k].yawAtWaypoint = f.yaw;
+  }
+
+  function gap(k: number, i: number): number {
+    return (FISH_GAP * (specs[k].length + specs[i].length)) / 2;
+  }
+
+  /**
+   * How far fish `k` can go along the heading (`yaw`, `pitch`) before it comes within `berth` metres of the limit
+   * of open water. Another fish is given twice the `berth`, since it is moving too.
+   */
+  function freeDistance(k: number, yaw: number, pitch: number, berth: number): number {
+    const spec = specs[k], f = fish[k];
+    const hx = Math.cos(yaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = -Math.sin(yaw) * Math.cos(pitch);
+    let free = Math.min(
+      distanceToBound(f.x, hx, -halfWidth(spec) + berth, halfWidth(spec) - berth),
+      distanceToBound(f.z, hz, -halfDepth(spec) + berth, halfDepth(spec) - berth),
+      distanceToBound(f.y, hy, floorAt(f.x, f.z) + berth / 2, ceiling - berth / 2),
+    );
+
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      const dx = f.x - o.x, dz = f.z - o.z, radius = keepOutRadius(o, spec) + berth, top = keepOutTop(o, spec);
+      const a = hx * hx + hz * hz, b = dx * hx + dz * hz;
+      const discriminant = b * b - a * (dx * dx + dz * dz - radius * radius);
+      if (discriminant <= 0) continue;
+      // The stretch of the heading inside the circle, cut to the part below the top.
+      let enter = (-b - Math.sqrt(discriminant)) / a;
+      let leave = (-b + Math.sqrt(discriminant)) / a;
+      if (hy < 0) enter = Math.max(enter, (top - f.y) / hy);
+      else if (hy > 0) leave = Math.min(leave, (top - f.y) / hy);
+      else if (f.y >= top) continue;
+      if (enter >= leave || leave <= 0) continue;
+      // Already inside: only going further in is blocked.
+      if (enter > 0) free = Math.min(free, enter);
+      else if (b < 0) free = 0;
+    }
+
+    for (let i = 0; i < fish.length; i++) {
+      if (i === k) continue;
+      const dx = f.x - fish[i].x, dy = f.y - fish[i].y, dz = f.z - fish[i].z;
+      const b = dx * hx + dy * hy + dz * hz;
+      const discriminant = b * b - (dx * dx + dy * dy + dz * dz - (gap(k, i) + 2 * berth) ** 2);
+      if (b < 0 && discriminant > 0) free = Math.min(free, Math.max(0, -b - Math.sqrt(discriminant)));
+    }
+    return free;
+  }
+
+  /**
+   * Sets `aim` to the heading with the best mix of pointing at the waypoint and having open water ahead. Candidates
+   * are turned away from the waypoint's bearing, not from the fish's, so that the choice holds still while it turns.
+   */
+  function chooseHeading(k: number, bearing: number, climb: number): void {
+    const spec = specs[k], f = fish[k], intent = intents[k];
+    const look = spec.length * 1.5, berth = spec.length * BERTH;
+    let best = -Infinity;
+    for (let i = 0; i < YAW_OFFSETS.length; i++) {
+      const offset = YAW_OFFSETS[i];
+      for (let j = 0; j < PITCH_OFFSETS.length; j++) {
+        const yaw = bearing + offset;
+        const pitch = clamp(climb + PITCH_OFFSETS[j], MAX_PITCH);
+        const roomy = freeDistance(k, yaw, pitch, berth);
+        // A heading with no room at all would leave the fish stuck facing it, so any other is better.
+        const blocked = roomy < NO_ROOM && freeDistance(k, yaw, pitch, 0) < NO_ROOM;
+        // Liking the side already chosen, and the way the fish now points, keeps it from dithering.
+        const score =
+          OPEN_WATER_WEIGHT * Math.min(1, roomy / look) -
+          (blocked ? BLOCKED_PENALTY : 0) -
+          Math.abs(offset) -
+          Math.abs(PITCH_OFFSETS[j]) +
+          (offset * intent.side > 0 ? SIDE_BONUS : 0) +
+          AHEAD_BONUS * Math.cos(yaw - f.yaw);
+        if (score > best) {
+          best = score;
+          aim.yaw = yaw;
+          aim.pitch = pitch;
+        }
+      }
+    }
+    const offset = aim.yaw - bearing;
+    if (offset !== 0) intent.side = Math.sign(offset);
+  }
+
+  function swim(k: number, dt: number): void {
+    const spec = specs[k], f = fish[k], intent = intents[k];
+
+    const toTarget = Math.hypot(intent.targetX - f.x, intent.targetY - f.y, intent.targetZ - f.z);
+    intent.targetSeconds -= dt;
+    intent.hoverSeconds -= dt;
+    if (intent.targetSeconds <= 0 || toTarget < spec.length) chooseWaypoint(k);
+
+    // A fish that has been held up, or has turned right round, wants something it cannot easily get to.
+    intent.heldSeconds = intent.hoverSeconds <= 0 && f.speed < spec.cruise * 0.3 ? intent.heldSeconds + dt : 0;
+    if (intent.heldSeconds > 2.5 || Math.abs(f.yaw - intent.yawAtWaypoint) > 1.75 * Math.PI) {
+      intent.heldSeconds = 0;
+      chooseWaypoint(k);
+    }
+
+    const bearing = Math.atan2(f.z - intent.targetZ, intent.targetX - f.x);
+    const climb = Math.atan2(intent.targetY - f.y, Math.hypot(intent.targetX - f.x, intent.targetZ - f.z));
+    chooseHeading(k, bearing, clamp(climb, MAX_PITCH));
+
+    const yawError = Math.atan2(Math.sin(aim.yaw - f.yaw), Math.cos(aim.yaw - f.yaw));
+    // Wide, lazy turns in open water; the full turn rate only as something gets close.
+    const cramped = 1 - Math.min(1, freeDistance(k, f.yaw, f.pitch, 0) / (spec.length * 2.5));
+    const yawRate = clamp(yawError * 1.5, spec.maxTurn * (OPEN_WATER_TURN + (1 - OPEN_WATER_TURN) * cramped));
+    intent.yawRate += clamp(yawRate - intent.yawRate, spec.maxTurn * TURN_EASE * dt);
+    f.yaw += intent.yawRate * dt;
+
+    const pitchRate = clamp((aim.pitch - f.pitch) * 1.5, MAX_PITCH_RATE);
+    intent.pitchRate += clamp(pitchRate - intent.pitchRate, MAX_PITCH_RATE * TURN_EASE * dt);
+    f.pitch = clamp(f.pitch + intent.pitchRate * dt, MAX_PITCH);
+
+    const hx = Math.cos(f.yaw) * Math.cos(f.pitch), hy = Math.sin(f.pitch), hz = -Math.sin(f.yaw) * Math.cos(f.pitch);
+    // Slower while the heading is far off, so that turns are made slowly.
+    const turning = Math.min(1, Math.abs(yawError) / (Math.PI / 2));
+    const wanted = spec.cruise * (intent.hoverSeconds > 0 ? HOVER_PACE : intent.pace * (1 - 0.6 * turning));
+    const limit = APPROACH_RATE * freeDistance(k, f.yaw, f.pitch, 0);
+    const slowing = limit < f.speed ? BRAKING : ACCELERATION;
+    f.speed += Math.min(ACCELERATION * dt, Math.max(-slowing * dt, Math.min(wanted, limit) - f.speed));
+
+    f.x += hx * f.speed * dt;
+    f.y += hy * f.speed * dt;
+    f.z += hz * f.speed * dt;
+
+    // Beats per second: a slow idle stroke, plus one beat for each 0.7 body lengths travelled.
+    f.swimPhase += 2 * Math.PI * (0.6 + f.speed / (0.7 * spec.length)) * dt;
+    f.bend += (intent.yawRate / spec.maxTurn - f.bend) * Math.min(1, 4 * dt);
+  }
+
+  for (let k = 0; k < specs.length; k++) spawn(k);
+  const previous: FishState[] = fish.map((f) => ({ ...f }));
+
+  return {
+    fish,
+    previous,
+    step(dt) {
+      for (let k = 0; k < fish.length; k++) copyState(fish[k], previous[k]);
+      for (let k = 0; k < fish.length; k++) swim(k, dt);
+    },
+  };
+}
+
+/** Spreads a number in [-1, 1] toward -1 and 1. */
+function towardEnds(value: number): number {
+  return Math.sign(value) * Math.sqrt(Math.abs(value));
+}
+
+function clamp(value: number, limit: number): number {
+  return Math.min(limit, Math.max(-limit, value));
+}
+
+/** Distance along one axis, moving at `rate` per metre travelled, until `position` passes `low` or `high`. */
+function distanceToBound(position: number, rate: number, low: number, high: number): number {
+  if (rate === 0) return Infinity;
+  return Math.max(0, ((rate > 0 ? high : low) - position) / rate);
+}
+
+function copyState(from: FishState, to: FishState): void {
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
+  to.yaw = from.yaw;
+  to.pitch = from.pitch;
+  to.speed = from.speed;
+  to.swimPhase = from.swimPhase;
+  to.bend = from.bend;
+}
