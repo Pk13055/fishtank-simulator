@@ -47,3 +47,54 @@ export function groundHeight(x: number, z: number, d: TankDims): number {
   const bumps = 0.012 * Math.sin(x * 9 + 1) * Math.cos(z * 8);
   return (d.height / tankDims(130).height) * (0.026 + bumps + bank);
 }
+
+/** How a source gurgles: busily, slowly with long lulls, or a single blip now and then. */
+export type BubbleRhythm = 'lively' | 'lazy' | 'blip';
+
+/**
+ * Where a column of bubbles starts, in metres: the top of an air stone or the chest's opening. `rate` is bubbles
+ * per second on average and `spread` the column's radius where it reaches the surface.
+ */
+export type BubbleSource = { x: number; y: number; z: number; rate: number; spread: number; rhythm: BubbleRhythm };
+
+/** Height of an air stone, half of which is sunk in the gravel. */
+export const AIR_STONE_HEIGHT = 0.02;
+const CHEST_RATE = 0.6;
+/** Column radius at the surface of the 130 cm tank. */
+const STONE_SPREAD = 0.05;
+const CHEST_SPREAD = 0.025;
+/** Height of the chest's opening above the gravel, as a share of the chest's height. */
+const CHEST_MOUTH_SHARE = 0.3;
+
+/**
+ * Places of the air stones, as fractions of half the width and half the depth: towards the back, in the gaps
+ * between the decor. The first is the only one in the 60 cm tank.
+ */
+const STONE_SPOTS: readonly { x: number; z: number; minSize: TankSize; rate: number; rhythm: BubbleRhythm }[] = [
+  { x: 0.42, z: -0.6, minSize: 60, rate: 30, rhythm: 'lively' },
+  { x: -0.73, z: -0.72, minSize: 95, rate: 10, rhythm: 'lazy' },
+];
+
+/** The bubble columns of one tank size: the air stones first, then the chest. */
+export function bubbleSources(size: TankSize): BubbleSource[] {
+  const d = tankDims(size);
+  // Columns narrow with the water they rise through.
+  const spreadScale = Math.sqrt(d.height / tankDims(130).height);
+  const stones = STONE_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
+    const x = (spot.x * d.width) / 2;
+    const z = (spot.z * d.depth) / 2;
+    const y = groundHeight(x, z, d) + AIR_STONE_HEIGHT / 2;
+    return { x, y, z, rate: spot.rate, spread: STONE_SPREAD * spreadScale, rhythm: spot.rhythm };
+  });
+  const chests = layoutDecor(size)
+    .filter((p) => p.id === 'chest')
+    .map(({ x, z, height }) => ({
+      x,
+      y: groundHeight(x, z, d) + height * CHEST_MOUTH_SHARE,
+      z,
+      rate: CHEST_RATE,
+      spread: CHEST_SPREAD * spreadScale,
+      rhythm: 'blip' as const,
+    }));
+  return [...stones, ...chests];
+}

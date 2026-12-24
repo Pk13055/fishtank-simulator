@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { groundHeight, layoutDecor } from '../src/sim/layout';
+import { SMALL_WOBBLE, SWAY_SHARE } from '../src/sim/bubbleSchedule';
+import { bubbleSources, groundHeight, layoutDecor } from '../src/sim/layout';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
 
@@ -29,4 +30,27 @@ test.each([60, 95, 130] as const)('gravel in the %i cm tank is a thin layer bank
     }
   }
   expect(groundHeight(0, -d.depth / 2, d)).toBeGreaterThan(groundHeight(0, d.depth / 2, d));
+});
+
+test('air stones: one in the small tank, two in bigger ones, clear of decor and glass', () => {
+  for (const [size, stones] of [[60, 1], [95, 2], [130, 2]] as const) {
+    const d = tankDims(size), sources = bubbleSources(size);
+    expect(sources.length).toBe(stones + 1);
+    for (const s of sources.slice(0, stones)) {
+      expect(s.z).toBeLessThan(0);
+      // How far a bubble's middle gets from its source along x or z: the column, its meander and the wobble.
+      const reach = s.spread * (1 + SWAY_SHARE) + SMALL_WOBBLE;
+      expect(Math.abs(s.x) + reach).toBeLessThan(d.width / 2);
+      expect(Math.abs(s.z) + reach).toBeLessThan(d.depth / 2);
+      for (const p of layoutDecor(size)) expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(p.radius + 0.01);
+    }
+  }
+});
+
+test.each([60, 95, 130] as const)('the chest of the %i cm tank is the last bubble source, far slower than any stone', (size) => {
+  const chest = layoutDecor(size).find((p) => p.id === 'chest')!;
+  const sources = bubbleSources(size);
+  const last = sources.at(-1)!;
+  expect([last.x, last.z]).toEqual([chest.x, chest.z]);
+  expect(last.rate).toBeLessThan(Math.min(...sources.slice(0, -1).map((s) => s.rate)) / 5);
 });

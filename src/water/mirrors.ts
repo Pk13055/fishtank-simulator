@@ -87,7 +87,8 @@ export function createMirrors(
   // Fresnel from inside the water: everything is reflected past the critical angle, where `cosOut` reaches 0.
   const view = positionWorld.sub(cameraPosition).normalize();
   const steep = normal.mul(vec3(GLINT_STEEPEN, 1, GLINT_STEEPEN)).normalize();
-  const cosIn = dot(view, steep);
+  // A ripple tilted so far that the view meets its upper side lets nothing through either.
+  const cosIn = max(dot(view, steep), 0);
   const cosOut = sqrt(max(float(1).sub(cosIn.mul(cosIn).oneMinus().mul(WATER_INDEX * WATER_INDEX)), 0));
   const reflectance = cosOut.oneMinus().pow(5).mul(0.98).add(0.02);
   // Grows from nothing at the critical angle to a bright core where the ripple is steepest. Added to the
