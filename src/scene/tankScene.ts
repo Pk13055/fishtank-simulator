@@ -1,16 +1,19 @@
 import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { createAirStones } from '../decor/airStone';
 import { backgroundColour, createGlass } from '../decor/glass';
 import type { Quality } from '../renderer/quality';
-import { layoutDecor } from '../sim/layout';
+import { bubbleSources, layoutDecor } from '../sim/layout';
 import type { Settings } from '../sim/settings';
 import { cameraFrame, tankDims } from '../sim/tank';
+import { createBubbles } from '../water/bubbles';
 import { createCaustics } from '../water/caustics';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
 import { createShafts, LAYER_SHAFTS } from '../water/shafts';
+import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
-import { LAMP_COLOUR } from './lamp';
+import { fillLight, LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createFishStandIns } from './standIns';
 
 /** The camera drifts this far to each side and back once per period. */
@@ -23,9 +26,6 @@ const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
 const LAMP_FLOOR_LIGHT_FULL = 9;
-/** Brightness of the environment fill, with the lamp off and at full strength. */
-const FILL_LAMP_OFF = 0.4;
-const FILL_LAMP_FULL = 0.9;
 
 export type TankScene = {
   scene: THREE.Scene;
@@ -100,18 +100,27 @@ export function createTankScene(ctx: {
   const background = backgroundColour(waterTint);
   scene.backgroundNode = background;
 
-  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple);
+  const sources = bubbleSources(ctx.settings.size);
+  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
   const mirrors = createMirrors(d, camera, ripples, ctx.quality);
   const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
   contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
+
+  const bubbles = createBubbles(d, sources);
+  const specks = createSpecks(d, sources);
+  // The last source is the chest, which has no stone.
+  contents.add(createAirStones(d, sources.slice(0, -1)));
+  // The time of the last frame drawn, for the motion of the bubbles and specks since then.
+  let drawnTime: number | undefined;
+
   for (const root of [contents, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, ...mirrors.objects);
+  scene.add(contents, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the surface, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
@@ -134,16 +143,20 @@ export function createTankScene(ctx: {
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
       caustics.update(settings, time);
+      bubbles.update(time, drawnTime ?? time);
+      specks.update(time, drawnTime ?? time);
+      drawnTime = time;
     },
     applySettings(s) {
       settings = s;
       shafts.setLamp(s.lamp);
       waterTint.update(s);
+      specks.applySettings(s);
       const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, s.lamp);
       // Inverse-square falloff, so every tank size gets the same light on its floor.
       keyLight.intensity = floorLight * lampHeight * lampHeight;
       mirrors.setLamp(s.lamp);
-      scene.environmentIntensity = THREE.MathUtils.lerp(FILL_LAMP_OFF, FILL_LAMP_FULL, s.lamp);
+      scene.environmentIntensity = fillLight(s.lamp);
     },
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();
@@ -160,6 +173,8 @@ export function createTankScene(ctx: {
       shafts.dispose();
       caustics.dispose();
       ripples.dispose();
+      bubbles.dispose();
+      specks.dispose();
       keyLight.dispose(); // also frees the shadow map
       environment.dispose();
       scene.environment = null;
