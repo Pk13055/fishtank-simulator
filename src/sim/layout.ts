@@ -47,3 +47,50 @@ export function groundHeight(x: number, z: number, d: TankDims): number {
   const bumps = 0.012 * Math.sin(x * 9 + 1) * Math.cos(z * 8);
   return (d.height / tankDims(130).height) * (0.026 + bumps + bank);
 }
+
+/**
+ * Where a column of bubbles starts, in metres: the top of an air stone or the chest's opening. `rate` is bubbles
+ * per second and `spread` the column's radius where it reaches the surface.
+ */
+export type BubbleSource = { x: number; y: number; z: number; rate: number; spread: number };
+
+/** Height of an air stone, half of which is sunk in the gravel. */
+export const AIR_STONE_HEIGHT = 0.02;
+const STONE_RATE = 200;
+const CHEST_RATE = STONE_RATE / 5;
+/** Column radius at the surface of the 130 cm tank. */
+const STONE_SPREAD = 0.05;
+const CHEST_SPREAD = 0.025;
+/** Height of the chest's opening above the gravel, as a share of the chest's height. */
+const CHEST_MOUTH_SHARE = 0.3;
+
+/**
+ * Places of the air stones, as fractions of half the width and half the depth: towards the back, in the gaps
+ * between the decor. The first is the only one in the 60 cm tank.
+ */
+const STONE_SPOTS: readonly { x: number; z: number; minSize: TankSize }[] = [
+  { x: 0.42, z: -0.74, minSize: 60 },
+  { x: -0.73, z: -0.72, minSize: 95 },
+];
+
+/** The bubble columns of one tank size: the air stones first, then the chest. */
+export function bubbleSources(size: TankSize): BubbleSource[] {
+  const d = tankDims(size);
+  // Columns narrow with the water they rise through.
+  const spreadScale = Math.sqrt(d.height / tankDims(130).height);
+  const stones = STONE_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
+    const x = (spot.x * d.width) / 2;
+    const z = (spot.z * d.depth) / 2;
+    return { x, y: groundHeight(x, z, d) + AIR_STONE_HEIGHT / 2, z, rate: STONE_RATE, spread: STONE_SPREAD * spreadScale };
+  });
+  const chests = layoutDecor(size)
+    .filter((p) => p.id === 'chest')
+    .map(({ x, z, height }) => ({
+      x,
+      y: groundHeight(x, z, d) + height * CHEST_MOUTH_SHARE,
+      z,
+      rate: CHEST_RATE,
+      spread: CHEST_SPREAD * spreadScale,
+    }));
+  return [...stones, ...chests];
+}

@@ -1,10 +1,12 @@
 import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { createAirStones } from '../decor/airStone';
 import { backgroundColour, createGlass } from '../decor/glass';
 import type { Quality } from '../renderer/quality';
-import { layoutDecor } from '../sim/layout';
+import { bubbleSources, layoutDecor } from '../sim/layout';
 import type { Settings } from '../sim/settings';
 import { cameraFrame, tankDims } from '../sim/tank';
+import { createBubbles } from '../water/bubbles';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
 import { createWaterTint } from '../water/waterTint';
@@ -103,13 +105,21 @@ export function createTankScene(ctx: {
   const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
   contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
+
+  const sources = bubbleSources(ctx.settings.size);
+  const bubbles = createBubbles(d, sources);
+  // The last source is the chest, which has no stone.
+  contents.add(createAirStones(d, sources.slice(0, -1)));
+  // The time of the last frame drawn, for the motion of the bubbles since then.
+  let drawnTime: number | undefined;
+
   for (const root of [contents, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, ...mirrors.objects);
+  scene.add(contents, bubbles.object, ...mirrors.objects);
 
   const tank: TankScene = {
     scene,
@@ -123,6 +133,8 @@ export function createTankScene(ctx: {
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
+      bubbles.update(time, drawnTime ?? time);
+      drawnTime = time;
     },
     applySettings(s) {
       waterTint.update(s);
@@ -145,6 +157,7 @@ export function createTankScene(ctx: {
       for (const material of materials) material.dispose();
       mirrors.dispose();
       ripples.dispose();
+      bubbles.dispose();
       keyLight.dispose(); // also frees the shadow map
       environment.dispose();
       scene.environment = null;
