@@ -1,20 +1,26 @@
 // The post pipeline (AGENTS.md section 8): a pre-pass of depth, normals and motion, ambient occlusion fed into
-// the beauty pass, the light shafts added from a smaller pass of their own, the temporal resolve, the things
-// that move without motion vectors drawn over it, and a gentle bloom.
+// the beauty pass, the temporal resolve, then over the resolved picture the light shafts (from a smaller pass
+// of their own) and the things that move without motion vectors, and a very gentle bloom.
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import {
+  abs,
   builtinAOContext,
+  builtinShadowContext,
   float,
+  mix,
   mrt,
   normalView,
   packNormalToRGB,
   pass,
+  positionWorld,
   sample,
   screenUV,
+  smoothstep,
+  texture,
   unpackRGBToNormal,
   uv,
   vec3,
@@ -23,18 +29,24 @@ import {
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
+import { LAYER_MIRRORED } from '../water/mirrors';
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
-import { unresolvedPass } from './unresolvedPass';
+import { LAYER_UNRESOLVED, unresolvedPass } from './unresolvedPass';
 
 /** Ambient occlusion: how far (metres) it looks, how deep an occluder may be, and its strength. */
 const AO_RADIUS = 0.07;
 const AO_THICKNESS = 0.05;
 const AO_SCALE = 2.2;
-/** Bloom: only the window, the sun and the brightest glints reach the threshold (linear light). */
-const BLOOM_STRENGTH = 0.12;
-const BLOOM_RADIUS = 0.35;
-const BLOOM_THRESHOLD = 1.6;
+/**
+ * How much of the occlusion also dims the lamp's own light, 0 to 1: the lamp is most of the light, so without
+ * it nothing looks to touch the gravel.
+ */
+const AO_ON_LAMP = 0.65;
+/** Bloom, very gentle: only the sun, its brightest sky and glints reach the threshold (linear light). */
+const BLOOM_STRENGTH = 0.07;
+const BLOOM_RADIUS = 0.3;
+const BLOOM_THRESHOLD = 2.2;
 /** Motion shown by `?view=velocity`: this factor on the motion in clip units, around grey for none. */
 const VELOCITY_VIEW_GAIN = 100;
 
@@ -48,8 +60,11 @@ export function parseView(param: string | null): View | null {
 
 export type Pipeline = {
   render(): void;
-  /** Compiles the shaders of the scene passes. The full-screen passes compile in the first `render`. */
-  compile(): Promise<void>;
+  /**
+   * Compiles the shaders of the scene passes and mirrors, many at a time, and reports the share of the batches
+   * finished, 0 to 1. The full-screen passes compile in the first `render`.
+   */
+  compile(onProgress: (share: number) => void): Promise<void>;
   dispose(): void;
 };
 
@@ -78,6 +93,12 @@ export function createPipeline(
   beautyPass.setResolutionScale(quality.sceneScale);
   const disposables: { dispose(): void }[] = [prePass, beautyPass];
 
+  // While a pass compiles, three.js updates every node its materials depend on, so a material that reads another
+  // pass renders that pass there and then, building shaders one at a time and some that no frame uses. These two
+  // lists swap such reads for plain reads of the same textures, which compile to the same code, and back.
+  const standIn: (() => void)[] = [];
+  const restore: (() => void)[] = [];
+
   let occlusion: THREE.Node<'float'> | null = null;
   if (quality.aoScale > 0) {
     const normalAt = sample((at) => unpackRGBToNormal(normals.sample(at).rgb));
@@ -89,7 +110,21 @@ export function createPipeline(
     gtao.scale.value = AO_SCALE;
     gtao.useTemporalFiltering = true; // the temporal resolve averages its noise
     occlusion = gtao.getTextureNode().sample(screenUV).r;
-    beautyPass.contextNode = builtinAOContext(occlusion);
+    // The side panes are mirrors, which shade nothing: without this a dark line runs along the foot of each.
+    const clearOfPanes = smoothstep(0, AO_RADIUS * 2, float(tank.dims.width / 2).sub(abs(positionWorld.x)));
+    const occlusionContext = (read: THREE.Node<'float'>) => {
+      const shade = mix(float(1), read, clearOfPanes);
+      return builtinAOContext(shade, builtinShadowContext(mix(float(1), shade, AO_ON_LAMP), tank.keyLight));
+    };
+    const context = occlusionContext(occlusion);
+    const plainContext = occlusionContext(texture(gtao.getTextureNode().value).sample(screenUV).r);
+    const useContext = (one: typeof context) => {
+      beautyPass.contextNode = one;
+      beautyPass.needsUpdate = true; // the pass keeps the context it was last given
+    };
+    useContext(context);
+    standIn.push(() => useContext(plainContext));
+    restore.push(() => useContext(context));
     disposables.push(gtao);
   }
 
@@ -98,8 +133,15 @@ export function createPipeline(
   shaftLayers.set(LAYER_SHAFTS);
   let volumePass: THREE.PassNode | null = null;
   if (shafts) {
-    shafts.material.depthNode = depth.sample(screenUV);
-    shafts.material.needsUpdate = true; // it may have been built for another pipeline
+    const useDepth = (one: THREE.Node) => {
+      shafts.material.depthNode = one;
+      shafts.material.needsUpdate = true; // it may have been built with another
+    };
+    const sceneDepth = depth.sample(screenUV);
+    const plainDepth = texture(prePass.getTexture('depth')).sample(screenUV);
+    useDepth(sceneDepth);
+    standIn.push(() => useDepth(plainDepth));
+    restore.push(() => useDepth(sceneDepth));
     volumePass = pass(scene, camera, { depthBuffer: false });
     volumePass.name = 'Shafts';
     volumePass.setLayers(shaftLayers);
@@ -139,22 +181,50 @@ export function createPipeline(
     pipeline.outputColorTransform = view === 'shafts';
   }
 
+  /** What a mirror camera sees. */
+  const mirrored = new THREE.Layers();
+  mirrored.enable(LAYER_MIRRORED);
+  mirrored.enable(LAYER_UNRESOLVED);
+  /** Starts a compile with the camera seeing `layers`. It projects the scene before it first waits. */
+  const compileWithLayers = (layers: THREE.Layers, compile: () => Promise<void>) => {
+    const mask = camera.layers.mask;
+    camera.layers.mask = layers.mask;
+    const compiled = compile();
+    camera.layers.mask = mask;
+    return compiled;
+  };
+
   return {
     render() {
       pipeline.render();
     },
-    async compile() {
-      await prePass.compileAsync(renderer);
-      await beautyPass.compileAsync(renderer);
-      if (volumePass) {
-        const mask = camera.layers.mask;
-        camera.layers.mask = shaftLayers.mask;
-        // The scene is projected before the first await, so the mask may be restored at once.
-        const compiled = volumePass.compileAsync(renderer);
-        camera.layers.mask = mask;
-        await compiled;
-      }
-      await unresolved.compileAsync(renderer);
+    async compile(onProgress) {
+      // Compiling a pass draws the mirrors and shadow maps it needs, with shaders of their own, which would
+      // then be built one at a time. So the mirror panes sit this out, and a plain view of all that the mirrors
+      // see builds their shaders here instead.
+      const plain = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType });
+      for (const swap of standIn) swap();
+      for (const mirror of tank.mirrors) mirror.visible = false;
+      // Mesh by mesh, so that the progress moves: three.js reports none of its own for a whole pass.
+      const meshes: THREE.Object3D[] = [];
+      scene.traverseVisible((object) => {
+        if (object instanceof THREE.Mesh && object.layers.test(mirrored)) meshes.push(object);
+      });
+      const total = meshes.length + (volumePass ? 4 : 3);
+      let finished = 0;
+      const counted = (batch: Promise<unknown>) => batch.then(() => onProgress(++finished / total));
+      // Each call projects the scene before it first waits, so the render target and the panes may be put back
+      // at once. The plain view goes first: with all batches at once the whole takes longer.
+      renderer.setRenderTarget(plain);
+      const seen = meshes.map((mesh) => counted(compileWithLayers(mirrored, () => renderer.compileAsync(mesh, camera, scene))));
+      renderer.setRenderTarget(null);
+      await Promise.all(seen);
+      const passes = [prePass.compileAsync(renderer), beautyPass.compileAsync(renderer), unresolved.compileAsync(renderer)];
+      if (volumePass) passes.push(compileWithLayers(shaftLayers, () => volumePass.compileAsync(renderer)));
+      for (const mirror of tank.mirrors) mirror.visible = true;
+      await Promise.all(passes.map(counted));
+      for (const swap of restore) swap();
+      plain.dispose();
     },
     dispose() {
       for (const item of disposables) item.dispose();

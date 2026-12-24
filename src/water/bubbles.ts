@@ -1,7 +1,7 @@
 // The bubbles of the air stones and the chest. Each one's place is a function of the time alone, so any moment
-// can be drawn directly, and the place one frame earlier comes from the same function. A little stylised in
-// shape and rhythm, but lit like glass.
-import { attribute, exp, float, Fn, length, max, min, mix, mod, positionGeometry, positionPrevious, sin, smoothstep, step, uniformArray, varying, vec2, vec3 } from 'three/tsl';
+// can be drawn directly. A little stylised in shape and rhythm, but lit like glass. Drawn after the temporal
+// resolve, so they write no motion vectors.
+import { attribute, exp, float, length, max, min, mix, mod, positionGeometry, sin, smoothstep, step, uniformArray, varying, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { bubbleSchedule, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
@@ -50,8 +50,8 @@ const MIN_PIXELS = 1.5;
 
 export type Bubbles = {
   object: THREE.Object3D;
-  /** Draws the bubbles as at `time` seconds; `previousTime` is the time of the frame before, for motion vectors. */
-  update(time: number, previousTime: number): void;
+  /** Draws the bubbles as at `time` seconds. */
+  update(time: number): void;
   dispose(): void;
 };
 
@@ -86,18 +86,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
 
   // The clock of each column, wrapped here in full precision: the shader's 32-bit floats would lose it after
   // hours. x: seconds into the column's period; y and z: the phases of its meander along x and z.
-  const createClocks = () => columns.map(() => new THREE.Vector3());
-  const nowClocks = createClocks();
-  const previousClocks = createClocks();
-  const setClocks = (clocks: THREE.Vector3[], time: number) => {
-    for (let number = 0; number < columns.length; number++) {
-      clocks[number]!.set(
-        time % columns[number]!.period,
-        (time * SWAY_X.rate) % (Math.PI * 2),
-        (time * SWAY_Z.rate) % (Math.PI * 2),
-      );
-    }
-  };
+  const clocks = columns.map(() => new THREE.Vector3());
   const startNode = attribute<'vec4'>('bubbleStart', 'vec4');
   const riseNode = attribute<'vec4'>('bubbleRise', 'vec4');
   const pathNode = attribute<'vec4'>('bubblePath', 'vec4');
@@ -106,14 +95,13 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
   const bigness = smoothstep(SMALL_DIAMETER / 2, BIG_DIAMETER / 2, startNode.w);
 
   const sourceNumber = pathNode.w.toInt();
-  const now = uniformArray<'vec3'>(nowClocks, 'vec3').element(sourceNumber);
-  const before = uniformArray<'vec3'>(previousClocks, 'vec3').element(sourceNumber);
+  const clockNode = uniformArray<'vec3'>(clocks, 'vec3').element(sourceNumber);
 
   /**
-   * The bubble at its column's `clock`, leaning as `stirred` has it: its middle, its radius and shape, how far up
-   * it is (0 to 1) and how much of it shows.
+   * The bubble at its column's `clock`: its middle, its radius and shape, how far up it is (0 to 1) and how much
+   * of it shows.
    */
-  function bubbleAt(clock: THREE.Node<'vec3'>, stirred: Lean['now']) {
+  function bubbleAt(clock: THREE.Node<'vec3'>) {
     // Seconds since it last left its source; past `duration` it has burst and waits for its turn to come round.
     const age = mod(clock.x.add(riseNode.w).sub(riseNode.z), riseNode.w);
     const share = min(age.div(riseNode.y), 1);
@@ -140,7 +128,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
     const appeared = smoothstep(0, startNode.w.mul(APPEAR_RADII), climbed);
     const undisturbed = vec3(xz.x, height, xz.y);
     // Not at the mouth, which it has to be seen to leave, and not up through the surface.
-    const nudge = stirred(undisturbed, STIR_REACH)
+    const nudge = lean.now(undisturbed, STIR_REACH)
       .mul(smoothstep(0, STIR_FROM_SOURCE, climbed))
       .mul(vec3(1, smoothstep(0, STIR_UNDER_SURFACE, float(d.height).sub(height)), 1));
     return {
@@ -153,15 +141,11 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
     };
   }
 
-  const current = bubbleAt(now, lean.now);
+  const current = bubbleAt(clockNode);
   const quad = billboard(current.centre, current.radius, MIN_PIXELS, current.stretch, current.tilt);
-  const previous = bubbleAt(before, lean.previous);
 
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-  material.positionNode = Fn(() => {
-    positionPrevious.assign(billboard(previous.centre, previous.radius, MIN_PIXELS, previous.stretch, previous.tilt).position);
-    return quad.position;
-  })();
+  material.positionNode = quad.position;
 
   // An air bubble seen under water: light meeting its edge is turned back completely, a silver rim with a darker
   // band just inside it, while the middle lets the view through. The lamp above lights the upper side, makes a
@@ -197,9 +181,14 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
 
   return {
     object,
-    update(time, previousTime) {
-      setClocks(nowClocks, time);
-      setClocks(previousClocks, previousTime);
+    update(time) {
+      for (let number = 0; number < columns.length; number++) {
+        clocks[number]!.set(
+          time % columns[number]!.period,
+          (time * SWAY_X.rate) % (Math.PI * 2),
+          (time * SWAY_Z.rate) % (Math.PI * 2),
+        );
+      }
     },
     dispose() {
       geometry.dispose();

@@ -5,6 +5,7 @@ import {
   cos,
   float,
   Fn,
+  fwidth,
   materialAO,
   materialColor,
   max,
@@ -29,6 +30,7 @@ import {
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { DEFAULT_FILL } from '../scene/lamp';
+import { VIVIDNESS } from '../scene/vividness';
 import type { WaterTint } from '../water/waterTint';
 import type { Species } from './species';
 
@@ -65,6 +67,11 @@ const PECTORAL_SPAN = 0.1;
 const PECTORAL_FLATNESS = 0.6;
 /** The soft rays drawn across a pectoral's fan, and how opaque it is: at the fleshy root, along a ray and between. */
 const PECTORAL_RAY_COUNT = 7;
+/** Rays per pixel at which they begin to fade, and at which they are gone. */
+const PECTORAL_RAYS_SHARP = 0.12;
+const PECTORAL_RAYS_GONE = 0.35;
+/** How much of a ray the whole faded fan shows: more than a ray's mean, or the small fin would all but vanish. */
+const PECTORAL_RAY_MEAN = 0.55;
 const PECTORAL_ROOT_OPACITY = 0.95;
 const PECTORAL_RAY_OPACITY = 0.66;
 const PECTORAL_MEMBRANE_OPACITY = 0.16;
@@ -182,9 +189,10 @@ function swimPosition(species: Species, masks: Masks): THREE.Node<'vec3'> {
  */
 function livingColour(scan: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
   const bluish = smoothstep(0.45, 0.85, scan.b.div(max(scan.r, 0.01)));
-  const skin = saturation(scan, 1.3).mul(vec3(1.2, 1.1, 0.68));
+  // Orange-gold: with more green than this the skin turns lemon yellow in strong light.
+  const skin = saturation(scan, 1.3).mul(vec3(1.22, 0.97, 0.7));
   const lines = scan.mul(vec3(0.62, 0.98, 1.6));
-  return mix(skin, lines, bluish).max(0);
+  return saturation(mix(skin, lines, bluish).max(0), VIVIDNESS).max(0);
 }
 
 /**
@@ -264,7 +272,10 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.6, side: source.side, transparent: true, depthWrite: false });
   // On a pectoral the red mask runs from the root to the rim, and u runs across the fan.
   const outward = masks.r;
-  const ray = cos(uv().x.mul(PECTORAL_RAY_COUNT).sub(0.5).mul(TWO_PI)).mul(0.5).add(0.5).pow(3);
+  const across = uv().x.mul(PECTORAL_RAY_COUNT);
+  // Rays only a few pixels apart would break into dashes, so they fade to the fan's mean as they close up.
+  const fine = smoothstep(PECTORAL_RAYS_SHARP, PECTORAL_RAYS_GONE, fwidth(across));
+  const ray = mix(cos(across.sub(0.5).mul(TWO_PI)).mul(0.5).add(0.5).pow(3), float(PECTORAL_RAY_MEAN), fine);
   const root = smoothstep(0.03, 0.4, outward).oneMinus();
   // A blurred copy of the painted fin, which leaves out its hard stripes. The root takes the flank's orange.
   const painted = texture(source.map!).bias(float(3)).rgb;

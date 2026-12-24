@@ -17,6 +17,11 @@ test('the sun has its own shadow map size', () => {
   expect(getQuality('ultra').sunShadowMap).toBe(2048);
 });
 
+test('side mirrors are at half resolution on high', () => {
+  expect(getQuality('high').sideMirrorScale).toBe(0.5);
+  expect(getQuality('ultra').sideMirrorScale).toBe(1);
+});
+
 test('surface mirror is reduced on low only', () => {
   expect(getQuality('low').surfaceMirrorScale).toBe(0.5);
   expect(getQuality('high').surfaceMirrorScale).toBe(1);

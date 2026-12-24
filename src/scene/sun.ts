@@ -46,7 +46,7 @@ const LOW_SUN_BOOST = 0.4;
  * and water scatters light mostly onward. Noon is close to white; a low sun's red is raised most, to make up for
  * the water's blue scatter.
  */
-const SHAFT_GAIN_NOON = new THREE.Vector3(4.4, 4.6, 4.8);
+const SHAFT_GAIN_NOON = new THREE.Vector3(5.2, 4.6, 4.2);
 const SHAFT_GAIN_LOW = new THREE.Vector3(7.5, 4, 1.2);
 /** Shares of the sun's light on surfaces and in the shafts that are left in the murkiest water. */
 const MURKY_LIGHT = 0.5;

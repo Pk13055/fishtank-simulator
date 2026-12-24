@@ -13,7 +13,7 @@ import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
-import { cameraFrame, tankDims } from '../sim/tank';
+import { cameraFrame, tankDims, type TankDims } from '../sim/tank';
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Pointer } from '../ui/pointer';
 import { createBubbles } from '../water/bubbles';
@@ -53,9 +53,13 @@ const SUN_ON_BILLBOARDS = 0.6;
 const FISH_SEED = 1;
 
 export type TankScene = {
+  /** Inside size of the water, metres. */
+  dims: TankDims;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   keyLight: THREE.SpotLight;
+  /** The mirror panes, each of which renders the scene again when it is drawn or compiled. */
+  mirrors: readonly THREE.Object3D[];
   /** The light shafts, which a pass of their own draws, or null at a tier without them. */
   shafts: Shafts | null;
   /** Advances the simulation by one fixed step, with the pointer as it is now, or null for none. */
@@ -161,7 +165,7 @@ export function createTankScene(ctx: {
     ray.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position);
     return stirPoint(d, camera.position, ray, under);
   };
-  // The time of the last frame drawn, for the motion of the bubbles, specks and plants since then.
+  // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
   for (const root of [contents, angelfish.object, ...mirrors.objects]) {
@@ -183,7 +187,7 @@ export function createTankScene(ctx: {
   const shafts = createShafts(d, ctx.quality.shaftSteps, [
     { light: keyLight, gain: lampGain, beamsFrom: lampHeight },
     { light: sun.light, gain: sun.shaftGain },
-  ]);
+  ], ripples);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
   const unresolved = [bubbles.object, specks.object];
@@ -218,9 +222,11 @@ export function createTankScene(ctx: {
   };
 
   const tank: TankScene = {
+    dims: d,
     scene,
     camera,
     keyLight,
+    mirrors: mirrors.objects,
     shafts: ctx.quality.shaftSteps > 0 ? shafts : null,
     step(dt, pointer) {
       stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? stir.state.tap);
@@ -241,8 +247,8 @@ export function createTankScene(ctx: {
       setTimeOfDay(time);
       caustics.update(settings, time);
       shafts.update(time);
-      bubbles.update(time, drawnTime ?? time);
-      specks.update(time, drawnTime ?? time);
+      bubbles.update(time);
+      specks.update(time);
       sway.update(time, drawnTime ?? time);
       leanNodes.update(lean.previous, lean.state, alpha);
       drawnTime = time;

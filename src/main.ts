@@ -32,6 +32,8 @@ const STEP_SECONDS = 1 / 60;
 const SETTLE_FRAMES = 64;
 /** The ambient occlusion's noise repeats after this many frames; a frozen picture starts at its beginning. */
 const NOISE_FRAMES = 12;
+/** Share of the preparing that is compiling the scene's shaders; the first frames are the rest. */
+const COMPILING_SHARE = 0.9;
 /** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
 const MAX_FROZEN_SECONDS = 600;
 
@@ -76,8 +78,14 @@ const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
 let frozenTime = 0;
 
+/** Says how far the preparing of shaders has got, 0 to 1. */
+function preparing(share: number): void {
+  message.show(`Preparing the tank… ${Math.round(share * 100)}%`);
+}
+
 /** The scene to show and the way to draw it, run up to the frozen time if there is one, with its shaders compiled. */
 async function prepareScene() {
+  preparing(0);
   const quality = getQuality(pickTier(params.get('quality'), isWebGPU));
   let tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'>;
   let picture: Pick<Pipeline, 'render' | 'compile'>;
@@ -106,7 +114,10 @@ async function prepareScene() {
     for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS, pointerAt((i + 1) * STEP_SECONDS));
     frozenTime = steps * STEP_SECONDS;
   }
-  await picture.compile();
+  await picture.compile((share) => preparing(share * COMPILING_SHARE));
+  preparing(COMPILING_SHARE);
+  // The first frame compiles the rest without yielding, so the message has to be on screen before it.
+  await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
   return { tank, picture };
 }
 const { tank, picture } = await prepareScene().catch((error: unknown) => fail(error));
@@ -122,6 +133,8 @@ const timer = new THREE.Timer();
 timer.connect(document);
 
 let settled = 0;
+/** Frames drawn so far, counted only up to the second, which still compiles shaders (the seed quad's inputs). */
+let drawnFrames = 0;
 function drawFrame(timestamp: number): void {
   if (frozen) {
     if (settled === 0 && renderer.info.frame % NOISE_FRAMES !== 0) return;
@@ -140,6 +153,8 @@ function drawFrame(timestamp: number): void {
     if (++settled < SETTLE_FRAMES) return;
     // The converged picture stays on the canvas.
     void renderer.setAnimationLoop(null);
+  } else if (drawnFrames < 2 && ++drawnFrames < 2) {
+    return;
   }
   if (!window.__ready) message.hide();
   window.__ready = true;

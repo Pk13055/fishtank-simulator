@@ -1,6 +1,7 @@
-import { cameraProjectionMatrix, mix, modelViewMatrix, positionLocal, positionWorld, smoothstep, vec3, vec4 } from 'three/tsl';
+import { cameraProjectionMatrix, mix, modelViewMatrix, positionLocal, positionWorld, saturation, smoothstep, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import type { TankDims } from '../sim/tank';
+import { VIVIDNESS } from '../scene/vividness';
+import { cameraFrame, type TankDims } from '../sim/tank';
 import { LAYER_DIRECT, LAYER_MIRRORED } from '../water/mirrors';
 import { CLEAR_VIEW_CLARITY, type WaterTint } from '../water/waterTint';
 
@@ -16,7 +17,9 @@ const FAR_WATERLINE = vec3(0.46, 0.89, 2.09);
 
 /** A factor on the water colour that fades to 1 (the water colour itself) as the water gets murkier. */
 function backingColour(water: WaterTint, factor: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
-  return water.colourNode.mul(mix(vec3(1), factor, smoothstep(0, CLEAR_VIEW_CLARITY, water.clarityNode)));
+  const colour = water.colourNode.mul(mix(vec3(1), factor, smoothstep(0, CLEAR_VIEW_CLARITY, water.clarityNode)));
+  // The factors deepen the blue again, so the vividness is applied to the result too.
+  return saturation(colour, VIVIDNESS);
 }
 
 /**
@@ -77,6 +80,11 @@ export function createGlass(
   }
 
   const sideGeometry = new THREE.PlaneGeometry(d.depth, d.height);
+  // A side mirror shows its corner's bead a second time, beside the bead itself. The plain panes that the
+  // surface mirror sees do not mirror, so they carry that reflection painted on, as wide as the camera sees it:
+  // without it the seam would step sideways at the water line.
+  const beadImageWidth = SEAM_WIDTH * (1 + (cameraFrame(d).z + halfDepth) / halfWidth);
+  const beadImageGeometry = new THREE.PlaneGeometry(beadImageWidth, d.height);
   // One bead covers both panes of a corner: half of its square section is inside each.
   const seamGeometry = new THREE.BoxGeometry(SEAM_WIDTH * 2, d.height, SEAM_WIDTH * 2);
   for (const side of [-1, 1]) {
@@ -87,6 +95,14 @@ export function createGlass(
     const seam = new THREE.Mesh(seamGeometry, seamMaterial);
     seam.position.set(side * halfWidth, d.height / 2, -halfDepth);
     group.add(pane, seam);
+    if (mirroredSides) {
+      const beadImage = new THREE.Mesh(beadImageGeometry, seamMaterial);
+      // Just inside the pane, facing as it does.
+      beadImage.position.set(side * (halfWidth - 0.0002), d.height / 2, beadImageWidth / 2 - halfDepth);
+      beadImage.rotation.y = pane.rotation.y;
+      beadImage.layers.set(LAYER_MIRRORED);
+      group.add(beadImage);
+    }
   }
 
   if (mirroredSides) {

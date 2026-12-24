@@ -2,9 +2,10 @@
 // with its own map and shadow. Drawn by a pass of its own, which adds the result to the picture.
 // Each light is weighted by its own gain.
 import { bayer16 } from 'three/addons/tsl/math/Bayer.js';
-import { float, Fn, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import { abs, float, Fn, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankDims } from '../sim/tank';
+import type { Ripples } from './ripples';
 
 /** Layer of the volume. A light reaches it only if it is on this layer too. */
 export const LAYER_SHAFTS = 10;
@@ -25,24 +26,44 @@ const REFERENCE_COLUMN_GAIN = 1.62;
 /**
  * The lamp's shafts are gathered into broad soft beams that fan out from it, as the gentle swell of a surface
  * gathers them: waves across the rays' slope from the lamp, as [beams per unit of slope along x and z, radians
- * per second]. Where the waves add up there is a beam.
+ * per second, strength]. Where the waves add up there is a beam. This is drawn, not traced; only the bending by
+ * the water's ripples follows the surface.
  */
 const BEAM_WAVES = [
-  [61, 19, 0.23],
-  [97, -31, -0.17],
-  [23, 11, 0.11],
+  [61, 19, 0.23, 1],
+  [97, -31, -0.17, 0.8],
+  [23, 11, 0.11, 0.7],
 ] as const;
+/**
+ * Slower, broader waves that make the beams uneven, in the same units as `BEAM_WAVES`: one shifts them sideways
+ * (their spacing), one moves the sum at which they fade in (their width), one scales them (their strength).
+ */
+const SPACING_WAVE = [29, 13, 0.07] as const;
+const WIDTH_WAVE = [13, -7, -0.05] as const;
+const STRENGTH_WAVE = [8.3, 5, 0.09] as const;
+const SPACING_SHIFT = 0.022;
+const WIDTH_SHIFT = 0.6;
+const STRENGTH_SWING = 0.6;
 /** Sum of the waves between which a beam fades in, and the light between the beams and in the middle of one. */
-const BEAM_FROM = -0.3;
+const BEAM_FROM = -0.2;
 const BEAM_TO = 1.9;
 const BEAM_GAP = 0.25;
 const BEAM_PEAK = 3.4;
 /**
- * Share of the lamp's shafts left at the floor, as the beams fade on the way down, and the share of the height
- * below the surface over which they gather, so that their cut ends do not show on it as blobs.
+ * How far a beam is swayed where it crosses the surface, per unit of the surface's slope there and per metre
+ * below it. Water alone would be about 0.25; far more, so that drops and bubbles can be seen in it. The stir's
+ * own slopes, which are gentler, count this much more again, so that the cursor can.
+ */
+const BEAM_BEND = 3;
+const BEAM_STIR_GAIN = 5;
+/**
+ * Share of the lamp's shafts left at the floor, as the beams fade on the way down; the share of the height below
+ * the surface over which they gather, and the share of the width over which they fade out toward each side pane,
+ * so that their cut ends do not show on either as blobs.
  */
 const BEAM_AT_FLOOR = 0.3;
 const BEAM_GATHERS_OVER = 0.16;
+const BEAM_FADES_OVER = 0.2;
 
 export type Shafts = {
   mesh: THREE.Mesh;
@@ -69,21 +90,45 @@ export function lampShaftGain(d: TankDims, lampHeight: number, lamp: number): nu
   return lamp * (REFERENCE_COLUMN_GAIN / columnGain);
 }
 
-/** A light on the layer that is not in `lights` counts at its own strength. */
-export function createShafts(d: TankDims, steps: number, lights: readonly ShaftLight[]): Shafts {
+/** A light on the layer that is not in `lights` counts at its own strength. `ripples` sway the beams. */
+export function createShafts(d: TankDims, steps: number, lights: readonly ShaftLight[], ripples: Ripples): Shafts {
   // Wrapped on the CPU, so that the beams drift smoothly however long the game runs.
-  const phases = BEAM_WAVES.map(([, , rate]) => ({ rate, phase: uniform(0).setGroup(renderGroup) }));
+  const createWave = (alongX: number, alongZ: number, rate: number) => ({
+    alongX,
+    alongZ,
+    rate,
+    phase: uniform(0).setGroup(renderGroup),
+  });
+  const beams = BEAM_WAVES.map(([alongX, alongZ, rate, strength]) => ({ ...createWave(alongX, alongZ, rate), strength }));
+  const spacing = createWave(...SPACING_WAVE);
+  const width = createWave(...WIDTH_WAVE);
+  const strength = createWave(...STRENGTH_WAVE);
+  const waves = [...beams, spacing, width, strength];
+  /** A wave at `at`, a slope from the lamp. */
+  const waveAt = (one: ReturnType<typeof createWave>, at: THREE.Node<'vec2'>) =>
+    sin(at.x.mul(one.alongX).add(at.y.mul(one.alongZ)).add(one.phase));
   /** The share of a lamp `height` above the floor that reaches the point being marched: `positionWorld` in the loop. */
   const beamsFrom = (height: number) => {
     const fall = float(height).sub(positionWorld.y);
-    let wave: THREE.Node<'float'> = float(0);
-    BEAM_WAVES.forEach(([alongX, alongZ], i) => {
-      wave = wave.add(sin(positionWorld.x.mul(alongX).add(positionWorld.z.mul(alongZ)).div(fall).add(phases[i]!.phase)));
-    });
-    const beam = smoothstep(BEAM_FROM, BEAM_TO, wave).mul(BEAM_PEAK).add(BEAM_GAP);
-    const depth = smoothstep(0, d.height, positionWorld.y).mul(1 - BEAM_AT_FLOOR).add(BEAM_AT_FLOOR);
-    const gathered = smoothstep(0, d.height * BEAM_GATHERS_OVER, float(d.height).sub(positionWorld.y));
-    return beam.mul(depth).mul(gathered);
+    // Where the ray from the lamp to here crosses the surface, and the surface's slope there.
+    const crossing = positionWorld.xz.mul(height - d.height).div(fall);
+    const normal = ripples.normalAt(crossing, 0);
+    const slope = ripples.stirSlopeAt(crossing, 0).mul(BEAM_STIR_GAIN).sub(normal.xz.div(normal.y));
+    const depth = float(d.height).sub(positionWorld.y);
+    // As a slope from the lamp again, swayed more the deeper the light has gone.
+    const swayed = crossing.add(slope.mul(depth).mul(BEAM_BEND)).div(height - d.height);
+    const at = vec2(swayed.x.add(waveAt(spacing, swayed).mul(SPACING_SHIFT)), swayed.y);
+    let sum: THREE.Node<'float'> = float(0);
+    for (const one of beams) sum = sum.add(waveAt(one, at).mul(one.strength));
+    const from = waveAt(width, swayed).mul(WIDTH_SHIFT).add(BEAM_FROM);
+    const beam = smoothstep(from, BEAM_TO, sum)
+      .mul(BEAM_PEAK)
+      .mul(waveAt(strength, swayed).mul(STRENGTH_SWING).add(1))
+      .add(BEAM_GAP);
+    const fallOff = smoothstep(0, d.height, positionWorld.y).mul(1 - BEAM_AT_FLOOR).add(BEAM_AT_FLOOR);
+    const gathered = smoothstep(0, d.height * BEAM_GATHERS_OVER, depth);
+    const clearOfPanes = smoothstep(0, d.width * BEAM_FADES_OVER, float(d.width / 2).sub(abs(positionWorld.x)));
+    return beam.mul(fallOff).mul(gathered).mul(clearOfPanes);
   };
   const weights = new Map(
     lights.map(({ light, gain, beamsFrom: height }, i) => {
@@ -123,7 +168,7 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
     mesh,
     material,
     update(time) {
-      for (const { rate, phase } of phases) phase.value = (time * rate) % (Math.PI * 2);
+      for (const { rate, phase } of waves) phase.value = (time * rate) % (Math.PI * 2);
     },
     dispose() {
       geometry.dispose();
