@@ -3,3 +3,4 @@ dist/
 assets-src/
 .superpowers/
 shots/
+__pycache__/
