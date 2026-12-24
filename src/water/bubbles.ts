@@ -7,6 +7,7 @@ import { bubbleSchedule, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } 
 import type { BubbleSource } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { billboard, createBillboardGeometry, lampLightNode } from './billboard';
+import type { Lean } from './lean';
 
 /** Share by which a bubble has grown when it reaches the surface, as the water above it lessens. */
 const GROWTH = 0.08;
@@ -39,6 +40,11 @@ const BORN_SIZE = 0.4;
 const APPEAR_RADII = 6;
 /** Metres over which a bubble vanishes below the surface. */
 const BURST_RISE = 0.004;
+/** How far the stir takes a bubble at most, in the 130 cm tank. */
+const STIR_REACH = 0.03;
+/** A bubble takes to the stir over this far above its source, and stops moving up and down this far below the surface. */
+const STIR_FROM_SOURCE = 0.08;
+const STIR_UNDER_SURFACE = 0.1;
 /** Smallest radius drawn, in pixels. */
 const MIN_PIXELS = 1.5;
 
@@ -49,7 +55,7 @@ export type Bubbles = {
   dispose(): void;
 };
 
-export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
+export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean): Bubbles {
   const columns = bubbleSchedule(d, sources);
   const total = columns.reduce((sum, column) => sum + column.bubbles.length, 0);
 
@@ -103,8 +109,11 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   const now = uniformArray<'vec3'>(nowClocks, 'vec3').element(sourceNumber);
   const before = uniformArray<'vec3'>(previousClocks, 'vec3').element(sourceNumber);
 
-  /** The bubble at its column's `clock`: its middle, its radius and shape, how far up it is (0 to 1) and how much of it shows. */
-  function bubbleAt(clock: THREE.Node<'vec3'>) {
+  /**
+   * The bubble at its column's `clock`, leaning as `stirred` has it: its middle, its radius and shape, how far up
+   * it is (0 to 1) and how much of it shows.
+   */
+  function bubbleAt(clock: THREE.Node<'vec3'>, stirred: Lean['now']) {
     // Seconds since it last left its source; past `duration` it has burst and waits for its turn to come round.
     const age = mod(clock.x.add(riseNode.w).sub(riseNode.z), riseNode.w);
     const share = min(age.div(riseNode.y), 1);
@@ -129,8 +138,13 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
     const flat = squash.add(splat);
     const alive = step(age, riseNode.y);
     const appeared = smoothstep(0, startNode.w.mul(APPEAR_RADII), climbed);
+    const undisturbed = vec3(xz.x, height, xz.y);
+    // Not at the mouth, which it has to be seen to leave, and not up through the surface.
+    const nudge = stirred(undisturbed, STIR_REACH)
+      .mul(smoothstep(0, STIR_FROM_SOURCE, climbed))
+      .mul(vec3(1, smoothstep(0, STIR_UNDER_SURFACE, float(d.height).sub(height)), 1));
     return {
-      centre: vec3(xz.x, height, xz.y),
+      centre: undisturbed.add(nudge),
       radius: startNode.w.mul(share.mul(GROWTH).add(1)).mul(mix(float(BORN_SIZE), 1, appeared)),
       stretch: vec2(flat.add(1), flat.oneMinus()).mul(alive),
       tilt: sin(age.mul(SQUASH_RATE * 0.37).add(pathNode.z.mul(1.7))).mul(ROCK).mul(bigness),
@@ -139,9 +153,9 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
     };
   }
 
-  const current = bubbleAt(now);
+  const current = bubbleAt(now, lean.now);
   const quad = billboard(current.centre, current.radius, MIN_PIXELS, current.stretch, current.tilt);
-  const previous = bubbleAt(before);
+  const previous = bubbleAt(before, lean.previous);
 
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.positionNode = Fn(() => {

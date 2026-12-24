@@ -5,6 +5,7 @@ import { createTankScene } from './scene/tankScene';
 import { createLoop } from './sim/loop';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
+import { demoPointer, trackPointer } from './ui/pointer';
 import { LAYER_MIRRORED } from './water/mirrors';
 
 declare global {
@@ -45,10 +46,17 @@ window.addEventListener('resize', resize);
 const frozenParam = params.get('t');
 const frozenAt = frozenParam ? Number(frozenParam) : NaN;
 const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
+/** `?stir=demo` plays a fixed sweep and a click instead of following the mouse. */
+const demo = params.get('stir') === 'demo';
+// A frozen picture ignores the mouse, so that it stays exact.
+const mouse = demo || frozen ? null : trackPointer(canvas);
+/** One fixed step, `time` seconds into the simulation. */
+const step = (dt: number, time: number) => tank.step(dt, demo ? demoPointer(time) : mouse);
+
 let frozenTime = 0;
 if (frozen) {
   const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
-  for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS);
+  for (let i = 0; i < steps; i++) step(STEP_SECONDS, (i + 1) * STEP_SECONDS);
   frozenTime = steps * STEP_SECONDS;
 }
 
@@ -60,7 +68,7 @@ tank.scene.onBeforeRender = (_renderer, _scene, camera) => {
   if (camera.layers.isEnabled(LAYER_MIRRORED)) stats.mirrorRenders++;
 };
 
-const loop = createLoop((dt) => tank.step(dt));
+const loop = createLoop((dt) => step(dt, loop.time));
 const timer = new THREE.Timer();
 timer.connect(document);
 

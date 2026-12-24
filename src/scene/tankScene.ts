@@ -2,11 +2,16 @@ import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { backgroundColour, createGlass } from '../decor/glass';
+import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { bubbleSources, layoutDecor } from '../sim/layout';
+import { createLean } from '../sim/lean';
 import type { Settings } from '../sim/settings';
+import { createStir, stirPoint } from '../sim/stir';
 import { cameraFrame, tankDims } from '../sim/tank';
+import type { Pointer } from '../ui/pointer';
 import { createBubbles } from '../water/bubbles';
+import { createLeanNodes } from '../water/lean';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
 import { createSpecks } from '../water/specks';
@@ -29,8 +34,8 @@ export type TankScene = {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   keyLight: THREE.SpotLight;
-  /** Advances the simulation by one fixed step. */
-  step(dt: number): void;
+  /** Advances the simulation by one fixed step, with the pointer as it is now, or null for none. */
+  step(dt: number, pointer: Pointer | null): void;
   /** Poses the frame: `alpha` is the fraction of a step since the last one, `time` the seconds to draw. */
   update(alpha: number, time: number): void;
   /** Applies clarity and lamp strength. The size is fixed: a new size needs a new tank scene. */
@@ -102,14 +107,26 @@ export function createTankScene(ctx: {
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
   const mirrors = createMirrors(d, camera, ripples, ctx.quality);
   const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
+  const stir = createStir(d);
+  const lean = createLean();
+  const leanNodes = createLeanNodes(d);
+  const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
-  contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
+  contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d, sway), createFishStandIns(d), keyLight);
 
-  const bubbles = createBubbles(d, sources);
-  const specks = createSpecks(d, sources);
+  const bubbles = createBubbles(d, sources, leanNodes);
+  const specks = createSpecks(d, sources, leanNodes);
   // The last source is the chest, which has no stone.
   contents.add(createAirStones(d, sources.slice(0, -1)));
-  // The time of the last frame drawn, for the motion of the bubbles and specks since then.
+  // Scratch for finding the point under the pointer.
+  const ray = new THREE.Vector3();
+  const under = new THREE.Vector3();
+  const stirTarget = (pointer: Pointer) => {
+    camera.updateMatrixWorld();
+    ray.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position);
+    return stirPoint(d, camera.position, ray, under);
+  };
+  // The time of the last frame drawn, for the motion of the bubbles, specks and plants since then.
   let drawnTime: number | undefined;
 
   for (const root of [contents, ...mirrors.objects]) {
@@ -124,16 +141,21 @@ export function createTankScene(ctx: {
     scene,
     camera,
     keyLight,
-    step(dt) {
-      // Only the water moves yet: the stand-ins hold still.
+    step(dt, pointer) {
+      stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? 0);
+      lean.step(dt, stir.state, stir.previous);
+      // The fish stand-ins hold still.
+      ripples.stir(stir.state);
       ripples.step(dt);
     },
-    update(_alpha, time) {
+    update(alpha, time) {
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
       bubbles.update(time, drawnTime ?? time);
       specks.update(time, drawnTime ?? time);
+      sway.update(time, drawnTime ?? time);
+      leanNodes.update(lean.previous, lean.state, alpha);
       drawnTime = time;
     },
     applySettings(s) {

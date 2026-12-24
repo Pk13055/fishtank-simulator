@@ -1,10 +1,11 @@
 // The heightfield of the water surface: a damped wave equation on the GPU, advanced at the fixed step.
-import { exp, float, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { exp, float, mix, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { arrivalPoint, bubbleSchedule, createArrivals } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import { createRng } from '../sim/rng';
-import type { TankDims } from '../sim/tank';
+import type { StirState } from '../sim/stir';
+import { tankDims, type TankDims } from '../sim/tank';
 
 /** Metres per second. Slower than real ripples, for calm water. */
 const WAVE_SPEED = 0.16;
@@ -45,6 +46,21 @@ const BIG_PUSH_STEPS = 12;
 const PUSH_SLOTS = 5;
 const BIG_PUSH_SLOTS = 3;
 
+/**
+ * The finger's push on the water, in the 130 cm tank: its radius, and the depth (metres) of the trail it would
+ * leave at the strongest stir if the water did not move away. Wide and low, so that it bends light without
+ * glinting.
+ */
+const STIR_RADIUS = 0.06;
+const STIR_DEPTH = 0.003;
+/** Points along the finger's path of one step at which the push is laid down, so a swipe leaves no dots. */
+const STIR_SAMPLES = 6;
+/** A click's drop in the 130 cm tank: radius and depth (metres), and the steps it takes to sink. */
+const TAP_RADIUS = 0.05;
+const TAP_DEPTH = 0.0045;
+const TAP_STEPS = 10;
+const TAP_SLOTS = 2;
+
 /** The filter outlet: its place as fractions of the width and depth from the centre (back right). */
 const OUTLET_X = 0.36;
 const OUTLET_Z = -0.34;
@@ -58,6 +74,8 @@ export type Ripples = {
   heightTexture: THREE.Texture;
   /** Upward unit normal of the water surface at world (x, z). */
   normalAt(xz: THREE.Node<'vec2'>): THREE.Node<'vec3'>;
+  /** Pushes the water along the finger's path since the last call, and drops into it for a new click. */
+  stir(s: StirState): void;
   step(dt: number): void;
   dispose(): void;
 };
@@ -94,7 +112,16 @@ export function createRipples(
   const drops = Array.from({ length: DROP_SLOTS }, (_, slot) => createBump(`rippleDrop${slot}`));
   const pushes = Array.from({ length: PUSH_SLOTS }, (_, slot) => createBump(`ripplePush${slot}`));
   const bigPushes = Array.from({ length: BIG_PUSH_SLOTS }, (_, slot) => createBump(`rippleBigPush${slot}`));
-  const bumps = [...drops, ...pushes, ...bigPushes];
+  const taps = Array.from({ length: TAP_SLOTS }, (_, slot) => createBump(`rippleTap${slot}`));
+  const bumps = [...drops, ...pushes, ...bigPushes, ...taps];
+  // A smaller tank has a shallower push, but not one as much narrower: narrow and steep water glints, and is
+  // lost among the tank's own ripples.
+  const stirScale = d.width / tankDims(130).width;
+  const stirRadius = STIR_RADIUS * Math.sqrt(stirScale);
+  const stirFrom = uniform(new THREE.Vector2()).setName('rippleStirFrom');
+  const stirTo = uniform(new THREE.Vector2()).setName('rippleStirTo');
+  /** How far this pass lifts the water at each point of the path. */
+  const stirRise = uniform(0).setName('rippleStirRise');
   const outletRise = uniform(0).setName('rippleOutletRise');
 
   const here = texture(current.texture, uv());
@@ -113,7 +140,12 @@ export function createRipples(
   const outlet = bump(vec2(OUTLET_X * d.width, OUTLET_Z * d.depth), float(OUTLET_RADIUS)).mul(outletRise);
   const next = height.add(height.sub(here.g).mul(motionKept)).add(spreadX).add(spreadZ).add(outlet).mul(levelKept);
   // Bumps move both heights, so they displace the water without giving it a speed.
-  const lifted = bumps.map((one) => bump(one.centre, one.radius).mul(one.rise)).reduce((sum, one) => sum.add(one));
+  const stirred = Array.from({ length: STIR_SAMPLES }, (_, i) =>
+    bump(mix(stirFrom, stirTo, (i + 0.5) / STIR_SAMPLES), float(stirRadius)),
+  )
+    .reduce((sum, one) => sum.add(one))
+    .mul(stirRise);
+  const lifted = bumps.map((one) => bump(one.centre, one.radius).mul(one.rise)).reduce((sum, one) => sum.add(one), stirred);
 
   const material = new THREE.NodeMaterial();
   material.fragmentNode = vec4(next.add(lifted), height.add(lifted), 0, 1);
@@ -134,6 +166,7 @@ export function createRipples(
       renderer.setRenderTarget(from === current ? other : current);
       quad.render(renderer);
       for (const one of bumps) one.rise.value = 0;
+      stirRise.value = 0;
     }
     renderer.setRenderTarget(previousTarget);
   }
@@ -153,6 +186,9 @@ export function createRipples(
   let dropCount = 0;
   /** Share of a bump's height reached after `share` of its steps: eased in and out. */
   const risen = (share: number) => share * share * (3 - 2 * share);
+
+  let tapCount = 0;
+  let tapsSeen = 0;
 
   let pushCount = 0;
   let bigPushCount = 0;
@@ -175,6 +211,23 @@ export function createRipples(
       const slopeX = sample(1, 0).sub(sample(-1, 0)).div(2 * dx);
       const slopeZ = sample(0, 1).sub(sample(0, -1)).div(2 * dz);
       return vec3(slopeX.negate(), 1, slopeZ.negate()).normalize();
+    },
+    stir(s) {
+      stirFrom.value.copy(stirTo.value);
+      stirTo.value.set(s.x, s.z);
+      // The push is proportional to the length of path, so the trail is as deep at any frame's pace.
+      const path = stirFrom.value.distanceTo(stirTo.value) / stirRadius;
+      // Its root, so that a slow movement, whose waves run off ahead of it, still shows.
+      stirRise.value = (-STIR_DEPTH * stirScale * Math.sqrt(s.strength) * path) / STIR_SAMPLES;
+      if (s.tap > tapsSeen) {
+        const tap = taps[tapCount++ % TAP_SLOTS]!;
+        tap.centre.value.set(s.x, s.z);
+        tap.radius.value = TAP_RADIUS * Math.sqrt(stirScale);
+        tap.height = -TAP_DEPTH * stirScale;
+        tap.steps = TAP_STEPS;
+        tap.stepsDone = 0;
+      }
+      tapsSeen = s.tap;
     },
     step(dt) {
       time += dt;

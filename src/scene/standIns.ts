@@ -12,6 +12,7 @@ import {
   vec3,
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import type { Sway } from '../flora/sway';
 import { groundHeight, type Placement } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
@@ -204,9 +205,12 @@ function createBladeGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-function createPlants(plants: readonly Placement[], d: TankDims): THREE.InstancedMesh {
+function createPlants(plants: readonly Placement[], d: TankDims, sway: Sway): THREE.InstancedMesh {
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.6, side: THREE.DoubleSide });
   material.colorNode = mix(color(0x022403), color(0x256a04), positionGeometry.y);
+  // The clump is 1 tall, so the untouched y says how far up a leaf a vertex is. The normal below does not
+  // depend on the geometry, so bending the leaves leaves it right.
+  material.positionNode = sway.position(positionGeometry.y);
   // Thin leaves let light through, so both faces are lit alike, as if tilted toward the lamp.
   material.normalNode = transformNormalToView(vec3(0, 0.8, 0.6)).normalize();
 
@@ -225,7 +229,7 @@ function createPlants(plants: readonly Placement[], d: TankDims): THREE.Instance
 }
 
 /** The gravel, and a shape standing on it at every placement. */
-export function createDecorStandIns(placements: readonly Placement[], d: TankDims): THREE.Group {
+export function createDecorStandIns(placements: readonly Placement[], d: TankDims, sway: Sway): THREE.Group {
   // Both sides, for the inside of the open chest lid.
   const wood = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide });
   const grain = mx_noise_float(positionWorld.mul(vec3(30, 220, 30))).add(0.5).saturate();
@@ -247,7 +251,7 @@ export function createDecorStandIns(placements: readonly Placement[], d: TankDim
     piece.add(...parts);
     group.add(piece);
   }
-  group.add(createPlants(placements.filter((p) => p.id === 'plant'), d));
+  group.add(createPlants(placements.filter((p) => p.id === 'plant'), d, sway));
   return group;
 }
 
