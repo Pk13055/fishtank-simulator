@@ -37,7 +37,7 @@ const PUSH_FROM = 0.0025;
 /** Bubbles of this radius and up are big, and their rings have slots of their own, so no smaller one cuts them off. */
 const BIG_FROM = 0.005;
 /** A push's height (metres) for a bubble of 8 mm radius; it falls with the square of the radius. */
-const PUSH_HEIGHT = 0.009;
+const PUSH_HEIGHT = 0.0075;
 /** A push's radius (metres): this much more than twice the bubble's. */
 const PUSH_RADIUS_BASE = 0.008;
 const PUSH_STEPS = 8;
