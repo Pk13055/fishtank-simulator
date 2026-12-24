@@ -1,24 +1,42 @@
-import { mix, positionWorld, smoothstep, uniform, vec3 } from 'three/tsl';
+import { mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankDims } from '../sim/tank';
+import { LAYER_MIRRORED } from '../water/mirrors';
+import type { WaterTint } from '../water/waterTint';
 
-/** Linear colours of the plain blue backing, at the floor and above the water line. */
-const BACKING_BOTTOM = vec3(0, 0.03, 0.11);
-const BACKING_TOP = vec3(0, 0.18, 0.55);
+/** From this clarity up the backing shows its own blue; in murkier water it turns into the colour of the water. */
+const BACKING_CLARITY = 0.75;
+/** The plain backing's colour at the floor and at the water line, as factors on the colour of the water. */
+const BACKING_BOTTOM = vec3(0, 0.17, 0.54);
+const BACKING_TOP = vec3(0, 1.05, 2.7);
 /** The side panes are a little darker than the back, so the corners read. */
 const SIDE_SHADE = 0.75;
-/** Until the water surface exists, the panes run this far up, as multiples of the water height, out of the frame. */
-const PANE_HEIGHT = 1.4;
 /** Width of the silicone bead in a back corner, as seen on one pane. */
 const SEAM_WIDTH = 0.004;
+/** What the backing at the water line looks like from the camera's side of the tank, as a factor on the water colour. */
+const FAR_WATERLINE = vec3(0.54, 1.04, 2.45);
+
+/** A factor on the water colour that fades to 1 (the water colour itself) as the water gets murkier. */
+function backingColour(water: WaterTint, factor: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
+  return water.colourNode.mul(mix(vec3(1), factor, smoothstep(0, BACKING_CLARITY, water.clarityNode)));
+}
 
 /**
- * The back and side panes and the dark seams in the back corners. The front pane is not drawn.
- * `lampLight` sets how brightly the lamp lights the backing (1 at full strength).
+ * The colour for where nothing is drawn. Only a mirror sees such places, beyond the water line, when a ripple
+ * shifts its image there.
  */
-export function createGlass(d: TankDims): { group: THREE.Group; lampLight: { value: number } } {
-  const lampLight = uniform(1).setName('backingLampLight');
-  const backing = mix(BACKING_BOTTOM, BACKING_TOP, smoothstep(0, d.height * 1.05, positionWorld.y)).mul(lampLight);
+export function backgroundColour(water: WaterTint): THREE.Node<'vec3'> {
+  return backingColour(water, FAR_WATERLINE);
+}
+
+/**
+ * The back pane, the dark seams in the back corners, and the plain side panes. The front pane is not drawn.
+ * With `mirroredSides` the plain side panes, and a plain water surface, are only what a reflection shows:
+ * the main camera sees the mirrors of `water/mirrors.ts` in their place.
+ */
+export function createGlass(d: TankDims, water: WaterTint, mirroredSides: boolean): THREE.Group {
+  const height = smoothstep(0, d.height * 1.05, positionWorld.y);
+  const backing = backingColour(water, mix(BACKING_BOTTOM, BACKING_TOP, height));
 
   const backMaterial = new THREE.MeshBasicNodeMaterial();
   backMaterial.colorNode = backing;
@@ -26,26 +44,35 @@ export function createGlass(d: TankDims): { group: THREE.Group; lampLight: { val
   sideMaterial.colorNode = backing.mul(SIDE_SHADE);
   const seamMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x050807 });
 
-  const paneHeight = d.height * PANE_HEIGHT;
   const halfWidth = d.width / 2;
   const halfDepth = d.depth / 2;
   const group = new THREE.Group();
 
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(d.width, paneHeight), backMaterial);
-  back.position.set(0, paneHeight / 2, -halfDepth);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.height), backMaterial);
+  back.position.set(0, d.height / 2, -halfDepth);
   group.add(back);
 
-  const sideGeometry = new THREE.PlaneGeometry(d.depth, paneHeight);
+  const sideGeometry = new THREE.PlaneGeometry(d.depth, d.height);
   // One bead covers both panes of a corner: half of its square section is inside each.
-  const seamGeometry = new THREE.BoxGeometry(SEAM_WIDTH * 2, paneHeight, SEAM_WIDTH * 2);
+  const seamGeometry = new THREE.BoxGeometry(SEAM_WIDTH * 2, d.height, SEAM_WIDTH * 2);
   for (const side of [-1, 1]) {
     const pane = new THREE.Mesh(sideGeometry, sideMaterial);
-    pane.position.set(side * halfWidth, paneHeight / 2, 0);
+    pane.position.set(side * halfWidth, d.height / 2, 0);
     pane.rotation.y = (-side * Math.PI) / 2;
+    if (mirroredSides) pane.layers.set(LAYER_MIRRORED);
     const seam = new THREE.Mesh(seamGeometry, seamMaterial);
-    seam.position.set(side * halfWidth, paneHeight / 2, -halfDepth);
+    seam.position.set(side * halfWidth, d.height / 2, -halfDepth);
     group.add(pane, seam);
   }
 
-  return { group, lampLight };
+  if (mirroredSides) {
+    // Faces down, so only the side mirrors see it: the surface's own mirror looks at its back.
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.depth), backMaterial);
+    surface.position.set(0, d.height, 0);
+    surface.rotation.x = Math.PI / 2;
+    surface.layers.set(LAYER_MIRRORED);
+    group.add(surface);
+  }
+
+  return group;
 }

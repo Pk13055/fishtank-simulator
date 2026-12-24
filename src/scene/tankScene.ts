@@ -1,11 +1,14 @@
 import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { createGlass } from '../decor/glass';
+import { backgroundColour, createGlass } from '../decor/glass';
 import type { Quality } from '../renderer/quality';
 import { layoutDecor } from '../sim/layout';
 import type { Settings } from '../sim/settings';
 import { cameraFrame, tankDims } from '../sim/tank';
+import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
+import { createRipples } from '../water/ripples';
 import { createWaterTint } from '../water/waterTint';
+import { LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createFishStandIns } from './standIns';
 
 /** The camera drifts this far to each side and back once per period. */
@@ -18,9 +21,7 @@ const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
 const LAMP_FLOOR_LIGHT_FULL = 11;
-/** Brightness of the backing and of the environment fill, with the lamp off and at full strength. */
-const BACKING_LAMP_OFF = 0.35;
-const BACKING_LAMP_FULL = 1.28;
+/** Brightness of the environment fill, with the lamp off and at full strength. */
 const FILL_LAMP_OFF = 0.4;
 const FILL_LAMP_FULL = 1.7;
 
@@ -68,15 +69,13 @@ export function createTankScene(ctx: {
   const frame = cameraFrame(d);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b3a52);
-
   const camera = new THREE.PerspectiveCamera(frame.fovDeg, 16 / 9, 0.05, 10);
   camera.position.set(0, frame.y, frame.z);
   camera.lookAt(0, frame.targetY, 0);
 
   // The cone just covers the corners of the water surface.
   const coneAngle = Math.atan(Math.hypot(d.width / 2, d.depth / 2) / LAMP_ABOVE_SURFACE);
-  const keyLight = new THREE.SpotLight(0xfff2d8, 1, 0, coneAngle, LAMP_PENUMBRA);
+  const keyLight = new THREE.SpotLight(LAMP_COLOUR, 1, 0, coneAngle, LAMP_PENUMBRA);
   const lampHeight = d.height + LAMP_ABOVE_SURFACE;
   keyLight.position.set(0, lampHeight, 0);
   keyLight.castShadow = true;
@@ -85,39 +84,52 @@ export function createTankScene(ctx: {
   keyLight.shadow.camera.far = lampHeight + 0.05;
   // Without it the volcano and thatch, lit at a grazing angle, shade themselves in stripes.
   keyLight.shadow.normalBias = 0.003;
+  // Rendered once per frame and shared with the mirror cameras, which would otherwise each render it again.
+  // `update` asks for it, so anything that renders without calling `tank.update` gets the previous shadow.
+  keyLight.shadow.autoUpdate = false;
+  // A layer of its own keeps three from copying the layers of whichever camera asks for the shadow.
+  keyLight.shadow.camera.layers.enable(LAYER_DIRECT);
 
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
 
   const waterTint = createWaterTint(d);
   scene.fogNode = waterTint.fogNode;
+  const background = backgroundColour(waterTint);
+  scene.backgroundNode = background;
 
-  const glass = createGlass(d);
+  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple);
+  const mirrors = createMirrors(d, camera, ripples, ctx.quality);
+  const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
-  contents.add(glass.group, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
-  contents.traverse((object) => {
-    object.updateMatrix();
-    object.matrixAutoUpdate = false;
-  });
-  scene.add(contents);
+  contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
+  for (const root of [contents, ...mirrors.objects]) {
+    root.traverse((object) => {
+      object.updateMatrix();
+      object.matrixAutoUpdate = false;
+    });
+  }
+  scene.add(contents, ...mirrors.objects);
 
   const tank: TankScene = {
     scene,
     camera,
     keyLight,
-    step() {
-      // Nothing is simulated yet: the stand-ins hold still.
+    step(dt) {
+      // Only the water moves yet: the stand-ins hold still.
+      ripples.step(dt);
     },
     update(_alpha, time) {
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
+      keyLight.shadow.needsUpdate = true;
     },
     applySettings(s) {
       waterTint.update(s);
       const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, s.lamp);
       // Inverse-square falloff, so every tank size gets the same light on its floor.
       keyLight.intensity = floorLight * lampHeight * lampHeight;
-      glass.lampLight.value = THREE.MathUtils.lerp(BACKING_LAMP_OFF, BACKING_LAMP_FULL, s.lamp);
+      mirrors.setLamp(s.lamp);
       scene.environmentIntensity = THREE.MathUtils.lerp(FILL_LAMP_OFF, FILL_LAMP_FULL, s.lamp);
     },
     dispose() {
@@ -131,10 +143,14 @@ export function createTankScene(ctx: {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      mirrors.dispose();
+      ripples.dispose();
       keyLight.dispose(); // also frees the shadow map
       environment.dispose();
       scene.environment = null;
       scene.fogNode = null;
+      background.dispose(); // frees the sphere and material three builds to draw it
+      scene.backgroundNode = null;
       scene.clear();
     },
   };
