@@ -38,7 +38,7 @@ const LAMP_FLOOR_LIGHT_FULL = 9;
  * beams read, and without sun, so that the evening is dim.
  */
 const LAMP_SHARE_SUNLIT = 0.3;
-const LAMP_SHARE_UNLIT = 0.6;
+const LAMP_SHARE_UNLIT = 0.5;
 /** Factor on the environment's fill at full sun: light bounced about the sunlit tank, which keeps the near sides readable. */
 const SUNLIT_FILL_GAIN = 1.1;
 /** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */

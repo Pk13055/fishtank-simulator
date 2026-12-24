@@ -12,11 +12,11 @@ import { SUN_LOW_COLOUR, SUN_NOON_COLOUR } from './sun';
 /** From the back pane to the wall. Lengths on the wall are for the 130 cm tank; other tanks scale them. */
 const WALL_DISTANCE = 1;
 /** The window: its middle, sideways from the tank's and above the floor, and half its size. */
-const WINDOW_X = -0.45;
+const WINDOW_X = -0.3;
 const WINDOW_HEIGHT = 0.6;
 const HALF_WIDTH = 0.28;
 const HALF_HEIGHT = 0.3;
-const BAR_HALF_WIDTH = 0.03;
+const BAR_HALF_WIDTH = 0.02;
 const FRAME_WIDTH = 0.05;
 /** How much of the wall's light the frame takes away. */
 const FRAME_DARKENING = 0.75;
@@ -25,10 +25,10 @@ const SOFT_CLEAR = 0.012;
 const SOFT_MURKY = 0.22;
 /** How far the pane's unevenness bends the ray, in a broad and a fine ripple, and the slow shimmer on top. */
 const WAVINESS = 0.01;
-const WAVINESS_PER_METRE = 11;
-const FINE_WAVINESS = 0.004;
+const WAVINESS_PER_METRE = 5;
+const FINE_WAVINESS = 0.0015;
 const FINE_WAVINESS_PER_METRE = 34;
-const SHIMMER = 0.004;
+const SHIMMER = 0.002;
 /** How much the streaks drawn into the glass brighten and darken the view, and how many lie across a metre. */
 const STREAKS = 0.08;
 const STREAKS_PER_METRE = 13;
