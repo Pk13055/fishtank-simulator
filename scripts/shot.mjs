@@ -19,6 +19,8 @@ if (!out) {
 }
 
 const problems = [];
+// Rejection value of `pageFailed` below; the failure itself is already in `problems` by then.
+const PAGE_FAILED = Symbol('page failed');
 
 let server;
 let browser;
@@ -49,17 +51,24 @@ try {
       problems.push(`console ${type}: ${message.text()} ${message.location().url ?? ''}`.trim());
     }
   });
-  // An uncaught error means the page will never be ready, so stop waiting at once.
-  const uncaught = new Promise((_, reject) => page.on('pageerror', reject));
-  uncaught.catch(() => {});
-  page.on('error', (error) => problems.push(`page crashed: ${error.message}`));
+  // Uncaught errors and crashes count whenever they happen. Before `__ready` they also end the wait at once.
+  const pageFailed = new Promise((_, reject) => {
+    const fail = (problem) => {
+      problems.push(problem);
+      reject(PAGE_FAILED);
+    };
+    page.on('pageerror', (error) => fail(`page error: ${error?.stack ?? error}`));
+    page.on('error', (error) => fail(`page crashed: ${error.message}`));
+  });
+  pageFailed.catch(() => {});
 
   await page.goto(`http://127.0.0.1:${port}/?${query.replace(/^\?/, '')}`);
-  await Promise.race([page.waitForFunction('window.__ready === true', { timeout: READY_TIMEOUT_MS }), uncaught]);
+  await Promise.race([page.waitForFunction('window.__ready === true', { timeout: READY_TIMEOUT_MS }), pageFailed]);
   await page.screenshot({ path: out });
+  // This round trip also delivers any error events the page raised during the screenshot.
   console.log(JSON.stringify(await page.evaluate('window.__stats')));
 } catch (error) {
-  problems.push(`shot failed: ${error.stack ?? error}`);
+  if (error !== PAGE_FAILED) problems.push(`shot failed: ${error.stack ?? error}`);
 } finally {
   try {
     await browser?.close();
