@@ -41,9 +41,13 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 
 **Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The backing is plain blue, darker at the bottom (the owner's last click in the mock); a blurred room is not built.
 
-**Water surface:** seen from below. It mirrors the tank and ripples gently, with the lamp visible as a bright patch only at steep angles. Interaction such as fish or food disturbing it is out of scope.
+**Water surface:** seen from below. It mirrors the tank and ripples gently, with the lamp visible as a bright patch only at steep angles. Bubbles disturb it; interaction with fish or food is out of scope.
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
+
+**Bubblers (decided, added while building):** air stones on the floor send columns of fine bubbles up through the water, so it has texture and motion through its whole depth.
+- Call: two at 130 and 95 cm, one at 60 cm, set towards the back so the columns stand behind the decor and fish. Gentle, not a jacuzzi.
+- Call: bubbles vary in size, wobble, spread as they rise and look silvery, as real ones do. The surface churns softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
 
 **Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
 

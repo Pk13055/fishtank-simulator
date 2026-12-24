@@ -40,7 +40,7 @@
 | `src/sim/settings.ts`, `tank.ts`, `rng.ts`, `loop.ts`, `layout.ts`, `fishMotion.ts` | settings, dimensions and framing, seeded random, timestep, decor placement, fish movement |
 | `src/renderer/createRenderer.ts`, `quality.ts`, `pipeline.ts`, `assets.ts` | renderer, tiers, post pipeline, loaders |
 | `src/scene/tankScene.ts` | assembles, rebuilds and disposes one tank |
-| `src/water/waterTint.ts`, `ripples.ts`, `mirrors.ts`, `caustics.ts`, `shafts.ts`, `particles.ts` | one water effect each |
+| `src/water/waterTint.ts`, `ripples.ts`, `mirrors.ts`, `caustics.ts`, `shafts.ts`, `bubbles.ts`, `specks.ts` | one water effect each |
 | `src/fish/species.ts`, `fishMaterial.ts`, `fishMesh.ts` | fish data and rendering |
 | `src/decor/`, `src/flora/plants.ts` | glass seams, gravel, volcano, tiki, chest, hut, plants |
 | `src/ui/` | debug panel, credit, error message |
@@ -196,6 +196,42 @@ test('the hut and extra plants arrive with bigger tanks', () => {
 - [ ] **Step 4:** Shafts: `VolumeNodeMaterial` box, copying the structure of `webgpu_volume_caustics` (r188), lit by the key light with its map, on `LAYER_SHAFTS`, with no `castShadowNode`. The pass itself arrives in Task 6. Strength follows lamp squared.
 - [ ] **Step 5:** Shots of `lamp=1&clarity=1` and `lamp=0.15&clarity=0.1` on both backends. Expected: fine moving bright lines on gravel and fish in the first, nearly even light in the second, fish shadows present in both. Commit `feat: light patterns and shafts`.
 
+### Task 15: Bubblers and water motion
+
+Added at the owner's request during the build. Runs after Task 4, in parallel with Task 5, and before Task 6. Takes over the particles from Task 13.
+
+**Files:** Create `src/water/bubbles.ts`, `src/water/specks.ts`, `src/decor/airStone.ts`. Modify `src/sim/layout.ts`, `src/water/ripples.ts`, `src/scene/tankScene.ts`. Test `tests/layout.test.ts`.
+
+**Interfaces, produces:**
+- `BubbleSource = { x: number; y: number; z: number; rate: number; spread: number }` (metres, bubbles per second, column radius at the surface); `bubbleSources(size: TankSize): BubbleSource[]` in `src/sim/layout.ts`: the air stones first, then the chest
+- `createBubbles(d: TankDims, sources: BubbleSource[]): { object: Object3D; update(time: number, previousTime: number): void; dispose(): void }`
+- `createSpecks(d: TankDims, sources: BubbleSource[]): { object: Object3D; update(time: number, previousTime: number): void; applySettings(s: Settings): void; dispose(): void }`
+- `createRipples` gains `sources: BubbleSource[]`, which add a soft churn where each column breaks the surface
+
+- [ ] **Step 1: Failing tests**
+
+```ts
+test('air stones: one in the small tank, two in bigger ones, clear of decor and glass', () => {
+  for (const [size, stones] of [[60, 1], [95, 2], [130, 2]] as const) {
+    const d = tankDims(size), sources = bubbleSources(size);
+    expect(sources.length).toBe(stones + 1);
+    for (const s of sources.slice(0, stones)) {
+      expect(s.z).toBeLessThan(0);
+      expect(Math.abs(s.x) + s.spread).toBeLessThan(d.width / 2);
+      expect(Math.abs(s.z) + s.spread).toBeLessThan(d.depth / 2);
+      for (const p of layoutDecor(size)) expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(p.radius + 0.01);
+    }
+  }
+});
+```
+
+- [ ] **Step 2:** Implement `bubbleSources`. Place the stones where the columns are visible from the camera between decor items, not hidden behind the volcano or hut. The last source is the chest: a slow stream at about a fifth of a stone's rate.
+- [ ] **Step 3:** Air stone: a small, dark, porous cylinder about 3 cm across, half sunk in the gravel, with a thin air line running to the back wall. Stand-in quality is fine; Task 12 textures it.
+- [ ] **Step 4:** Bubbles: one instanced draw for all sources, each bubble's position a pure function of time and its seeded attributes, so `?t=` is exact and `positionPrevious` is the same function at `previousTime`. Diameter 1 to 4 mm, mostly small; rise 0.18 to 0.28 m/s, bigger ones faster; wobble and spread grow with height; size grows very slightly; gone at the surface. Look: bright rim and dark centre from Fresnel and the lamp, not a white dot and not `transmission`.
+- [ ] **Step 5:** Specks: fine drifting particles, rare at clarity 1 and thick at 0, moving slowly in seeded currents and lifted near a column.
+- [ ] **Step 6:** Ripples: seeded soft pushes inside each column's radius, scaled by `rate`. Total surface height stays under about 4 mm, and `?t=` stays deterministic.
+- [ ] **Step 7:** Shots of 130 and 60 cm on both backends, at `t=14` and `t=14.2`, plus murky. Expected: columns read as rising air at a glance, sit behind the fish, and appear in the side mirrors. Commit `feat: bubblers and drifting specks`.
+
 ### Task 6: Post pipeline, and matching the reference
 
 **Files:** Create `src/renderer/pipeline.ts`. Modify `src/main.ts`, `src/water/*` for tuning.
@@ -341,9 +377,9 @@ test('fish actually explore', () => {
 
 ## Stage 4: settings and finish
 
-### Task 13: Live settings, bubbles and specks
+### Task 13: Live settings
 
-**Files:** Create `src/ui/debugPanel.ts`, `src/water/particles.ts`, `src/scene/switcher.ts`. Modify `src/main.ts`. Test `tests/switcher.test.ts`.
+**Files:** Create `src/ui/debugPanel.ts`, `src/scene/switcher.ts`. Modify `src/main.ts`. Test `tests/switcher.test.ts`.
 
 **Interfaces, produces:**
 - `createDebugPanel(initial: Settings, onChange: (s: Settings) => void): { dispose(): void }`
@@ -362,9 +398,9 @@ test('rapid size changes end on the last one and dispose the rest', async () => 
 ```
 
 - [ ] **Step 2:** Implement: fade out 250 ms, build and compile, fade in 250 ms. Clarity and lamp apply immediately through uniforms, with no rebuild.
-- [ ] **Step 3:** Particles, instanced: a slow bubble stream from the chest that wobbles and vanishes at the surface; drifting specks, rare at clarity 1 and thick at 0.
+- [ ] **Step 3:** Check that the bubbles and specks from Task 15 follow live setting changes and are rebuilt with a new size.
 - [ ] **Step 4:** Panel appears only under `?debug`, with the size buttons, two sliders and the frame rate.
-- [ ] **Step 5:** Switch sizes 20 times; `renderer.info.memory` must return to its starting numbers. Commit `feat: live settings, bubbles and specks`.
+- [ ] **Step 5:** Switch sizes 20 times; `renderer.info.memory` must return to its starting numbers. Commit `feat: live settings`.
 
 ### Task 14: Backends, performance and sign-off
 
