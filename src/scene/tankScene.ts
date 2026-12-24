@@ -5,8 +5,10 @@ import type { Quality } from '../renderer/quality';
 import { layoutDecor } from '../sim/layout';
 import type { Settings } from '../sim/settings';
 import { cameraFrame, tankDims } from '../sim/tank';
+import { createCaustics } from '../water/caustics';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
+import { createShafts, LAYER_SHAFTS } from '../water/shafts';
 import { createWaterTint } from '../water/waterTint';
 import { LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createFishStandIns } from './standIns';
@@ -20,10 +22,10 @@ const LAMP_ABOVE_SURFACE = 1.2;
 const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
-const LAMP_FLOOR_LIGHT_FULL = 11;
+const LAMP_FLOOR_LIGHT_FULL = 9;
 /** Brightness of the environment fill, with the lamp off and at full strength. */
 const FILL_LAMP_OFF = 0.4;
-const FILL_LAMP_FULL = 1.7;
+const FILL_LAMP_FULL = 0.9;
 
 export type TankScene = {
   scene: THREE.Scene;
@@ -111,6 +113,14 @@ export function createTankScene(ctx: {
   }
   scene.add(contents, ...mirrors.objects);
 
+  // The lamp's light: patterned by the surface, and seen as shafts in the water.
+  const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
+  keyLight.map = caustics.texture;
+  keyLight.layers.enable(LAYER_SHAFTS);
+  const shafts = createShafts(d, ctx.quality.shaftSteps);
+  if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
+  let settings = ctx.settings;
+
   const tank: TankScene = {
     scene,
     camera,
@@ -123,8 +133,11 @@ export function createTankScene(ctx: {
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
+      caustics.update(settings, time);
     },
     applySettings(s) {
+      settings = s;
+      shafts.setLamp(s.lamp);
       waterTint.update(s);
       const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, s.lamp);
       // Inverse-square falloff, so every tank size gets the same light on its floor.
@@ -144,6 +157,8 @@ export function createTankScene(ctx: {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       mirrors.dispose();
+      shafts.dispose();
+      caustics.dispose();
       ripples.dispose();
       keyLight.dispose(); // also frees the shadow map
       environment.dispose();

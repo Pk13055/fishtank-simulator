@@ -12,6 +12,11 @@ export type Quality = {
   sideMirrors: boolean;
 };
 
+/** Texels per side of the caustics texture, on every tier. */
+export const CAUSTICS_RESOLUTION = 1024;
+/** Lamp rays per side of the grid that makes the caustics, on every tier. */
+export const CAUSTICS_GRID = 256;
+
 const TIERS: Record<QualityTier, Quality> = {
   low: { sceneScale: 0.67, taau: true, shadowMap: 1024, ripple: 128, shaftSteps: 0, aoScale: 0, surfaceMirrorScale: 0.5, sideMirrors: false },
   high: { sceneScale: 1, taau: false, shadowMap: 2048, ripple: 256, shaftSteps: 16, aoScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
