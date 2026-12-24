@@ -8,6 +8,8 @@ import type { BubbleSource } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { billboard, createBillboardGeometry, lampLightNode } from './billboard';
 
+/** Share by which a bubble has grown when it reaches the surface, as the water above it lessens. */
+const GROWTH = 0.08;
 /** Radius of the column where it leaves its source. */
 const MOUTH_RADIUS = 0.01;
 /** Diameters in metres between which a bubble goes from moving like a small one to moving like a big one. */
@@ -80,7 +82,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   /** 0 for a small bubble, 1 for a big one. */
   const bigness = smoothstep(SMALL_DIAMETER / 2, BIG_DIAMETER / 2, startNode.w);
 
-  /** The bubble at `time`: its middle, its shape, how far up it is (0 to 1) and how much of it shows. */
+  /** The bubble at `time`: its middle, its radius and shape, how far up it is (0 to 1) and how much of it shows. */
   function bubbleAt(time: THREE.Node<'float'>) {
     // Seconds since it last left its source; past `duration` it has burst and waits for its turn to come round.
     const age = mod(time.add(riseNode.w).sub(riseNode.z), riseNode.w);
@@ -107,6 +109,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
     const alive = step(age, riseNode.y);
     return {
       centre: vec3(xz.x, height, xz.y),
+      radius: startNode.w.mul(share.mul(GROWTH).add(1)),
       stretch: vec2(flat.add(1), flat.oneMinus()).mul(alive),
       tilt: sin(age.mul(SQUASH_RATE * 0.37).add(pathNode.z.mul(1.7))).mul(ROCK).mul(bigness),
       share,
@@ -115,12 +118,12 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   }
 
   const current = bubbleAt(now);
-  const quad = billboard(current.centre, startNode.w, MIN_PIXELS, current.stretch, current.tilt);
+  const quad = billboard(current.centre, current.radius, MIN_PIXELS, current.stretch, current.tilt);
   const previous = bubbleAt(before);
 
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.positionNode = Fn(() => {
-    positionPrevious.assign(billboard(previous.centre, startNode.w, MIN_PIXELS, previous.stretch, previous.tilt).position);
+    positionPrevious.assign(billboard(previous.centre, previous.radius, MIN_PIXELS, previous.stretch, previous.tilt).position);
     return quad.position;
   })();
 
