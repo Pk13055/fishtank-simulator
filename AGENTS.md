@@ -141,7 +141,7 @@ Default order, one `RenderPipeline`:
 ## 9. Assets
 
 - Models: glTF binary (`.glb`) with meshopt compression. `GLTFLoader` + `MeshoptDecoder`. No Draco, no FBX, no OBJ.
-- Textures: KTX2. UASTC for normal maps and anything with fine detail, ETC1S for base colour. `KTX2Loader` with the transcoder from `three/examples/jsm/libs/basis/`, and `detectSupport(renderer)` after `renderer.init()`.
+- Textures: KTX2. UASTC for normal maps and anything with fine detail, ETC1S for base colour. UASTC base colour is allowed for a hero asset with sharp colour edges (`tools/pack-assets.sh --uastc-base-colour`): ETC1S keeps one hue per 4 x 4 block, which stair-steps them. `KTX2Loader` with the transcoder from `three/examples/jsm/libs/basis/`, and `detectSupport(renderer)` after `renderer.init()`.
 - Environment maps: `.hdr` through `HDRLoader` (`RGBELoader` is the old name) or `UltraHDRLoader`.
 - Sizes: 2048 px maximum, 4096 only for a hero asset seen in close-up. A 4096² RGBA texture costs about 85 MiB with mipmaps when uncompressed.
 - Colour space: base colour and emissive are `SRGBColorSpace`. Normal, roughness, metalness, AO and height are `NoColorSpace`.
