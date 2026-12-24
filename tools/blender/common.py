@@ -168,16 +168,20 @@ def bake_to(high, low, size, out_dir):
     _wire_baked_material(material, images)
 
 
-def export_glb(obj, out):
-    """Writes `obj` alone to the .glb file `out`, uncompressed; `tools/pack-assets.sh` compresses it."""
+def export_glb(objects, out, **options):
+    """Writes `objects` alone to the .glb file `out`, uncompressed; `tools/pack-assets.sh` compresses it.
+
+    `options` are passed on to `bpy.ops.export_scene.gltf`.
+    """
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    _select([obj], active=obj)
+    _select(objects, active=objects[0])
     bpy.ops.export_scene.gltf(
         filepath=os.path.abspath(out),
         export_format="GLB",
         use_selection=True,
         export_apply=True,
         export_draco_mesh_compression_enable=False,
+        **options,
     )
 
 

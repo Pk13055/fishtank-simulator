@@ -6,9 +6,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 /**
  * Loader for the .glb files that `tools/pack-assets.sh` writes to `public/assets/`.
  * `renderer` must be initialised. Call `dispose` when done loading to stop the transcoder workers.
+ * The asset named `breakAsset` is requested from a path that does not exist, to exercise the failure path.
  */
-export function createAssetLoader(renderer: THREE.WebGPURenderer): {
-  load(name: string): Promise<GLTF>;
+export function createAssetLoader(
+  renderer: THREE.WebGPURenderer,
+  { breakAsset }: { breakAsset?: string | null } = {},
+): {
+  load(name: string, onProgress?: (fraction: number) => void): Promise<GLTF>;
   dispose(): void;
 } {
   // With no transcoder path set, KTX2Loader takes the Basis transcoder from three's own files.
@@ -17,10 +21,13 @@ export function createAssetLoader(renderer: THREE.WebGPURenderer): {
 
   return {
     /** Loads `assets/<name>.glb`; rejects with an error naming that file. */
-    async load(name) {
+    async load(name, onProgress) {
       const url = `assets/${name}.glb`;
       try {
-        const gltf = await gltfLoader.loadAsync(url);
+        const request = name === breakAsset ? `assets/broken/${name}.glb` : url;
+        const gltf = await gltfLoader.loadAsync(request, (event) => {
+          if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+        });
         // GLTFLoader resolves a texture that failed to load as null and keeps going.
         const textures = await gltf.parser.getDependencies('texture');
         if (textures.includes(null)) throw new Error('a texture failed to load');

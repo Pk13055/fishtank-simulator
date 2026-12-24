@@ -1,10 +1,14 @@
 import * as THREE from 'three/webgpu';
+import { createAngelfishInspector } from './fish/angelfishInspector';
+import { loadAngelfish } from './fish/angelfishModel';
+import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { getQuality, pickTier } from './renderer/quality';
 import { createTankScene } from './scene/tankScene';
 import { createLoop } from './sim/loop';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
+import { createMessage } from './ui/message';
 import { demoPointer, trackPointer } from './ui/pointer';
 import { LAYER_MIRRORED } from './water/mirrors';
 
@@ -27,11 +31,26 @@ if (!canvas) throw new Error('index.html has no canvas');
 const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
 
-const tank = createTankScene({
-  renderer,
-  quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
-  settings: parseSettings(params),
+const message = createMessage();
+message.show('Loading the tank…');
+const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
+const angelfish = await loadAngelfish(assets, (fraction) =>
+  message.show(`Loading the tank… ${Math.round(fraction * 100)}%`),
+).catch((error: Error) => {
+  // The loader's message ends with the file name.
+  message.show(`Couldn't load the tank. Reload to try again.\n${error.message.split(' ').at(-1)}`);
+  throw error;
 });
+assets.dispose();
+
+const inspecting = params.get('inspect') === 'angelfish';
+const tank = inspecting
+  ? createAngelfishInspector(renderer, angelfish, params)
+  : createTankScene({
+      renderer,
+      quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
+      settings: parseSettings(params),
+    });
 
 /** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
 function resize(): void {
@@ -61,6 +80,8 @@ if (frozen) {
 }
 
 await renderer.compileAsync(tank.scene, tank.camera);
+// The fish is not in the tank yet; compile it now so adding it never stalls a frame.
+if (!inspecting) await renderer.compileAsync(angelfish, tank.camera, tank.scene);
 
 const stats: NonNullable<Window['__stats']> = { backend: isWebGPU ? 'webgpu' : 'webgl2', drawCalls: 0, triangles: 0, mirrorRenders: 0 };
 window.__stats = stats;
@@ -85,5 +106,6 @@ renderer.setAnimationLoop((timestamp: number) => {
   renderer.render(tank.scene, tank.camera);
   stats.drawCalls = renderer.info.render.drawCalls;
   stats.triangles = renderer.info.render.triangles;
+  if (!window.__ready) message.hide();
   window.__ready = true;
 });
