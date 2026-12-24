@@ -4,6 +4,8 @@ import type { TankDims } from './tank';
 export type FishSpec = {
   /** Metres, nose to tail. */
   length: number;
+  /** Metres, the full body including fins. 0.6 of the length if not given. */
+  height?: number;
   /** Usual swimming speed, m/s. */
   cruise: number;
   /** Fastest turn, rad/s. */
@@ -64,15 +66,20 @@ const ACCELERATION = 0.05;
 const BRAKING = 0.2;
 /** A fish never goes faster than this times the free distance ahead (1/s), so it slows before it has to turn. */
 const APPROACH_RATE = 1.2;
-/** Centres of two fish stay at least this far apart, in multiples of their mean length. */
-const FISH_GAP = 0.9;
+/** Centres of two fish stay at least this far apart, in multiples of their mean length. Above 1, noses cannot meet. */
+const FISH_GAP = 1.1;
+/** Metres left between a fish's body and the decor, the gravel or the surface. */
+const CLEARANCE = 0.008;
+/** A heading that falls less steeply than this counts as level, which a pitch easing up to 0 has to pass. */
+const LEVEL = 0.02;
 const HOVER_CHANCE = 0.2;
 const HOVER_PACE = 0.08;
 const WAYPOINT_TRIES = 12;
 /** Room a fish likes to leave around things when picking its way, in body lengths. */
 const BERTH = 0.2;
 const YAW_OFFSETS = [0, 0.3, -0.3, 0.65, -0.65, 1.05, -1.05, 1.55, -1.55, 2.2, -2.2, Math.PI];
-const PITCH_OFFSETS = [0, 0.3, -0.3];
+const PITCH_SPREAD = 0.3;
+const PITCH_OFFSETS = [0, PITCH_SPREAD, -PITCH_SPREAD];
 const OPEN_WATER_WEIGHT = 4;
 /** Metres. */
 const NO_ROOM = 0.01;
@@ -98,12 +105,26 @@ export function createFishSim(
   // The space a fish's centre may use. Each margin grows with the fish, so that its body stays out of things.
   const halfWidth = (spec: FishSpec) => d.width / 2 - spec.length * 0.55;
   const halfDepth = (spec: FishSpec) => d.depth / 2 - spec.length * 0.55;
-  const floorAt = (x: number, z: number) => groundHeight(x, z, d) + 0.032;
-  const ceiling = d.height - 0.045;
+  const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
+  const floorAt = (spec: FishSpec, x: number, z: number) =>
+    Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight(spec) + CLEARANCE), lowest.get(spec)!);
+  const ceiling = (spec: FishSpec) => d.height - Math.max(0.045, halfHeight(spec) + CLEARANCE);
   const heightInBand = (spec: FishSpec, x: number, z: number) =>
-    Math.min(ceiling, Math.max(floorAt(x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
-  const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + spec.length * 0.35;
-  const keepOutTop = (o: Placement, spec: FishSpec) => o.height + spec.length * 0.2;
+    Math.min(ceiling(spec), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
+  // Half a length, so that the nose of a fish heading straight at the decor stops short of it.
+  const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + spec.length * 0.5 + CLEARANCE / 2;
+  const keepOutTop = (o: Placement, spec: FishSpec) => o.height + halfHeight(spec) + CLEARANCE;
+
+  // Decor that leaves a fish no way past, in front or behind, cuts off dead ends too small for it to turn and climb
+  // out of. Such a fish stays above that decor everywhere.
+  const lowest = new Map<FishSpec, number>();
+  for (const spec of specs) {
+    let height = 0;
+    for (const o of obstacles) {
+      if (Math.abs(o.z) + halfDepth(spec) <= keepOutRadius(o, spec)) height = Math.max(height, keepOutTop(o, spec));
+    }
+    lowest.set(spec, height);
+  }
 
   function isOpen(spec: FishSpec, x: number, y: number, z: number): boolean {
     for (let i = 0; i < obstacles.length; i++) {
@@ -128,9 +149,10 @@ export function createFishSim(
       const y = heightInBand(spec, x, z);
       if (!isOpen(spec, x, y, z)) continue;
       const distance = Math.hypot(x - f.x, y - f.y, z - f.z);
-      const free = freeDistance(k, Math.atan2(f.z - z, x - f.x), Math.asin((y - f.y) / distance), 0);
+      const climb = distance > 0 ? Math.asin((y - f.y) / distance) : 0;
+      const reachable = Math.abs(climb) <= MAX_PITCH && freeDistance(k, Math.atan2(f.z - z, x - f.x), climb, 0) >= distance;
       // Any reachable place beats any unreachable one, since no two places are a tank width plus this far apart.
-      const worth = Math.min(distance, farEnough) + (free >= distance ? d.width : 0);
+      const worth = Math.min(distance, farEnough) + (reachable ? d.width : 0);
       if (worth > best) {
         best = worth;
         intent.targetX = x;
@@ -148,16 +170,33 @@ export function createFishSim(
   function spawn(k: number): void {
     const spec = specs[k];
     const f: FishState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, swimPhase: between(0, 2 * Math.PI), bend: 0 };
-    let placed = false;
-    for (let attempt = 0; attempt < 1000 && !placed; attempt++) {
-      f.x = between(-halfWidth(spec), halfWidth(spec));
-      f.z = between(-halfDepth(spec), halfDepth(spec));
-      f.y = heightInBand(spec, f.x, f.z);
-      placed =
-        isOpen(spec, f.x, f.y, f.z) &&
-        fish.every((other, i) => Math.hypot(f.x - other.x, f.y - other.y, f.z - other.z) > gap(k, i) * 1.5);
+    // The open spot farthest from the other fish. In a crowded tank it may still be a tight one, or even shut in
+    // by decor, and then the steering has to work the fish free.
+    let best = -Infinity, bestX = 0, bestY = 0, bestZ = 0;
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      const x = between(-halfWidth(spec), halfWidth(spec));
+      const z = between(-halfDepth(spec), halfDepth(spec));
+      const y = heightInBand(spec, x, z);
+      let room = Infinity, comfortable = true;
+      for (let i = 0; i < fish.length; i++) {
+        const spare = Math.hypot(x - fish[i].x, y - fish[i].y, z - fish[i].z) - gap(k, i);
+        room = Math.min(room, spare);
+        comfortable &&= spare > gap(k, i) / 2;
+      }
+      const open = isOpen(spec, x, y, z);
+      // Any open spot beats any shut one.
+      const worth = Math.min(room, d.width) + (open ? 2 * d.width : 0);
+      if (worth > best || (open && comfortable)) {
+        best = worth;
+        bestX = x;
+        bestY = y;
+        bestZ = z;
+      }
+      if (open && comfortable) break;
     }
-    if (!placed) throw new Error(`No room in the tank for fish ${k}`);
+    f.x = bestX;
+    f.y = bestY;
+    f.z = bestZ;
     fish.push(f);
     intents.push({
       targetX: 0, targetY: 0, targetZ: 0, targetSeconds: 0, hoverSeconds: 0, pace: 1,
@@ -182,7 +221,7 @@ export function createFishSim(
     let free = Math.min(
       distanceToBound(f.x, hx, -halfWidth(spec) + berth, halfWidth(spec) - berth),
       distanceToBound(f.z, hz, -halfDepth(spec) + berth, halfDepth(spec) - berth),
-      distanceToBound(f.y, hy, floorAt(f.x, f.z) + berth / 2, ceiling - berth / 2),
+      distanceToBound(f.y, hy, floorAt(spec, f.x, f.z) + berth / 2, ceiling(spec) - berth / 2),
     );
 
     for (let i = 0; i < obstacles.length; i++) {
@@ -198,9 +237,9 @@ export function createFishSim(
       else if (hy > 0) leave = Math.min(leave, (top - f.y) / hy);
       else if (f.y >= top) continue;
       if (enter >= leave || leave <= 0) continue;
-      // Already inside: only going further in is blocked.
+      // Already inside: going further in or further down is blocked, which leaves level and rising ways out.
       if (enter > 0) free = Math.min(free, enter);
-      else if (b < 0) free = 0;
+      else if (b < 0 || hy < -LEVEL) free = 0;
     }
 
     for (let i = 0; i < fish.length; i++) {
@@ -220,12 +259,15 @@ export function createFishSim(
   function chooseHeading(k: number, bearing: number, climb: number): void {
     const spec = specs[k], f = fish[k], intent = intents[k];
     const look = spec.length * 1.5, berth = spec.length * BERTH;
+    // One more candidate, dead level, when the waypoint is so steeply above or below that all the others are
+    // tilted the same way.
+    const pitches = PITCH_OFFSETS.length + (Math.abs(climb) > PITCH_SPREAD ? 1 : 0);
     let best = -Infinity;
     for (let i = 0; i < YAW_OFFSETS.length; i++) {
       const offset = YAW_OFFSETS[i];
-      for (let j = 0; j < PITCH_OFFSETS.length; j++) {
+      for (let j = 0; j < pitches; j++) {
         const yaw = bearing + offset;
-        const pitch = clamp(climb + PITCH_OFFSETS[j], MAX_PITCH);
+        const pitch = j < PITCH_OFFSETS.length ? clamp(climb + PITCH_OFFSETS[j], MAX_PITCH) : 0;
         const roomy = freeDistance(k, yaw, pitch, berth);
         // A heading with no room at all would leave the fish stuck facing it, so any other is better.
         const blocked = roomy < NO_ROOM && freeDistance(k, yaw, pitch, 0) < NO_ROOM;
@@ -234,7 +276,7 @@ export function createFishSim(
           OPEN_WATER_WEIGHT * Math.min(1, roomy / look) -
           (blocked ? BLOCKED_PENALTY : 0) -
           Math.abs(offset) -
-          Math.abs(PITCH_OFFSETS[j]) +
+          Math.abs(pitch - climb) +
           (offset * intent.side > 0 ? SIDE_BONUS : 0) +
           AHEAD_BONUS * Math.cos(yaw - f.yaw);
         if (score > best) {

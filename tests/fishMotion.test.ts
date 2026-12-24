@@ -45,9 +45,13 @@ test('fish actually explore', () => {
   expect(hi - lo).toBeGreaterThan(0.6);
 });
 
+/** Half the body height of a fish whose spec gives no `height`. */
+const halfHeight = (spec: FishSpec) => spec.length * 0.3;
+
 // The single seed above could pass by luck, above all in the small tank. The smallest margin by which each
 // limit holds is collected over several seeds and asserted once, which is much quicker than asserting every step.
-test.each([60, 95, 130] as const)('other seeds also keep clear in the %i cm tank and never get stuck', (size) => {
+// These limits are for the whole body: the centre, the nose and the tail, and half the height above and below.
+test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i cm tank and never get stuck', (size) => {
   const d = tankDims(size), decor = layoutDecor(size);
   let wall = 9, gravel = 9, surface = 9, ornament = 9, apart = 9;
   // The least ground any fish covered in any one minute, as a fraction of the tank.
@@ -59,26 +63,74 @@ test.each([60, 95, 130] as const)('other seeds also keep clear in the %i cm tank
     for (let i = 1; i <= 36000; i++) {
       sim.step(DT);
       for (let k = 0; k < specs.length; k++) {
-        const f = sim.fish[k], r = specs[k].length / 2, span = spans[k];
-        wall = Math.min(wall, d.width / 2 - r * 0.9 - Math.abs(f.x), d.depth / 2 - r * 0.9 - Math.abs(f.z));
-        gravel = Math.min(gravel, f.y - groundHeight(f.x, f.z, d) - 0.02);
-        surface = Math.min(surface, d.height - 0.03 - f.y);
-        for (const o of decor) if (o.id !== 'plant' && f.y < o.height) ornament = Math.min(ornament, Math.hypot(f.x - o.x, f.z - o.z) - o.radius);
+        const f = sim.fish[k], half = specs[k].length / 2, span = spans[k];
+        for (let along = -half; along <= half; along += half) {
+          const x = f.x + Math.cos(f.yaw) * Math.cos(f.pitch) * along;
+          const y = f.y + Math.sin(f.pitch) * along;
+          const z = f.z - Math.sin(f.yaw) * Math.cos(f.pitch) * along;
+          const tall = along === 0 ? halfHeight(specs[k]) : 0;
+          wall = Math.min(wall, d.width / 2 - Math.abs(x), d.depth / 2 - Math.abs(z));
+          gravel = Math.min(gravel, y - tall - groundHeight(x, z, d));
+          surface = Math.min(surface, d.height - y - tall);
+          for (const o of decor) if (o.id !== 'plant' && y - tall < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
+        }
         span.left = Math.min(span.left, f.x);
         span.right = Math.max(span.right, f.x);
         span.back = Math.min(span.back, f.z);
         span.front = Math.max(span.front, f.z);
       }
       const [a, b] = sim.fish;
-      apart = Math.min(apart, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - 0.06);
+      apart = Math.min(apart, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - (specs[0].length + specs[1].length) / 2);
       if (i % 3600 === 0) {
         for (const s of spans) roam = Math.min(roam, Math.max((s.right - s.left) / d.width, (s.front - s.back) / d.depth));
         spans = fresh();
       }
     }
   }
-  for (const margin of [wall, gravel, surface, ornament, apart]) expect(margin).toBeGreaterThan(0);
+  expect({ wall, gravel, surface, ornament, apart }).toSatisfy((m: object) => Object.values(m).every((v) => v > 0));
   expect(roam).toBeGreaterThan(0.2);
+});
+
+// Just above the rock but well inside the room a fish normally leaves over it, as if it had slipped in.
+test.each([60, 95, 130] as const)('a fish just above the volcano in the %i cm tank never swims down into it', (size) => {
+  const volcano = layoutDecor(size).find((o) => o.id === 'volcano')!;
+  let inside = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    for (let k = 0; k < specs.length; k++) {
+      const sim = make(size, seed), f = sim.fish[k];
+      f.x = volcano.x;
+      f.z = volcano.z;
+      f.y = volcano.height + 0.006;
+      f.speed = 0;
+      f.pitch = 0;
+      for (let i = 0; i < 1800; i++) {
+        sim.step(DT);
+        if (f.y < volcano.height && Math.hypot(f.x - volcano.x, f.z - volcano.z) <= volcano.radius) inside++;
+      }
+    }
+  }
+  expect(inside).toBe(0);
+});
+
+test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size);
+  // Five of the larger fish are the hardest to fit.
+  for (const crowd of [[specs[0]], Array<FishSpec>(5).fill(specs[0])]) {
+    for (let seed = 1; seed <= 5; seed++) {
+      const sim = createFishSim(crowd, d, decor, createRng(seed));
+      let outside = 0;
+      for (let i = 0; i < 3600; i++) {
+        sim.step(DT);
+        for (const f of sim.fish) {
+          const open = Math.abs(f.x) < d.width / 2 && Math.abs(f.z) < d.depth / 2 && f.y > groundHeight(f.x, f.z, d) && f.y < d.height;
+          if (!open) outside++;
+          for (const o of decor) if (o.id !== 'plant' && f.y < o.height && Math.hypot(f.x - o.x, f.z - o.z) <= o.radius) outside++;
+        }
+      }
+      expect(sim.fish).toHaveLength(crowd.length);
+      expect(outside).toBe(0);
+    }
+  }
 });
 
 test('previous holds the state one step earlier', () => {
