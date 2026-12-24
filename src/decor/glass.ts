@@ -1,4 +1,4 @@
-import { mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
+import { cameraProjectionMatrix, mix, modelViewMatrix, positionLocal, positionWorld, smoothstep, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankDims } from '../sim/tank';
 import { LAYER_DIRECT, LAYER_MIRRORED } from '../water/mirrors';
@@ -20,11 +20,20 @@ function backingColour(water: WaterTint, factor: THREE.Node<'vec3'>): THREE.Node
 }
 
 /**
- * The colour for where nothing is drawn. Only a mirror sees such places, beyond the water line, when a ripple
- * shifts its image there.
+ * The colour for where nothing else is drawn. Only a mirror sees such places, beyond the water line, when a
+ * ripple shifts its image there, so it is a dome for the mirror cameras alone and not the scene's background.
  */
-export function backgroundColour(water: WaterTint): THREE.Node<'vec3'> {
-  return backingColour(water, FAR_WATERLINE);
+function createDome(water: WaterTint): THREE.Mesh {
+  const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false });
+  material.colorNode = backingColour(water, FAR_WATERLINE);
+  // At the far plane, around whichever camera draws it, as three.js places its own backgrounds.
+  const clip = cameraProjectionMatrix.mul(vec4(modelViewMatrix.mul(vec4(positionLocal, 0)).xyz, 1));
+  material.vertexNode = vec4(clip.xy, clip.w, clip.w);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), material);
+  dome.layers.set(LAYER_MIRRORED);
+  dome.frustumCulled = false;
+  dome.renderOrder = -1;
+  return dome;
 }
 
 /** The plain blue of the tank's far side: deep at the floor, lighter toward the water line. */
@@ -54,6 +63,7 @@ export function createGlass(
   const halfWidth = d.width / 2;
   const halfDepth = d.depth / 2;
   const group = new THREE.Group();
+  group.add(createDome(water));
 
   const backGeometry = new THREE.PlaneGeometry(d.width, d.height);
   for (const [material, layer] of [

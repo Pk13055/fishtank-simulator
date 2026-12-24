@@ -2,6 +2,7 @@
 import { abs, cameraPosition, color, clamp, dot, float, max, positionWorld, reflector, smoothstep, sqrt, uniform, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../renderer/quality';
+import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import { LAMP_COLOUR } from '../scene/lamp';
 import { WATER_INDEX, type TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
@@ -59,10 +60,13 @@ export function createMirrors(
     const mirrorCamera = image.reflector.getVirtualCamera(camera);
     mirrorCamera.layers.set(0);
     mirrorCamera.layers.enable(LAYER_MIRRORED);
+    mirrorCamera.layers.enable(LAYER_UNRESOLVED);
 
     const material = new THREE.MeshBasicNodeMaterial();
     // The reflected image is already tinted by the water it crossed.
     material.fog = false;
+    // An image and not a surface: without lighting it also takes no ambient occlusion from the pane's corners.
+    material.lights = false;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
     mesh.layers.set(LAYER_DIRECT);
     mesh.add(image.target);

@@ -234,6 +234,8 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species, water:
   // Seen edge on, the outline is thin enough for a light behind the fish to catch it.
   const rim = normalView.dot(positionViewDirection).saturate().oneMinus().pow(3).mul(BACK_RIM);
   letLightThrough(material, colour, masks.g);
+  // The median fins, thin toward their edges (the red mask), are as much in their own shadow as the thin parts.
+  material.receivedShadowPositionNode = positionWorld.add(THIN_SHADOW_OFFSET.mul(max(masks.g, masks.r)));
   // The rim is added after: the body keeps its true shadows.
   material.thicknessColorNode = colour.mul(max(masks.g, rim));
   material.positionNode = swimPosition(species, masks);
@@ -245,7 +247,6 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species, water:
  * sun behind the tank, several times as strong as the lamp, makes the fins glow without burning out.
  */
 function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THREE.Node<'vec3'>, thinness: THREE.Node<'float'>): void {
-  material.receivedShadowPositionNode = positionWorld.add(THIN_SHADOW_OFFSET.mul(thinness));
   material.thicknessColorNode = colour.mul(thinness);
   material.thicknessDistortionNode = float(0.3);
   material.thicknessAmbientNode = float(0.2);

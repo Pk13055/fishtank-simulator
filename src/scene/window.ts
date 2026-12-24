@@ -38,7 +38,7 @@ const SHIMMER_RATES = [0.7, -0.53] as const;
  * What the side panes and the surface show of the window: dimmer and softer, so that the copies do not compete
  * with the window itself.
  */
-const MIRRORED_SKY = 0.12;
+const MIRRORED_SKY = 0.035;
 const MIRRORED_SOFTNESS = 3;
 /** The copies are broken into level glints this many times per metre of wall, as moving water breaks them. */
 const MIRRORED_GLINTS_PER_METRE = 17;
@@ -115,13 +115,15 @@ export function createBackWindow(d: TankDims, water: WaterTint): BackWindow {
   const seen = (colour: THREE.Node<'vec3'>) => {
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = mix(wall, colour, smoothstep(0, 0.25, squared));
+    // A view through the glass, not a surface: ambient occlusion must not darken it.
+    material.lights = false;
     return material;
   };
   const direct = openingAt(1);
   const surround = wall.mul(direct.inside(FRAME_WIDTH).mul(-FRAME_DARKENING).add(1));
   // A copy shows only the sky's light, laid on the wall: with a dark frame it would stand out as a shape.
   const bend = mx_noise_float(at.mul(9)).mul(4).add(phases[0]!.phase);
-  const glints = smoothstep(-0.6, 1, sin(at.y.mul(MIRRORED_GLINTS_PER_METRE * Math.PI * 2).add(bend)));
+  const glints = smoothstep(-1, 1.7, sin(at.y.mul(MIRRORED_GLINTS_PER_METRE * Math.PI * 2).add(bend)));
   // Without the sun's point, whose copies would stand out as lights of their own.
   const copy = wall.add(openSky.mul(openingAt(MIRRORED_SOFTNESS).opening).mul(glints).mul(MIRRORED_SKY));
   const materials = { direct: seen(mix(surround, sky, direct.opening)), mirrored: seen(copy) };

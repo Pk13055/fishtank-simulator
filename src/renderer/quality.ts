@@ -10,6 +10,13 @@ export type Quality = {
   ripple: number;
   shaftSteps: number;
   aoScale: number;
+  /** Samples of the ambient occlusion per pixel. */
+  aoSamples: number;
+  /** Size of the shafts' buffer as a share of the frame, and the radius of its blur in that buffer's pixels. */
+  shaftScale: number;
+  shaftBlur: number;
+  /** Size of the bloom's first buffer as a share of the frame, or 0 for no bloom. */
+  bloomScale: number;
   surfaceMirrorScale: number;
   sideMirrors: boolean;
 };
@@ -20,9 +27,9 @@ export const CAUSTICS_RESOLUTION = 1024;
 export const CAUSTICS_GRID = 256;
 
 const TIERS: Record<QualityTier, Quality> = {
-  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, surfaceMirrorScale: 0.5, sideMirrors: false },
-  high: { sceneScale: 1, taau: false, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
-  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, surfaceMirrorScale: 1, sideMirrors: true },
+  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, aoSamples: 0, shaftScale: 0, shaftBlur: 0, bloomScale: 0, surfaceMirrorScale: 0.5, sideMirrors: false },
+  high: { sceneScale: 1, taau: false, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
+  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrors: true },
 };
 
 export function getQuality(tier: QualityTier): Quality {

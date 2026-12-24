@@ -7,8 +7,8 @@ import type { TankDims } from '../sim/tank';
 const SIGMA_CLEAR = new Vector3(1.1, 0.34, 0.23);
 const SIGMA_MURKY = new Vector3(2.0, 1.4, 2.4);
 /** Linear colour that a very long path through water fades to, before the lamp scales it. */
-const SCATTER_CLEAR = new Vector3(0.012, 0.115, 0.17);
-const SCATTER_MURKY = new Vector3(0.075, 0.125, 0.045);
+const SCATTER_CLEAR = new Vector3(0.028, 0.112, 0.162);
+const SCATTER_MURKY = new Vector3(0.1, 0.17, 0.11);
 /** From this clarity up the water counts as clear for what is seen through it: the backing and the window. */
 export const CLEAR_VIEW_CLARITY = 0.75;
 /** Factor on the scatter colour with the lamp off and at full strength. */

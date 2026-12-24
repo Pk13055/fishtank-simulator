@@ -4,8 +4,9 @@ import { loadAngelfish } from './fish/angelfishModel';
 import { SPECIES } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
+import { createPipeline, parseView, type Pipeline } from './renderer/pipeline';
 import { getQuality, pickTier } from './renderer/quality';
-import { createTankScene } from './scene/tankScene';
+import { createTankScene, type TankScene } from './scene/tankScene';
 import { parseSunPin } from './sim/dayCycle';
 import { createLoop } from './sim/loop';
 import { parseSettings } from './sim/settings';
@@ -23,6 +24,13 @@ declare global {
 }
 
 const STEP_SECONDS = 1 / 60;
+/**
+ * Frames a frozen picture is drawn for before it is ready, for the temporal effects to converge: two rounds of
+ * the resolve's 32 jitter places.
+ */
+const SETTLE_FRAMES = 64;
+/** The ambient occlusion's noise repeats after this many frames; a frozen picture starts at its beginning. */
+const NOISE_FRAMES = 12;
 /** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
 const MAX_FROZEN_SECONDS = 600;
 
@@ -60,27 +68,40 @@ const frozenAt = frozenParam ? Number(frozenParam) : NaN;
 const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
 let frozenTime = 0;
 
-/** The scene to show, run up to the frozen time if there is one, with its shaders compiled. */
+/** The scene to show and the way to draw it, run up to the frozen time if there is one, with its shaders compiled. */
 async function prepareScene() {
-  const tank =
-    params.get('inspect') === 'angelfish'
-      ? createAngelfishInspector(renderer, angelfish, params)
-      : createTankScene({
-          renderer,
-          quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
-          settings: parseSettings(params),
-          sunPin: parseSunPin(params.get('sun')),
-          angelfish,
-        });
+  const quality = getQuality(pickTier(params.get('quality'), isWebGPU));
+  let tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'>;
+  let picture: Pick<Pipeline, 'render' | 'compile'>;
+  if (params.get('inspect') === 'angelfish') {
+    const inspector = createAngelfishInspector(renderer, angelfish, params);
+    tank = inspector;
+    picture = {
+      render: () => renderer.render(inspector.scene, inspector.camera),
+      compile: async () => {
+        await renderer.compileAsync(inspector.scene, inspector.camera);
+      },
+    };
+  } else {
+    const scene = createTankScene({
+      renderer,
+      quality,
+      settings: parseSettings(params),
+      sunPin: parseSunPin(params.get('sun')),
+      angelfish,
+    });
+    tank = scene;
+    picture = createPipeline(renderer, scene, quality, parseView(params.get('view')));
+  }
   if (frozen) {
     const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
     for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS);
     frozenTime = steps * STEP_SECONDS;
   }
-  await renderer.compileAsync(tank.scene, tank.camera);
-  return tank;
+  await picture.compile();
+  return { tank, picture };
 }
-const tank = await prepareScene().catch((error: unknown) => fail(error));
+const { tank, picture } = await prepareScene().catch((error: unknown) => fail(error));
 
 const stats: NonNullable<Window['__stats']> = { backend: isWebGPU ? 'webgpu' : 'webgl2', drawCalls: 0, triangles: 0, mirrorRenders: 0 };
 window.__stats = stats;
@@ -92,8 +113,10 @@ const loop = createLoop((dt) => tank.step(dt));
 const timer = new THREE.Timer();
 timer.connect(document);
 
-renderer.setAnimationLoop((timestamp: number) => {
+let settled = 0;
+function drawFrame(timestamp: number): void {
   if (frozen) {
+    if (settled === 0 && renderer.info.frame % NOISE_FRAMES !== 0) return;
     tank.update(0, frozenTime);
   } else {
     timer.update(timestamp);
@@ -102,9 +125,21 @@ renderer.setAnimationLoop((timestamp: number) => {
     tank.update(alpha, loop.time + alpha * STEP_SECONDS);
   }
   stats.mirrorRenders = 0;
-  renderer.render(tank.scene, tank.camera);
+  picture.render();
   stats.drawCalls = renderer.info.render.drawCalls;
   stats.triangles = renderer.info.render.triangles;
+  if (frozen) {
+    if (++settled < SETTLE_FRAMES) return;
+    // The converged picture stays on the canvas.
+    void renderer.setAnimationLoop(null);
+  }
   if (!window.__ready) message.hide();
   window.__ready = true;
+}
+// A resized canvas is blank, so a frozen picture is drawn anew.
+window.addEventListener('resize', () => {
+  if (!frozen) return;
+  settled = 0;
+  void renderer.setAnimationLoop(drawFrame);
 });
+void renderer.setAnimationLoop(drawFrame);
