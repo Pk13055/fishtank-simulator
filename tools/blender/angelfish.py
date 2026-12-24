@@ -1143,7 +1143,8 @@ def main():
     body.data.name = body.name
     skin = body.data.materials[0]
     skin.name = "angelfish_skin"
-    skin.use_backface_culling = True
+    # Double-sided: the thinnest fin rims and the lip line have triangles that would show through.
+    skin.use_backface_culling = False
     skin.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.45
     images = {name: bpy.data.images[f"angelfish_body_{name}"] for name in ("basecolor", "normal", "ao")}
 
