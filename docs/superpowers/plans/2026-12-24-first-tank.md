@@ -37,9 +37,9 @@
 | Path | Responsibility |
 |---|---|
 | `src/main.ts` | bootstrap only |
-| `src/sim/settings.ts`, `tank.ts`, `rng.ts`, `loop.ts`, `layout.ts`, `fishMotion.ts` | settings, dimensions and framing, seeded random, timestep, decor placement, fish movement |
+| `src/sim/settings.ts`, `tank.ts`, `rng.ts`, `loop.ts`, `layout.ts`, `fishMotion.ts`, `dayCycle.ts` | sun's path, settings, dimensions and framing, seeded random, timestep, decor placement, fish movement |
 | `src/renderer/createRenderer.ts`, `quality.ts`, `pipeline.ts`, `assets.ts` | renderer, tiers, post pipeline, loaders |
-| `src/scene/tankScene.ts` | assembles, rebuilds and disposes one tank |
+| `src/scene/tankScene.ts`, `window.ts`, `sun.ts` | assembles, rebuilds and disposes one tank; the view behind it; sunlight |
 | `src/water/waterTint.ts`, `ripples.ts`, `mirrors.ts`, `caustics.ts`, `shafts.ts`, `bubbles.ts`, `specks.ts` | one water effect each |
 | `src/fish/species.ts`, `fishMaterial.ts`, `fishMesh.ts` | fish data and rendering |
 | `src/decor/`, `src/flora/plants.ts` | glass seams, gravel, volcano, tiki, chest, hut, plants |
@@ -227,10 +227,90 @@ test('air stones: one in the small tank, two in bigger ones, clear of decor and 
 
 - [ ] **Step 2:** Implement `bubbleSources`. Place the stones where the columns are visible from the camera between decor items, not hidden behind the volcano or hut. The last source is the chest: a slow stream at about a fifth of a stone's rate.
 - [ ] **Step 3:** Air stone: a small, dark, porous cylinder about 3 cm across, half sunk in the gravel, with a thin air line running to the back wall. Stand-in quality is fine; Task 12 textures it.
-- [ ] **Step 4:** Bubbles: one instanced draw for all sources, each bubble's position a pure function of time and its seeded attributes, so `?t=` is exact and `positionPrevious` is the same function at `previousTime`. Diameter 1 to 4 mm, mostly small; rise 0.18 to 0.28 m/s, bigger ones faster; wobble and spread grow with height; size grows very slightly; gone at the surface. Look: bright rim and dark centre from Fresnel and the lamp, not a white dot and not `transmission`.
+- [ ] **Step 4:** Bubbles: one instanced draw for all sources, each bubble's position a pure function of time and its seeded attributes, so `?t=` is exact and `positionPrevious` is the same function at `previousTime`. Diameter 2 to 16 mm: many small, some medium, a few big; irregular bursts and lulls, with a different rhythm for each source; rise 0.18 to 0.32 m/s, bigger ones faster and flattened, with a gentle squash and stretch; gone at the surface. Look: bright rim and dark centre from Fresnel and the lamp, not a white dot and not `transmission`.
 - [ ] **Step 5:** Specks: fine drifting particles, rare at clarity 1 and thick at 0, moving slowly in seeded currents and lifted near a column.
-- [ ] **Step 6:** Ripples: seeded soft pushes inside each column's radius, scaled by `rate`. Total surface height stays under about 4 mm, and `?t=` stays deterministic.
+- [ ] **Step 6:** Ripples: seeded soft pushes inside each column's radius, scaled by `rate`. Big bubbles make a visible soft ring. Total surface height stays under about 5 mm, and `?t=` stays deterministic.
 - [ ] **Step 7:** Shots of 130 and 60 cm on both backends, at `t=14` and `t=14.2`, plus murky. Expected: columns read as rising air at a glance, sit behind the fish, and appear in the side mirrors. Commit `feat: bubblers and drifting specks`.
+
+### Task 16: Window and moving sun
+
+Added at the owner's request during the build. Runs after Tasks 5 and 15 are merged, and before Task 6.
+
+**Files:** Create `src/sim/dayCycle.ts`, `src/scene/window.ts`, `src/scene/sun.ts`. Modify `src/decor/glass.ts`, `src/scene/tankScene.ts`, `src/renderer/quality.ts`, `AGENTS.md` (as the spec's Constraints say). Test `tests/dayCycle.test.ts`.
+
+**Interfaces, produces:**
+- `DAY_SECONDS = 600`, `EVENING_SECONDS = 180`, `CYCLE_START = 150`
+- `SunState = { azimuth: number; elevation: number; strength: number; warmth: number; daylight: number }`: radians in air (azimuth 0 is straight through the window, positive toward +x), the rest 0 to 1
+- `sunAt(seconds: number, out: SunState): SunState`, where `seconds` counts from sunrise and any value is wrapped into the cycle; writes into `out`
+- `createBackWindow(d: TankDims): { material: NodeMaterial; update(sun: SunState): void; dispose(): void }`
+- `createSun(d: TankDims, quality: Quality): { light: SpotLight; update(sun: SunState): void; dispose(): void }`
+- `Quality` gains `sunShadowMap: number` (512, 1024, 2048)
+- URL: `?sun=<0..1>` pins the sun to that fraction of the day; `?sun=night` pins the middle of the evening
+
+- [ ] **Step 1: Failing tests**
+
+```ts
+const at = (s: number) => sunAt(s, { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 });
+test('the sun crosses the window during the day', () => {
+  expect(at(60).azimuth).toBeLessThan(0); expect(at(300).azimuth).toBeCloseTo(0, 1); expect(at(540).azimuth).toBeGreaterThan(0);
+  expect(at(300).elevation).toBeGreaterThan(at(60).elevation);
+  expect(at(300).strength).toBeGreaterThan(0.9); expect(at(30).warmth).toBeGreaterThan(at(300).warmth);
+});
+test('evening has no sun', () => { expect(at(690).strength).toBe(0); expect(at(690).daylight).toBeLessThan(0.2); });
+test('nothing jumps, even where the cycle repeats', () => {
+  for (let s = 0; s < 2 * (DAY_SECONDS + EVENING_SECONDS); s++) for (const k of ['strength', 'warmth', 'daylight'] as const)
+    expect(Math.abs(at(s + 1)[k] - at(s)[k])).toBeLessThan(0.02);
+});
+test('direction only jumps while the sun is off', () => {
+  for (let s = 0; s < 1560; s++) if (at(s).strength > 0) expect(Math.abs(at(s + 1).azimuth - at(s).azimuth)).toBeLessThan(0.02);
+});
+```
+
+- [ ] **Step 2:** Implement `dayCycle.ts` (no three.js). Azimuth about -0.9 to 0.9 rad, elevation about 0.25 to 0.8 rad.
+- [ ] **Step 3:** Window view. Draw it in the back pane's own material, not as geometry behind the tank, so the water tint measures only the path inside the water and the mirrors show it correctly: refract the view ray into air at the pane, intersect a wall plane about 1 m behind, and evaluate a soft-edged window (two by two panes, bright sky with a soft sun glow where `SunState` puts it) on a darker blurred wall. Add slight static waviness of the glass and a slow shimmer. It must read as a window at a glance and never compete with the fish.
+- [ ] **Step 4:** Sun light. A `SpotLight` far enough out for near-parallel rays, placed along the sun's direction after refraction into water, so beams, patch and shadows agree. Its `map` holds the window-bar mask, soft-edged, in the light's own projection, so light is black outside the window. It is on `LAYER_SHAFTS` too. Shadow map updated once per frame, and skipped while `strength` is 0.
+- [ ] **Step 5:** Environment and water scatter follow `daylight`, so evening is dim and blue, with the lamp clearly the main light.
+- [ ] **Step 6:** Shots at `sun=0.1, 0.25, 0.5, 0.9` and `night`, plus murky and 60 cm, on both backends. Expected: the barred patch moves from one side to the other, shadows point toward the viewer, and night looks calm rather than broken. Report the frame-time cost of the second shadow. Commit `feat: window and moving sun`.
+
+### Task 17: Water reacts to the mouse
+
+Added at the owner's request during the build. Runs after Tasks 5 and 15 are merged, beside Task 16, and before Task 6.
+
+**Files:** Create `src/sim/stir.ts`, `src/ui/pointer.ts`. Modify `src/water/ripples.ts`, `bubbles.ts`, `specks.ts`, the plant material, `src/scene/tankScene.ts`, `src/main.ts`. Test `tests/stir.test.ts`.
+
+**Interfaces, produces:**
+- `trackPointer(canvas: HTMLCanvasElement): { x: number; y: number; inside: boolean; clicks: number; dispose(): void }` in `src/ui` (canvas coordinates, -1 to 1; no three.js)
+- `StirState = { x: number; y: number; z: number; vx: number; vy: number; strength: number; tap: number }` (metres, m/s, 0 to 1; `tap` counts clicks)
+- `createStir(d: TankDims): { state: StirState; previous: StirState; step(dt: number, target: { x: number; y: number; z: number } | null, clicks: number): void }`
+- `createRipples(...)` result gains `stir(s: StirState): void`
+
+- [ ] **Step 1: Failing tests**
+
+```ts
+const dt = 1 / 60, d = tankDims(130);
+test('a still or absent pointer leaves the water alone', () => {
+  const s = createStir(d);
+  for (let i = 0; i < 300; i++) s.step(dt, { x: 0.1, y: 0.4, z: 0 }, 0); expect(s.state.strength).toBeLessThan(0.01);
+  for (let i = 0; i < 300; i++) s.step(dt, null, 0); expect(s.state.strength).toBeLessThan(0.01);
+});
+test('faster movement stirs more, never above 1, and settles within 3 s', () => {
+  const run = (v: number) => { const s = createStir(d); for (let i = 0; i < 30; i++) s.step(dt, { x: -0.3 + v * i * dt, y: 0.4, z: 0 }, 0); return s; };
+  const slow = run(0.1), fast = run(0.8);
+  expect(fast.state.strength).toBeGreaterThan(slow.state.strength); expect(run(50).state.strength).toBeLessThanOrEqual(1);
+  for (let i = 0; i < 180; i++) fast.step(dt, null, 0); expect(fast.state.strength).toBeLessThan(0.05);
+});
+test('coming back in elsewhere is not a huge swipe', () => {
+  const s = createStir(d); for (let i = 0; i < 60; i++) s.step(dt, { x: -0.6, y: 0.4, z: 0 }, 0);
+  for (let i = 0; i < 60; i++) s.step(dt, null, 0); s.step(dt, { x: 0.6, y: 0.4, z: 0 }, 0); expect(s.state.strength).toBeLessThan(0.1);
+});
+```
+
+- [ ] **Step 2:** Implement `stir.ts` (fixed step, smoothed velocity, no three.js) and `pointer.ts`.
+- [ ] **Step 3:** Map the cursor into the tank: over the surface strip, use the point where the view ray meets the surface; below it, a plane at mid-depth. In both cases the surface ripples above that point.
+- [ ] **Step 4:** Ripples: a soft moving push shaped by `stir`, at most about 5 mm, and one round drop per click. Reflections, light patterns and shafts respond by themselves.
+- [ ] **Step 5:** Bubbles, specks and plant leaves near the point lean along the movement and ease back. Use uniforms only, with last frame's values for `positionPrevious`.
+- [ ] **Step 6:** With `?t=` the pointer is ignored, so screenshots stay exact. `?stir=demo` plays one fixed sweep and a click, for screenshots.
+- [ ] **Step 7:** Shots of the demo sweep at four moments on both backends. Expected: a wake on the surface and light lines bending on the gravel below, calm again 3 s later. Commit `feat: water reacts to the mouse`.
 
 ### Task 6: Post pipeline, and matching the reference
 
@@ -241,7 +321,7 @@ test('air stones: one in the small tank, two in bigger ones, clear of decor and 
 - [ ] **Step 1:** Build the order in `AGENTS.md` section 8, copying `webgpu_postprocessing_ao` (r188): pre-pass, GTAO through `builtinAOContext`, beauty, half-resolution shafts blurred and added, `traa` (or `taau` on `low`). `?view=velocity|ao|normal|shafts` shows one buffer.
 - [ ] **Step 2:** Mirror surfaces animate without moving vertices, so TRAA may smear them. Compare frames at `t=14` and `t=14.5`; if ripples ghost, write zero velocity and tighten the mirror's contribution before accepting.
 - [ ] **Step 3:** Compile all passes before the first visible frame.
-- [ ] **Step 4:** Tune light, tint and shafts against `target-130cm-blue.png` and `murky-dim-130cm-blue.png`. Judge colour, contrast and mood only, not shapes.
+- [ ] **Step 4:** With `sun=0.25`, tune light, tint and shafts against `target-130cm-blue.png` and `murky-dim-130cm-blue.png`. Judge colour, contrast and mood only, not shapes.
 - [ ] **Step 5:** Record frame time, draw calls and triangles for `high` and `low` in `docs/performance.md`. If `high` is already under 40 fps, lower side mirror resolution to 0.5 before continuing.
 - [ ] **Step 6:** Commit `feat: post pipeline and first light match`. Show the owner the running scene beside the reference.
 
