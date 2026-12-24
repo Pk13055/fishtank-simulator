@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { createAngelfishInspector } from './fish/angelfishInspector';
 import { loadAngelfish } from './fish/angelfishModel';
+import { SPECIES } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { getQuality, pickTier } from './renderer/quality';
@@ -31,25 +32,17 @@ const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
 
 const message = createMessage();
+/** Says that the tank could not be loaded, naming the file if one failed, and passes the error on. */
+function fail(error: unknown, file?: string): never {
+  message.show(`Couldn't load the tank. Reload to try again.${file ? `\n${file}` : ''}`);
+  throw error;
+}
 message.show('Loading the tank…');
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
 const angelfish = await loadAngelfish(assets, (fraction) =>
   message.show(`Loading the tank… ${Math.round(fraction * 100)}%`),
-).catch((error: Error) => {
-  // The loader's message ends with the file name.
-  message.show(`Couldn't load the tank. Reload to try again.\n${error.message.split(' ').at(-1)}`);
-  throw error;
-});
+).catch((error: unknown) => fail(error, `assets/${SPECIES.angelfish.asset}.glb`));
 assets.dispose();
-
-const inspecting = params.get('inspect') === 'angelfish';
-const tank = inspecting
-  ? createAngelfishInspector(renderer, angelfish, params)
-  : createTankScene({
-      renderer,
-      quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
-      settings: parseSettings(params),
-    });
 
 /** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
 function resize(): void {
@@ -65,15 +58,27 @@ const frozenParam = params.get('t');
 const frozenAt = frozenParam ? Number(frozenParam) : NaN;
 const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
 let frozenTime = 0;
-if (frozen) {
-  const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
-  for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS);
-  frozenTime = steps * STEP_SECONDS;
-}
 
-await renderer.compileAsync(tank.scene, tank.camera);
-// The fish is not in the tank yet; compile it now so adding it never stalls a frame.
-if (!inspecting) await renderer.compileAsync(angelfish, tank.camera, tank.scene);
+/** The scene to show, run up to the frozen time if there is one, with its shaders compiled. */
+async function prepareScene() {
+  const tank =
+    params.get('inspect') === 'angelfish'
+      ? createAngelfishInspector(renderer, angelfish, params)
+      : createTankScene({
+          renderer,
+          quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
+          settings: parseSettings(params),
+          angelfish,
+        });
+  if (frozen) {
+    const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
+    for (let i = 0; i < steps; i++) tank.step(STEP_SECONDS);
+    frozenTime = steps * STEP_SECONDS;
+  }
+  await renderer.compileAsync(tank.scene, tank.camera);
+  return tank;
+}
+const tank = await prepareScene().catch((error: unknown) => fail(error));
 
 const stats: NonNullable<Window['__stats']> = { backend: isWebGPU ? 'webgpu' : 'webgl2', drawCalls: 0, triangles: 0, mirrorRenders: 0 };
 window.__stats = stats;

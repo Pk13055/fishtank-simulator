@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { createAssetLoader } from '../renderer/assets';
+import { SPECIES } from './species';
 
 /**
  * Loads the angelfish built by `tools/blender/angelfish.py`: 1 unit long, centred, head toward +x,
@@ -14,7 +15,7 @@ export async function loadAngelfish(
   assets: ReturnType<typeof createAssetLoader>,
   onProgress?: (fraction: number) => void,
 ): Promise<THREE.Group> {
-  const gltf = await assets.load('angelfish', onProgress);
+  const gltf = await assets.load(SPECIES.angelfish.asset, onProgress);
   gltf.scene.traverse((object) => {
     // GLTFLoader multiplies a `color` attribute into the base colour, which would paint the masks on.
     if (object instanceof THREE.Mesh) (object.material as THREE.MeshStandardMaterial).vertexColors = false;
