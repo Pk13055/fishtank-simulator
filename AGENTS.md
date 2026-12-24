@@ -1,6 +1,8 @@
 # AGENTS.md
 
-Rules for coding agents (and humans) working on FishTank Simulator: a desktop browser game that renders one aquarium with near-photoreal water, light and fish, and gentle, slightly stylised motion.
+Rules for coding agents (and humans) working on FishTank Simulator: a desktop browser game that plays like the original Feeding Frenzy (2004), set in open ocean, with near-photoreal water, light and fish.
+
+**[GAMEPLAY.md](GAMEPLAY.md) defines the game. This file defines how to build and render it.** On what the player can do or see, GAMEPLAY.md wins. On stack, shaders and performance, this file wins.
 
 Read this file fully before writing code. Where a rule says **must** or **never**, treat it as a hard constraint. Where it says **default**, you may deviate if you state why in the PR.
 
@@ -9,8 +11,8 @@ Facts in this file were checked against three.js r188 source, the official migra
 ## 1. Scope
 
 - Desktop only: Chrome, Edge, Safari 26+, Firefox, with mouse and keyboard. Do not add touch controls, mobile quality tiers or mobile layout work unless asked.
-- One enclosed scene: a glass tank, water, substrate, plants, decor, fish, one key light. The budget goes to water, light and fish, not to world size.
-- Visual target: physically based materials and lighting that read as a photograph of a real tank. Motion is calm: fish swim, plants sway, the surface ripples, light shafts drift. No cartoon shading, no exaggerated squash and stretch.
+- One side-on underwater scene per stage: open water, seabed, reef, plants, fish, one key light. There is no glass tank. The playfield is about two screens wide, so the budget still goes to water, light and fish, not to world size.
+- Visual target: physically based materials and lighting that read as underwater photography. The scenery is calm: plants sway, the surface ripples, light shafts drift. The player, prey and predators move at arcade speed. No cartoon shading, no exaggerated squash and stretch. Gameplay readability beats realism (GAMEPLAY.md section 11).
 - Performance target (default, not yet measured on real hardware): 60 fps at 1440p on a mid-range discrete GPU, and a stable 30 fps or better on recent integrated graphics at the low tier.
 
 ## 2. Stack
@@ -89,30 +91,30 @@ await beautyPass.compileAsync(renderer);
 
 ## 5. Scene and lighting
 
-- Units are metres. A 60 cm tank is `0.6` wide. Physically based falloff, fog and depth of field only look right at real scale.
-- Lighting recipe: one shadow-casting `SpotLight` above the tank as the key, an HDR environment (`scene.environment` through `PMREMGenerator`) for reflections and fill, and nothing else by default. Three dynamic lights is the ceiling.
+- Units are metres, with a view about 4 m tall as the default. Physically based falloff, fog and depth of field only look right at a consistent scale. Animal sizes are set for play, not by real length (GAMEPLAY.md section 11).
+- Lighting recipe: one shadow-casting `SpotLight` high above the playfield as the sun, with a narrow cone and `decay = 0`, as the key, an HDR environment (`scene.environment` through `PMREMGenerator`) for reflections and fill, and nothing else by default. Three dynamic lights is the ceiling.
 - The key light **must** be a `SpotLight`. `VolumeNodeMaterial` (light shafts) is lit only by point, spot and rect area lights, and `SpotLight.map` is the hook for caustics.
 - Since r188, `AmbientLight` and `HemisphereLight` also add specular reflections, and ambient occlusion is multi-bounce (weaker on bright surfaces). Tutorials and screenshots from before r188 will not match. Prefer the environment map over an ambient light.
-- Shadow map 2048 for the key light at high tier, 1024 at low. Fit `shadow.camera.near` / `far` tightly to the tank. Since r183 most bias values are unnecessary, so start at zero.
+- Shadow map 2048 for the key light at high tier, 1024 at low. Fit `shadow.camera.near` / `far` tightly to the playfield. Since r183 most bias values are unnecessary, so start at zero.
 - Static objects set `matrixAutoUpdate = false` and call `updateMatrix()` once. If you later edit `matrix` by hand, also set `matrixWorldNeedsUpdate = true` (required since r185).
 
-## 6. Water, glass and caustics
+## 6. Water and caustics
 
 Build order, each step shippable on its own:
 
-1. **Glass and water volume.** `MeshPhysicalNodeMaterial` with `transmission: 1`, real IOR (glass 1.5, water 1.333), `thickness`, and `attenuationColor` / `attenuationDistance` for the blue-green depth tint. Reference: `webgpu_loader_gltf_transmission`, `webgpu_materials_transmission`.
-2. **Surface ripples.** A heightfield simulation on the GPU. Default implementation: two half-float `RenderTarget`s ping-ponged with a `QuadMesh` and a TSL fragment node. This runs identically on both backends. A compute-shader version (`webgpu_compute_water`) is allowed as a WebGPU-only upgrade, but that official example refuses to run on the WebGL 2 backend, so it cannot be the only path.
+1. **Water volume.** The camera is underwater, so the volume is depth-based absorption and fog (red fades first, then green), not a transmissive box. Keep the `z = 0` gameplay plane clear of it. Use `MeshPhysicalNodeMaterial` transmission (water IOR 1.333) only for bubbles, jellyfish and similar small objects. Reference: `webgpu_loader_gltf_transmission`, `webgpu_materials_transmission`.
+2. **Surface ripples.** Seen from below, and only when the surface is in view, but always needed to drive caustics. A heightfield simulation on the GPU. Default implementation: two half-float `RenderTarget`s ping-ponged with a `QuadMesh` and a TSL fragment node. This runs identically on both backends. A compute-shader version (`webgpu_compute_water`) is allowed as a WebGPU-only upgrade, but that official example refuses to run on the WebGL 2 backend, so it cannot be the only path.
 3. **Caustics.** Derive a caustic intensity texture from the heightfield each frame, render it to a `RenderTarget`, and assign that texture to `keyLight.map`. Every lit surface then receives caustics, and fish still cast real shadows.
 4. **Light shafts.** `VolumeNodeMaterial` on a box filling the water, rendered in its own half-resolution pass on its own layer, dithered with `bayer16`, blurred and added. Reference: `webgpu_volume_caustics`.
 5. **Refraction of the scene through the surface**, if transmission alone is not enough: `viewportSharedTexture` with a distorted UV and a depth test. Reference: `webgpu_backdrop_water`.
 
-Known trap, found by test on r188: `material.castShadowNode` on the water surface (the technique in `webgpu_caustics`) is **not** suitable for the tank. The shadow map keeps only the caster nearest the light, so a water surface that casts coloured shadows erases every fish and plant shadow below it. Use `castShadowNode` only for small isolated transmissive objects.
+Known trap, found by test on r188: `material.castShadowNode` on the water surface (the technique in `webgpu_caustics`) is **not** suitable here. The shadow map keeps only the caster nearest the light, so a water surface that casts coloured shadows erases every fish and plant shadow below it. Use `castShadowNode` only for small isolated transmissive objects.
 
 Algorithm reference for the ripple and caustics maths: https://github.com/jeantimex/webgpu-water (MIT, after Evan Wallace's WebGL water; 256² heightfield, 1024² caustics). It is raw WebGPU and WGSL, not three.js. Port the maths to TSL, do not copy its pipeline code, and keep its licence notice next to any ported function.
 
 ## 7. Fish, plants and animation
 
-- Draw every repeated thing as instances: one draw call per species, per plant type, per rock type. **Never** create one `Mesh` per fish. Use `InstancedMesh`, or a `Mesh` with `count` set and per-instance buffer attributes. Use `BatchedMesh` for many different static geometries sharing a material.
+- The player fish is its own mesh, the one hero asset. Draw every repeated thing as instances: one draw call per species, per plant type, per rock type. **Never** create one `Mesh` per fish. Use `InstancedMesh`, or a `Mesh` with `count` set and per-instance buffer attributes. Use `BatchedMesh` for many different static geometries sharing a material.
 - Fish body motion (the travelling S-wave) and plant sway are vertex animation in the material's `positionNode`, driven by time uniforms and per-instance attributes (phase, speed, size). No skeletons for fish unless a hero close-up needs one.
 - When `positionNode` moves vertices, **must** also:
   - rotate or recompute `normalLocal` to match, or lighting swims across the body;
@@ -150,7 +152,7 @@ Default order, one `RenderPipeline`:
 
 ## 10. Performance and memory
 
-Starting budgets per frame at high tier. The light and pixel-ratio limits come from published three.js guidance. The draw-call and triangle figures are placeholders chosen for a single small scene, not measurements, so replace them with measured numbers once a scene exists:
+Starting budgets per frame at high tier. The light and pixel-ratio limits come from published three.js guidance. The draw-call and triangle figures are placeholders chosen for a single stage, not measurements, so replace them with measured numbers once a scene exists:
 
 | Item | Budget |
 |---|---|
@@ -199,8 +201,9 @@ src/
   renderer/          renderer setup, pipeline, quality tiers
   water/             ripple sim, surface material, caustics, volume
   fish/              species definitions, instanced material, behaviour
-  flora/  decor/     plants, substrate, rocks, glass
-  sim/               fixed-timestep loop, seeded RNG, game state (no three.js imports)
+  flora/  decor/     plants, seabed, reef, oysters, mines
+  sim/               fixed-timestep loop, seeded RNG, game rules, stage data, tuning.ts (no three.js imports)
+  content/           strings.ts: names, stage titles, fish facts
   ui/                DOM overlay (no three.js imports)
 public/assets/       .glb, .ktx2, .hdr
 ```
@@ -217,6 +220,8 @@ public/assets/       .glb, .ktx2, .hdr
 - Screenshots (before and after) attached at the same camera and the same simulation time. Use the fixed timestep and the seed to make frames reproducible.
 
 ## 15. Prior art
+
+Rendering references only. Neither aquarium game is a gameplay reference.
 
 - Aquarius, a three.js aquarium game with 112 species and water chemistry: https://discourse.threejs.org/t/95698
 - Fish Tank Plus, a reef with a head-tracked window effect: https://discourse.threejs.org/t/95684
