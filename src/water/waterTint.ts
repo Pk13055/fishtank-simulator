@@ -9,16 +9,24 @@ const SIGMA_MURKY = new Vector3(2.0, 1.4, 2.4);
 /** Linear colour that a very long path through water fades to, before the lamp scales it. */
 const SCATTER_CLEAR = new Vector3(0.012, 0.115, 0.17);
 const SCATTER_MURKY = new Vector3(0.075, 0.125, 0.045);
+/** From this clarity up the water counts as clear for what is seen through it: the backing and the window. */
+export const CLEAR_VIEW_CLARITY = 0.75;
 /** Factor on the scatter colour with the lamp off and at full strength. */
 const SCATTER_LAMP_OFF = 0.45;
 const SCATTER_LAMP_FULL = 1.9;
+/** Factor on the scatter colour in the dark of the evening; at full daylight it is 1. */
+const SCATTER_EVENING = 0.25;
+/** Factor on the scatter colour at full sun: a slightly deeper blue, against which the beams stand out. */
+const SCATTER_SUNLIT = 0.9;
 
 export type WaterTint = {
   fogNode: Node;
-  /** The colour the water fades to, which follows clarity and lamp. */
+  /** The colour the water fades to, which follows clarity, lamp and daylight. */
   colourNode: Node<'vec3'>;
   clarityNode: Node<'float'>;
   update(s: Settings): void;
+  /** Sets how light it is outside the tank and how strongly the sun shines in, both 0 to 1. */
+  setDaylight(daylight: number, sunStrength: number): void;
 };
 
 /**
@@ -39,6 +47,10 @@ export function createWaterTint(d: TankDims): WaterTint {
   const path = positionWorld.distance(cameraPosition).mul(behindPane).div(max(cameraPosition.z.sub(positionWorld.z), 1e-4));
   const transmittance = exp(vec3(sigma).mul(path).negate());
 
+  const lampLit = new Vector3();
+  let daylightScale = 1;
+  const applyScatter = () => scatter.value.copy(lampLit).multiplyScalar(daylightScale);
+
   return {
     fogNode: vec4(mix(vec3(scatter), output.rgb, transmittance), output.a),
     colourNode: vec3(scatter),
@@ -47,7 +59,13 @@ export function createWaterTint(d: TankDims): WaterTint {
       clarity.value = s.clarity;
       sigma.value.lerpVectors(SIGMA_MURKY, SIGMA_CLEAR, s.clarity);
       const lampScale = SCATTER_LAMP_OFF + (SCATTER_LAMP_FULL - SCATTER_LAMP_OFF) * s.lamp;
-      scatter.value.lerpVectors(SCATTER_MURKY, SCATTER_CLEAR, s.clarity).multiplyScalar(lampScale);
+      lampLit.lerpVectors(SCATTER_MURKY, SCATTER_CLEAR, s.clarity).multiplyScalar(lampScale);
+      applyScatter();
+    },
+    setDaylight(daylight, sunStrength) {
+      daylightScale =
+        (SCATTER_EVENING + (1 - SCATTER_EVENING) * daylight) * (1 + (SCATTER_SUNLIT - 1) * sunStrength);
+      applyScatter();
     },
   };
 }

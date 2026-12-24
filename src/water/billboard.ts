@@ -1,15 +1,17 @@
 // Small round things in the water (bubbles, specks): flat squares turned to face whichever camera draws them.
 import { cameraPosition, cameraProjectionMatrix, cos, cross, float, max, positionGeometry, renderGroup, screenSize, sin, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { DEFAULT_FILL } from '../scene/lamp';
 
-/** How brightly the lamp lights the water now, 1 at the default strength. It follows the scene's fill light. */
-export function lampLightNode(): THREE.Node<'float'> {
+/**
+ * How brightly bubbles and specks are lit now, 1 by the lamp at its default strength with no time of day. The
+ * tank scene keeps it in `scene.userData.billboardLight`.
+ */
+export function billboardLightNode(): THREE.Node<'float'> {
   // In the render group, so that it also reaches objects that have not otherwise changed.
   return uniform(1)
-    .setName('billboardLamp')
+    .setName('billboardLight')
     .setGroup(renderGroup)
-    .onRenderUpdate(({ scene }) => scene!.environmentIntensity / DEFAULT_FILL);
+    .onRenderUpdate(({ scene }) => scene!.userData.billboardLight as number);
 }
 
 /** The square every billboard instance is drawn with: its corners are at -1 and 1 in x and y. */

@@ -9,7 +9,7 @@ Facts in this file were checked against three.js r188 source, the official migra
 ## 1. Scope
 
 - Desktop only: Chrome, Edge, Safari 26+, Firefox, with mouse and keyboard. Do not add touch controls, mobile quality tiers or mobile layout work unless asked.
-- One enclosed scene: a glass tank, water, substrate, plants, decor, fish, one key light. The budget goes to water, light and fish, not to world size.
+- One enclosed scene: a glass tank, water, substrate, plants, decor, fish, one key light, and a window behind the tank with the sun in it. The budget goes to water, light and fish, not to world size.
 - Visual target: physically based materials and lighting that read as a photograph of a real tank. Motion is calm: fish swim, plants sway, the surface ripples, light shafts drift. No cartoon shading, no exaggerated squash and stretch.
 - Performance target (default, not yet measured on real hardware): 60 fps at 1440p on a mid-range discrete GPU, and a stable 30 fps or better on recent integrated graphics at the low tier.
 
@@ -90,10 +90,10 @@ await beautyPass.compileAsync(renderer);
 ## 5. Scene and lighting
 
 - Units are metres. A 60 cm tank is `0.6` wide. Physically based falloff, fog and depth of field only look right at real scale.
-- Lighting recipe: one shadow-casting `SpotLight` above the tank as the key, an HDR environment tinted to match the water (`scene.environment` through `PMREMGenerator`) for reflections and fill, and nothing else by default. The environment gives soft blue fill and **must** show no recognisable room, which would look wrong underwater. Three dynamic lights is the ceiling.
+- Lighting recipe: one shadow-casting `SpotLight` above the tank as the key, a second shadow-casting `SpotLight` as the sun through the window behind the tank, an HDR environment tinted to match the water (`scene.environment` through `PMREMGenerator`) for reflections and fill, and nothing else by default. The environment gives soft blue fill and **must** show no recognisable room, which would look wrong underwater. Three dynamic lights is the ceiling, two of them casting shadows.
 - The key light **must** be a `SpotLight`. `VolumeNodeMaterial` (light shafts) is lit only by point, spot and rect area lights, and `SpotLight.map` is the hook for caustics.
 - Since r188, `AmbientLight` and `HemisphereLight` also add specular reflections, and ambient occlusion is multi-bounce (weaker on bright surfaces). Tutorials and screenshots from before r188 will not match. Prefer the environment map over an ambient light.
-- Shadow map 2048 for the key light at high tier, 1024 at low. Fit `shadow.camera.near` / `far` tightly to the tank. Since r183 most bias values are unnecessary, so start at zero.
+- Shadow map 2048 for the key light at high tier, 1024 at low. The sun's is 1024 on `high`, 2048 on `ultra` and 512 on `low`. Fit `shadow.camera.near` / `far` tightly to the tank. Since r183 most bias values are unnecessary, so start at zero.
 - Static objects set `matrixAutoUpdate = false` and call `updateMatrix()` once. If you later edit `matrix` by hand, also set `matrixWorldNeedsUpdate = true` (required since r185).
 
 ## 6. Water, glass and caustics
@@ -156,7 +156,7 @@ Starting budgets per frame at high tier. The light and pixel-ratio limits come f
 |---|---|
 | Draw calls (`renderer.info.render.drawCalls`) | 300 or fewer |
 | Triangles | 1.5 million or fewer |
-| Dynamic lights | 3 or fewer, 1 casting shadows |
+| Dynamic lights | 3 or fewer, 2 casting shadows (key and sun) |
 | Pixel ratio | capped at 2 |
 | Render passes over the full scene | 2 (pre-pass, beauty) plus shadows and mirrors |
 
@@ -175,6 +175,7 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=` and stored in setti
 |---|---|---|---|
 | Scene resolution scale | 0.67 + TAAU | 1.0 | 1.0 |
 | Key shadow map | 1024 | 2048 | 4096 |
+| Sun shadow map | 512 | 1024 | 2048 |
 | Ripple heightfield | 128² | 256² | 512² |
 | Light shafts | off | 16 steps, half res | 32 steps, half res |
 | GTAO | off | half res | full res |

@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { bubbleSchedule, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
-import { billboard, createBillboardGeometry, lampLightNode } from './billboard';
+import { billboard, createBillboardGeometry, billboardLightNode } from './billboard';
 
 /** Share by which a bubble has grown when it reaches the surface, as the water above it lessens. */
 const GROWTH = 0.08;
@@ -165,7 +165,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[]): Bubbles {
   const upper = smoothstep(-0.5, 0.9, corner.y);
   const glint = exp(length(corner.sub(vec2(-0.28, 0.42)).mul(vec2(1, 1.5))).pow2().div(0.025).negate());
   const crescent = smoothstep(0.35, 0.62, r).mul(smoothstep(0.82, 0.62, r)).mul(smoothstep(-0.1, -0.65, corner.y));
-  const lit = lampLightNode().mul(mix(float(0.8), float(1.2), varying(current.share)));
+  const lit = billboardLightNode().mul(mix(float(0.8), float(1.2), varying(current.share)));
   const rimColour = mix(vec3(0.3, 0.62, 0.74), vec3(2.1, 2.5, 2.5), upper);
   const body = mix(vec3(0.14, 0.36, 0.45), vec3(0.008, 0.05, 0.08), band);
   material.colorNode = mix(body, rimColour, rim)

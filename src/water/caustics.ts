@@ -53,10 +53,9 @@ import { CAUSTICS_GRID, CAUSTICS_RESOLUTION } from '../renderer/quality';
 import { groundHeight } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
-import type { TankDims } from '../sim/tank';
+import { WATER_INDEX, type TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
 
-const WATER_INDEX = 1.333;
 /**
  * The grid reaches this many times the tank's width and depth, so that lamp rays which pass through the
  * water close to a side still find a pattern. Beyond the glass the ripples are mirrored, as the panes would.

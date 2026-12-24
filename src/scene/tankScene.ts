@@ -5,6 +5,7 @@ import { backgroundColour, createGlass } from '../decor/glass';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
 import type { Quality } from '../renderer/quality';
+import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
 import { bubbleSources, layoutDecor } from '../sim/layout';
 import { createRng } from '../sim/rng';
@@ -14,11 +15,13 @@ import { createBubbles } from '../water/bubbles';
 import { createCaustics } from '../water/caustics';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
-import { createShafts, LAYER_SHAFTS } from '../water/shafts';
+import { createShafts, lampShaftGain, LAYER_SHAFTS } from '../water/shafts';
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
-import { fillLight, LAMP_COLOUR } from './lamp';
+import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createSecondFishStandIn, SECOND_FISH_SPEC } from './standIns';
+import { createSun } from './sun';
+import { createBackWindow } from './window';
 
 /** The camera drifts this far to each side and back once per period. */
 const DRIFT_METRES = 0.01;
@@ -30,6 +33,16 @@ const LAMP_PENUMBRA = 0.25;
 /** Light arriving at the tank floor, straight below the lamp, with the lamp off and at full strength. */
 const LAMP_FLOOR_LIGHT_OFF = 0.5;
 const LAMP_FLOOR_LIGHT_FULL = 9;
+/**
+ * Shares of the lamp's light by the time of day: at full sun, as eyes adjust to it, so that the sun's patch and
+ * beams read, and without sun, so that the evening is dim.
+ */
+const LAMP_SHARE_SUNLIT = 0.3;
+const LAMP_SHARE_UNLIT = 0.5;
+/** Factor on the environment's fill at full sun: light bounced about the sunlit tank, which keeps the near sides readable. */
+const SUNLIT_FILL_GAIN = 1.1;
+/** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */
+const SUN_ON_BILLBOARDS = 0.6;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
 
@@ -72,6 +85,8 @@ export function createTankScene(ctx: {
   renderer: THREE.WebGPURenderer;
   quality: Quality;
   settings: Settings;
+  /** Seconds after sunrise to hold the sun at, or null to let the day run with the simulation. */
+  sunPin: number | null;
   /** The loaded angelfish model; disposing the tank frees its textures, which three uploads again if reused. */
   angelfish: THREE.Group;
 }): TankScene {
@@ -111,7 +126,8 @@ export function createTankScene(ctx: {
   const sources = bubbleSources(ctx.settings.size);
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
   const mirrors = createMirrors(d, camera, ripples, ctx.quality);
-  const glass = createGlass(d, waterTint, ctx.quality.sideMirrors);
+  const backWindow = createBackWindow(d, waterTint);
+  const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
   contents.add(glass, createDecorStandIns(decor, d), keyLight);
@@ -140,9 +156,39 @@ export function createTankScene(ctx: {
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
   keyLight.map = caustics.texture;
   keyLight.layers.enable(LAYER_SHAFTS);
-  const shafts = createShafts(d, ctx.quality.shaftSteps, keyLight);
+  // The sun is aimed anew each frame, so it stays out of the static objects above.
+  const sun = createSun(d, ctx.quality);
+  scene.add(sun.light, sun.light.target);
+  const lampGain = new THREE.Vector3();
+  const shafts = createShafts(d, ctx.quality.shaftSteps, [
+    { light: keyLight, gain: lampGain },
+    { light: sun.light, gain: sun.shaftGain },
+  ]);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   let settings = ctx.settings;
+
+  // Everything that follows the time of day.
+  const sunState: SunState = { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 };
+  /** Sets the light that depends on both the settings and the time of day. */
+  const applyDaylight = () => {
+    const lampShare = THREE.MathUtils.lerp(LAMP_SHARE_UNLIT, LAMP_SHARE_SUNLIT, sunState.strength);
+    const fillGain = THREE.MathUtils.lerp(1, SUNLIT_FILL_GAIN, sunState.strength);
+    const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
+    // Inverse-square falloff, so every tank size gets the same light on its floor.
+    keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
+    mirrors.setLamp(settings.lamp * lampShare);
+    scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
+    scene.userData.billboardLight =
+      (fillLight(settings.lamp) / DEFAULT_FILL) * lampShare +
+      SUN_ON_BILLBOARDS * sunState.strength;
+    waterTint.setDaylight(sunState.daylight, sunState.strength);
+  };
+  const setTimeOfDay = (time: number) => {
+    sunAt(ctx.sunPin ?? CYCLE_START + time, sunState);
+    sun.update(sunState);
+    backWindow.update(sunState, time);
+    applyDaylight();
+  };
 
   const tank: TankScene = {
     scene,
@@ -161,6 +207,7 @@ export function createTankScene(ctx: {
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
+      setTimeOfDay(time);
       caustics.update(settings, time);
       bubbles.update(time, drawnTime ?? time);
       specks.update(time, drawnTime ?? time);
@@ -168,14 +215,11 @@ export function createTankScene(ctx: {
     },
     applySettings(s) {
       settings = s;
-      shafts.setLamp(s.lamp);
+      lampGain.setScalar(lampShaftGain(d, lampHeight, s.lamp));
+      sun.setClarity(s.clarity);
       waterTint.update(s);
       specks.applySettings(s);
-      const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, s.lamp);
-      // Inverse-square falloff, so every tank size gets the same light on its floor.
-      keyLight.intensity = floorLight * lampHeight * lampHeight;
-      mirrors.setLamp(s.lamp);
-      scene.environmentIntensity = fillLight(s.lamp);
+      applyDaylight();
     },
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();
@@ -191,6 +235,8 @@ export function createTankScene(ctx: {
       angelfish.dispose();
       mirrors.dispose();
       shafts.dispose();
+      sun.dispose();
+      backWindow.dispose();
       caustics.dispose();
       ripples.dispose();
       bubbles.dispose();
@@ -205,5 +251,6 @@ export function createTankScene(ctx: {
     },
   };
   tank.applySettings(ctx.settings);
+  setTimeOfDay(0);
   return tank;
 }

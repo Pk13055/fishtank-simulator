@@ -3,7 +3,7 @@ import { abs, cameraPosition, color, clamp, dot, float, max, positionWorld, refl
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../renderer/quality';
 import { LAMP_COLOUR } from '../scene/lamp';
-import type { TankDims } from '../sim/tank';
+import { WATER_INDEX, type TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
 
 /** Layer of the mirrors themselves, seen by the main camera only. */
@@ -27,7 +27,6 @@ const DISTORTION_EDGE_SHARE = 0.23;
 const RIPPLE_SHADE = 5;
 const RIPPLE_SHADE_MIN = 0.6;
 const RIPPLE_SHADE_MAX = 1.4;
-const WATER_INDEX = 1.333;
 /** The ripples are this much steeper to the Fresnel term, so that the steepest of them let the lamp glint through. */
 const GLINT_STEEPEN = 7;
 /** Brightness of the lamp seen through the surface, at full lamp strength. */

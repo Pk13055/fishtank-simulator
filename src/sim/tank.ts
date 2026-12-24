@@ -18,6 +18,14 @@ export function tankDims(size: TankSize): TankDims {
   return TANK_DIMS[size];
 }
 
+/** Refractive index of water; the air's is 1. */
+export const WATER_INDEX = 1.333;
+
+/** The size of a tank against the 130 cm one, by height: lengths chosen for the 130 cm tank are scaled by it. */
+export function tankScale(d: TankDims): number {
+  return d.height / TANK_DIMS[130].height;
+}
+
 const FOV_DEG = 37;
 
 /** Camera height, distance and look-at height that frame the tank at a 37 degree vertical field of view. */
