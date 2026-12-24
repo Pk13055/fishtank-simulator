@@ -13,17 +13,26 @@ const SCATTER_MURKY = new Vector3(0.075, 0.125, 0.045);
 const SCATTER_LAMP_OFF = 0.45;
 const SCATTER_LAMP_FULL = 1.9;
 
+export type WaterTint = {
+  fogNode: Node;
+  /** The colour the water fades to, which follows clarity and lamp. */
+  colourNode: Node<'vec3'>;
+  clarityNode: Node<'float'>;
+  update(s: Settings): void;
+};
+
 /**
  * Tints everything by the distance it is seen through water: assign `fogNode` to `scene.fogNode`.
  * Only the part of the view ray behind the front pane counts (`waterPath` in `sim/tank.ts`). The ray starts
  * at whichever camera is rendering, so a mirror camera gets its longer path without extra work.
  */
-export function createWaterTint(d: TankDims): { fogNode: Node; update(s: Settings): void } {
+export function createWaterTint(d: TankDims): WaterTint {
   const frontZ = d.depth / 2;
   // In the render group, as three's own fog is: per-object uniforms are not re-uploaded for an unchanged
   // object whose material has no node property, which would leave it with the old tint.
   const sigma = uniform(new Vector3()).setName('waterSigma').setGroup(renderGroup);
   const scatter = uniform(new Vector3()).setName('waterScatter').setGroup(renderGroup);
+  const clarity = uniform(1).setName('waterClarity').setGroup(renderGroup);
 
   const behindPane = max(positionWorld.z.negate().add(frontZ), 0);
   // The floor on the divisor only matters for a point level with the camera, where nothing is in water.
@@ -32,7 +41,10 @@ export function createWaterTint(d: TankDims): { fogNode: Node; update(s: Setting
 
   return {
     fogNode: vec4(mix(vec3(scatter), output.rgb, transmittance), output.a),
+    colourNode: vec3(scatter),
+    clarityNode: clarity,
     update(s) {
+      clarity.value = s.clarity;
       sigma.value.lerpVectors(SIGMA_MURKY, SIGMA_CLEAR, s.clarity);
       const lampScale = SCATTER_LAMP_OFF + (SCATTER_LAMP_FULL - SCATTER_LAMP_OFF) * s.lamp;
       scatter.value.lerpVectors(SCATTER_MURKY, SCATTER_CLEAR, s.clarity).multiplyScalar(lampScale);
