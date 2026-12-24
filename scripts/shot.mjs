@@ -1,4 +1,4 @@
-// Screenshot tool: node scripts/shot.mjs <out.png> "<query>"
+// Screenshot tool: node scripts/shot.mjs <out.png> "<query>" [--size WxH]
 // Serves the game with Vite, renders it in headless Chrome Beta (its own temporary profile),
 // prints window.__stats and exits 1 on any console warning or error.
 import { mkdir, rm } from 'node:fs/promises';
@@ -8,13 +8,16 @@ import puppeteer from 'puppeteer-core';
 import { createServer } from 'vite';
 
 const CHROME = '/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta';
-const WIDTH = 1920;
-const HEIGHT = 1080;
+const DEFAULT_SIZE = '1920x1080';
 const READY_TIMEOUT_MS = 60_000;
 
-const [out, query = ''] = process.argv.slice(2);
-if (!out) {
-  console.error('usage: node scripts/shot.mjs <out.png> "<query>"');
+const args = process.argv.slice(2);
+const sizeAt = args.indexOf('--size');
+const size = sizeAt < 0 ? DEFAULT_SIZE : args.splice(sizeAt, 2)[1];
+const sizeMatch = /^([1-9]\d*)x([1-9]\d*)$/.exec(size ?? '');
+const [out, query = ''] = args;
+if (!out || !sizeMatch) {
+  console.error('usage: node scripts/shot.mjs <out.png> "<query>" [--size WxH]');
   process.exit(2);
 }
 
@@ -42,7 +45,7 @@ try {
     executablePath: CHROME,
     headless: true,
     args: ['--enable-unsafe-webgpu'],
-    defaultViewport: { width: WIDTH, height: HEIGHT },
+    defaultViewport: { width: Number(sizeMatch[1]), height: Number(sizeMatch[2]) },
   });
   const page = await browser.newPage();
   page.on('console', (message) => {

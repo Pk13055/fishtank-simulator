@@ -1,0 +1,39 @@
+import { cameraPosition, exp, max, mix, output, positionWorld, uniform, vec3, vec4 } from 'three/tsl';
+import { Vector3, type Node } from 'three/webgpu';
+import type { Settings } from '../sim/settings';
+import type { TankDims } from '../sim/tank';
+
+/** Extinction per metre of water, per colour channel (linear). */
+const SIGMA_CLEAR = new Vector3(1.1, 0.34, 0.23);
+const SIGMA_MURKY = new Vector3(2.0, 1.4, 2.4);
+/** Linear colour that a very long path through water fades to, before the lamp scales it. */
+const SCATTER_CLEAR = new Vector3(0.012, 0.115, 0.17);
+const SCATTER_MURKY = new Vector3(0.075, 0.125, 0.045);
+/** Factor on the scatter colour with the lamp off and at full strength. */
+const SCATTER_LAMP_OFF = 0.45;
+const SCATTER_LAMP_FULL = 1.9;
+
+/**
+ * Tints everything by the distance it is seen through water: assign `fogNode` to `scene.fogNode`.
+ * Only the part of the view ray behind the front pane counts (`waterPath` in `sim/tank.ts`). The ray starts
+ * at whichever camera is rendering, so a mirror camera gets its longer path without extra work.
+ */
+export function createWaterTint(d: TankDims): { fogNode: Node; update(s: Settings): void } {
+  const frontZ = d.depth / 2;
+  const sigma = uniform(new Vector3()).setName('waterSigma');
+  const scatter = uniform(new Vector3()).setName('waterScatter');
+
+  const behindPane = max(positionWorld.z.negate().add(frontZ), 0);
+  // The floor on the divisor only matters for a point level with the camera, where nothing is in water.
+  const path = positionWorld.distance(cameraPosition).mul(behindPane).div(max(cameraPosition.z.sub(positionWorld.z), 1e-4));
+  const transmittance = exp(vec3(sigma).mul(path).negate());
+
+  return {
+    fogNode: vec4(mix(vec3(scatter), output.rgb, transmittance), output.a),
+    update(s) {
+      sigma.value.lerpVectors(SIGMA_MURKY, SIGMA_CLEAR, s.clarity);
+      const lampScale = SCATTER_LAMP_OFF + (SCATTER_LAMP_FULL - SCATTER_LAMP_OFF) * s.lamp;
+      scatter.value.lerpVectors(SCATTER_MURKY, SCATTER_CLEAR, s.clarity).multiplyScalar(lampScale);
+    },
+  };
+}
