@@ -66,8 +66,13 @@ const ACCELERATION = 0.05;
 const BRAKING = 0.2;
 /** A fish never goes faster than this times the free distance ahead (1/s), so it slows before it has to turn. */
 const APPROACH_RATE = 1.2;
-/** Centres of two fish stay at least this far apart, in multiples of their mean length. Above 1, noses cannot meet. */
+/**
+ * Centres of two fish stay at least this far apart, in multiples of their mean length (above 1, noses cannot meet),
+ * and no closer than their mean height plus the clearance, which is more for tall, short fish.
+ */
 const FISH_GAP = 1.1;
+/** A gap past decor narrower than this many body lengths is no way past. */
+const MIN_PASSAGE = 0.25;
 /** Metres left between a fish's body and the decor, the gravel or the surface. */
 const CLEARANCE = 0.008;
 /** A heading that falls less steeply than this counts as level, which a pitch easing up to 0 has to pass. */
@@ -109,6 +114,7 @@ export function createFishSim(
   const floorAt = (spec: FishSpec, x: number, z: number) =>
     Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight(spec) + CLEARANCE), lowest.get(spec)!);
   const ceiling = (spec: FishSpec) => d.height - Math.max(0.045, halfHeight(spec) + CLEARANCE);
+  // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the surface wins.
   const heightInBand = (spec: FishSpec, x: number, z: number) =>
     Math.min(ceiling(spec), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
   // Half a length, so that the nose of a fish heading straight at the decor stops short of it.
@@ -121,7 +127,8 @@ export function createFishSim(
   for (const spec of specs) {
     let height = 0;
     for (const o of obstacles) {
-      if (Math.abs(o.z) + halfDepth(spec) <= keepOutRadius(o, spec)) height = Math.max(height, keepOutTop(o, spec));
+      const passage = halfDepth(spec) + Math.abs(o.z) - keepOutRadius(o, spec);
+      if (passage <= MIN_PASSAGE * spec.length) height = Math.max(height, keepOutTop(o, spec));
     }
     lowest.set(spec, height);
   }
@@ -208,7 +215,10 @@ export function createFishSim(
   }
 
   function gap(k: number, i: number): number {
-    return (FISH_GAP * (specs[k].length + specs[i].length)) / 2;
+    return Math.max(
+      (FISH_GAP * (specs[k].length + specs[i].length)) / 2,
+      halfHeight(specs[k]) + halfHeight(specs[i]) + CLEARANCE,
+    );
   }
 
   /**

@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { groundHeight, layoutDecor } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
+
+// These simulate minutes to hours of swimming, which takes far longer than the default on a busy machine.
+vi.setConfig({ testTimeout: 120_000 });
 
 const DT = 1 / 60;
 const specs: FishSpec[] = [
@@ -158,4 +161,18 @@ test('a fish moves where its yaw and pitch point, turned like a three.js rotatio
       expect(Math.abs(f.bend)).toBeLessThanOrEqual(1);
     });
   }
+});
+
+test('tall, short fish keep their height apart, not only their length', () => {
+  const tall: FishSpec = { length: 0.07, height: 0.12, cruise: 0.05, maxTurn: 1.5, depthBand: [0.3, 0.7] };
+  let apart = 9;
+  for (let seed = 1; seed <= 5; seed++) {
+    const sim = createFishSim([tall, tall], tankDims(95), layoutDecor(95), createRng(seed));
+    for (let i = 0; i < 18000; i++) {
+      sim.step(DT);
+      const [a, b] = sim.fish;
+      apart = Math.min(apart, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+    }
+  }
+  expect(apart).toBeGreaterThan(tall.height!);
 });
