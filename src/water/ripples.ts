@@ -81,7 +81,7 @@ export function createRipples(
   const courant = uniform(new THREE.Vector2()).setName('rippleCourant');
   const motionKept = uniform(1).setName('rippleMotionKept');
   const levelKept = uniform(1).setName('rippleLevelKept');
-  /** A soft bump rising into the surface, a drop or a part of a column's churn. */
+  /** A soft bump rising into the surface: a drop, or the push of an arriving bubble. */
   const createBump = (name: string) => ({
     centre: uniform(new THREE.Vector2()).setName(`${name}Centre`),
     radius: uniform(1).setName(`${name}Radius`),
@@ -112,7 +112,7 @@ export function createRipples(
   const spreadZ = neighbour(0, -1).add(neighbour(0, 1)).sub(height.mul(2)).mul(courant.y);
   const outlet = bump(vec2(OUTLET_X * d.width, OUTLET_Z * d.depth), float(OUTLET_RADIUS)).mul(outletRise);
   const next = height.add(height.sub(here.g).mul(motionKept)).add(spreadX).add(spreadZ).add(outlet).mul(levelKept);
-  // Drops move both heights, so they displace the water without giving it a speed.
+  // Bumps move both heights, so they displace the water without giving it a speed.
   const lifted = bumps.map((one) => bump(one.centre, one.radius).mul(one.rise)).reduce((sum, one) => sum.add(one));
 
   const material = new THREE.NodeMaterial();
@@ -151,7 +151,7 @@ export function createRipples(
   let time = 0;
   let nextDrop = 0;
   let dropCount = 0;
-  /** Share of a drop's height reached after `share` of its steps: eased in and out. */
+  /** Share of a bump's height reached after `share` of its steps: eased in and out. */
   const risen = (share: number) => share * share * (3 - 2 * share);
 
   // Every bubble that moves the water, by the time in its column's period at which it reaches the surface.
@@ -164,7 +164,7 @@ export function createRipples(
       .sort((a, b) => a.at - b.at),
     /** How many have arrived, counting on through every period. */
     arrived: 0,
-  }));
+  })).filter(({ arrivals }) => arrivals.length > 0);
   let pushCount = 0;
   let bigPushCount = 0;
   /** Starts a push for every bubble that has reached the surface by now. */

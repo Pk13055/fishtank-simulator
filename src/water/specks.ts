@@ -23,6 +23,7 @@ const CURRENT_RATE = 0.13;
 /** Metres per second: how fast specks settle, and how fast one in the middle of a stone's column is lifted. */
 const SETTLE_SPEED = 0.0015;
 const LIFT_SPEED = 0.045;
+/** The bubbles a second of a source that lifts at `LIFT_SPEED`; a slower source lifts less, in proportion. */
 const LIFT_RATE = 30;
 /** A column lifts the water within about this many times its radius at the surface. */
 const LIFT_REACH = 1.6;
