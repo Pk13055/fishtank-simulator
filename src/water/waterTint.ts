@@ -1,6 +1,6 @@
 import { cameraPosition, exp, max, mix, output, positionWorld, renderGroup, uniform, vec3, vec4 } from 'three/tsl';
 import { Vector3, type Node } from 'three/webgpu';
-import { VIVIDNESS } from '../scene/vividness';
+import { vividness } from '../scene/vividness';
 import type { Settings } from '../sim/settings';
 import type { TankDims } from '../sim/tank';
 
@@ -56,9 +56,9 @@ export function createWaterTint(d: TankDims): WaterTint {
     scatter.value.copy(lampLit).multiplyScalar(daylightScale);
     const grey = scatter.value.dot(LUMINANCE);
     scatter.value.set(
-      grey + (scatter.value.x - grey) * VIVIDNESS,
-      grey + (scatter.value.y - grey) * VIVIDNESS,
-      grey + (scatter.value.z - grey) * VIVIDNESS,
+      grey + (scatter.value.x - grey) * vividness.value,
+      grey + (scatter.value.y - grey) * vividness.value,
+      grey + (scatter.value.z - grey) * vividness.value,
     );
   };
 

@@ -13,21 +13,24 @@ export type FishMesh = {
   object: THREE.Object3D;
   /** Poses the first `count` fish, a fraction `alpha` of the way from `previous` to `states`. */
   write(states: FishState[], previous: FishState[], alpha: number): void;
-  /** Frees the geometries, materials and the model's textures. */
+  /** Frees the geometries and materials. The model, and its textures, stay as they were for another mesh. */
   dispose(): void;
 };
 
-/** A copy of the mesh's geometry in model units: meshopt packing keeps size and place in the node transform. */
+/**
+ * A copy of the mesh's geometry in model units: meshopt packing keeps size and place in the node transform.
+ * Nothing is shared with the model, so that disposing the copy frees no buffer another copy draws with.
+ */
 function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   const source = mesh.geometry;
   const geometry = new THREE.BufferGeometry();
-  geometry.setIndex(source.index);
+  geometry.setIndex(source.index?.clone() ?? null);
   const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const vector = new THREE.Vector3();
   for (const name of Object.keys(source.attributes)) {
     const attribute = source.getAttribute(name);
     if (name !== 'position' && name !== 'normal') {
-      geometry.setAttribute(name, attribute);
+      geometry.setAttribute(name, attribute.clone());
       continue;
     }
     const baked = new THREE.BufferAttribute(new Float32Array(attribute.count * 3), 3);
@@ -42,7 +45,10 @@ function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   return geometry;
 }
 
-/** `count` fish of one species, from its loaded model (`gltf` is the loaded scene, which is left unchanged). */
+/**
+ * `count` fish of one species, from its loaded model. `gltf` is the loaded scene, which is left unchanged: the
+ * caller loads it once, keeps it, and may build from it again and again.
+ */
 export function createFishMesh(gltf: THREE.Group, species: Species, count: number, water: WaterTint): FishMesh {
   /** Turns the simulation's swim phase into the drawn one: see `beatsPerMetre`. */
   const beatScale = species.wave.beatsPerMetre * LENGTHS_PER_BEAT * species.spec.length;
@@ -53,13 +59,11 @@ export function createFishMesh(gltf: THREE.Group, species: Species, count: numbe
   const object = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
-  const textures = new Set<THREE.Texture>();
 
   gltf.updateMatrixWorld(true);
   gltf.traverse((part) => {
     if (!(part instanceof THREE.Mesh)) return;
     const source = part.material as THREE.MeshStandardMaterial;
-    for (const map of [source.map, source.normalMap, source.aoMap]) if (map) textures.add(map);
 
     const geometry = bakeGeometry(part);
     FISH_INSTANCE_ATTRIBUTES.forEach((name, i) => {
@@ -109,7 +113,6 @@ export function createFishMesh(gltf: THREE.Group, species: Species, count: numbe
     dispose() {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
-      for (const texture of textures) texture.dispose();
     },
   };
 }

@@ -30,7 +30,7 @@ import {
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { DEFAULT_FILL } from '../scene/lamp';
-import { VIVIDNESS } from '../scene/vividness';
+import { vividness } from '../scene/vividness';
 import type { WaterTint } from '../water/waterTint';
 import type { Species } from './species';
 
@@ -192,7 +192,7 @@ function livingColour(scan: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
   // Orange-gold: with more green than this the skin turns lemon yellow in strong light.
   const skin = saturation(scan, 1.3).mul(vec3(1.22, 0.97, 0.7));
   const lines = scan.mul(vec3(0.62, 0.98, 1.6));
-  return saturation(mix(skin, lines, bluish).max(0), VIVIDNESS).max(0);
+  return saturation(mix(skin, lines, bluish).max(0), vividness).max(0);
 }
 
 /**

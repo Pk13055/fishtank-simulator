@@ -17,7 +17,7 @@ Measured on 2026-12-25 (tree: post pipeline with the mouse stir, water-swayed be
 | high | night | 16.7 | 16.7 | 16.8 | 16.8 | 0.3% |
 | low | 0.25 | 16.7 | 16.7 | 16.7 | 16.8 | 0% |
 
-`high` holds 60 fps.
+`high` runs at 60 fps for nearly every frame: the median and 99th percentile are at the refresh interval, and up to 0.7% of frames take over 25 ms.
 
 ## Frame time, vsync off
 
@@ -32,7 +32,7 @@ Measured on 2026-12-25 (tree: post pipeline with the mouse stir, water-swayed be
 
 The 95th percentile of about 33 ms on `high` with vsync off is not a slow frame's cost. The long intervals come in pairs, a frame of 33 to 38 ms and then one of 1 to 3 ms, which together take two ordinary frames: the GPU's queue is full and frames are handed back unevenly. With vsync on they are gone.
 
-Side mirrors at full resolution on `high` (as before): vsync off, median 17.3 to 17.6 and mean 17.8; vsync on, 99th percentile 33.2. Half resolution saves about 0.8 ms, which is what keeps `high` inside 16.7 ms.
+Side mirrors at full resolution on `high` (as before): vsync off, median 17.3 to 17.6 and mean 17.8; vsync on, 99th percentile 33.2. Half resolution saves about 0.8 ms, which brings `high`'s mean from over the 16.7 ms of a 60 Hz frame to about it (16.7 to 16.9 ms).
 
 ## Before the pipeline
 
