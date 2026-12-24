@@ -9,6 +9,7 @@ import { cameraFrame, tankDims } from '../sim/tank';
 import { createBubbles } from '../water/bubbles';
 import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
+import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { LAMP_COLOUR } from './lamp';
 import { createDecorStandIns, createFishStandIns } from './standIns';
@@ -108,9 +109,10 @@ export function createTankScene(ctx: {
   contents.add(glass, createDecorStandIns(layoutDecor(ctx.settings.size), d), createFishStandIns(d), keyLight);
 
   const bubbles = createBubbles(d, sources);
+  const specks = createSpecks(d, sources);
   // The last source is the chest, which has no stone.
   contents.add(createAirStones(d, sources.slice(0, -1)));
-  // The time of the last frame drawn, for the motion of the bubbles since then.
+  // The time of the last frame drawn, for the motion of the bubbles and specks since then.
   let drawnTime: number | undefined;
 
   for (const root of [contents, ...mirrors.objects]) {
@@ -119,7 +121,7 @@ export function createTankScene(ctx: {
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, bubbles.object, ...mirrors.objects);
+  scene.add(contents, bubbles.object, specks.object, ...mirrors.objects);
 
   const tank: TankScene = {
     scene,
@@ -134,10 +136,12 @@ export function createTankScene(ctx: {
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
       bubbles.update(time, drawnTime ?? time);
+      specks.update(time, drawnTime ?? time);
       drawnTime = time;
     },
     applySettings(s) {
       waterTint.update(s);
+      specks.applySettings(s);
       const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, s.lamp);
       // Inverse-square falloff, so every tank size gets the same light on its floor.
       keyLight.intensity = floorLight * lampHeight * lampHeight;
@@ -158,6 +162,7 @@ export function createTankScene(ctx: {
       mirrors.dispose();
       ripples.dispose();
       bubbles.dispose();
+      specks.dispose();
       keyLight.dispose(); // also frees the shadow map
       environment.dispose();
       scene.environment = null;
