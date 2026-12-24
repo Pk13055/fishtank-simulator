@@ -1,0 +1,120 @@
+# First tank: design
+
+Status: draft, awaiting approval. Date: 2026-12-24.
+
+"Decided" means the project owner said it. "Call" means it was filled in for them and is open to correction.
+
+## Intent
+
+A browser fish tank whose visual effect is the whole point. It is inspired by an early-2000s tank-keeping game the owner remembers but can't name (Fish Tycoon, 2004, is the closest match found). Later it gains a light upgrade loop like mobile shop simulators: buy different fish, and upgrade the tank's size, filter and so on. Realistic game mechanics are not the aim.
+
+This first piece is the tank, the water and its light, and two fish. It proves the look before any game is built on it.
+
+## Goals
+
+- One moving scene that reads as a photograph of a real decorated tank, seen from inside the water.
+- Lighting and mood that match or beat the mock the owner approved ("the lighting and everything looks amazing").
+- Models and surfaces clearly better than the mock's, which the owner called "too low poly and quality". This is the main quality bar.
+- Tank size, water clarity and lamp strength are live settings, so later upgrades have something visible to change.
+
+## Non-goals
+
+- Shop, money, feeding, breeding, fish health, saving, sound, menus.
+- A modelled room. Schools of fish (the README's first milestone includes one; it becomes the next milestone).
+- Phones and touch. A player-controlled camera.
+
+## Anti-goals
+
+- Toy-like fish or decor in a realistic tank.
+- A scene that feels like an ocean dive and not a tank you own.
+- Copying Finding Nemo's characters or prop designs. The dentist's tank is the mood; the volcano, tiki and fish are our own choices.
+
+## The scene
+
+Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.png` is the look to match, `murky-dim-130cm-blue.png` shows the settings turned down. They are references for framing, light and colour only, not for models.
+
+**View (decided):** whole tank, level, nearly still, front glass invisible. Both side walls, the back, the gravel and a strip of the surface's underside are in frame.
+- Call: vertical field of view 37°. The camera sits back from the front pane so the pane fills a 16:9 frame, cropping just above the gravel's cut front edge. Nothing in front of the pane is drawn or tinted. Drift is a slow sideways movement of about 1 cm.
+- Call: other window shapes show the same framing with dark bars.
+
+**Tank (decided: 130 cm):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. The size setting also offers 60 cm (0.60 x 0.35 x 0.32) and 95 cm (0.95 x 0.545 x 0.51). A size change rebuilds the layout behind a short fade. Decor positions are fractions of the tank; the hut and extra plants appear only from 95 cm up.
+
+**Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The backing is plain blue, darker at the bottom (the owner's last click in the mock); a blurred room is not built.
+
+**Water surface:** seen from below. It mirrors the tank and ripples gently, with the lamp visible as a bright patch only at steep angles. Interaction such as fish or food disturbing it is out of scope.
+
+**Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
+
+**Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
+
+**Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a thatched hut (centre back), plants at the sides and back.
+- Call: the chest lid is still, with a slow bubble stream; the volcano has none.
+
+**Fish:** two.
+- Hero: blue-striped angelfish, from a public-domain scan, shown about 12 cm long (call).
+- Second: a smaller, contrasting species from the same scan library (left to the builder; the Amboina cardinalfish is a candidate). It must be told apart from the hero at a glance.
+- Motion (call): slow wandering at different depths, avoiding glass, gravel, decor and each other. Bodies bend in a travelling wave with fin flutter, and turning is gradual. No abrupt snaps.
+
+## Approaches
+
+Choosing where realism in the models comes from:
+
+1. **Real scans (picked by the owner).** Detail from photographs of real things, free. Costs preparation: slimming, baking detail into textures, fixing eyes and fins.
+2. **Bought models.** Often animation-ready. Costs money, quality varies by seller, and many licences bar redistribution in a public repo.
+3. **Code-made shapes with photo textures.** Light and flexible, but fish look like toys.
+
+The agreed mix: scans for anything looked at closely; approach 3 for gravel, plants and the volcano's overall shape.
+
+## Assets
+
+| Item | Source | Licence |
+|---|---|---|
+| Angelfish | Sketchfab `a5c0bb6877184e698c1992e5ce1a69d0`, ffishAsia-and-floraZia, 586,500 faces | CC0 |
+| Second fish | same author | CC0 only |
+| Tiki | Sketchfab `022f006c8ef647818d754195f02cb61f`, 604scans, 75,000 faces | CC BY, credit required |
+| Chest | Sketchfab `9f404add5ee14ad28075becef5b0ab41`, noobozkurt, 29,869 faces | CC0 |
+| Volcano surface | Sketchfab `cbbe1e1ae71b4e44acc6bf1b5245f1bb`, DigitalAtlasOfAncientLife, 363,958 faces | CC0 |
+| Gravel, wood, thatch | Poly Haven or ambientCG | CC0 |
+| Plants | not found yet; code-made leaves with photo textures, or a CC0/CC BY model | CC0 or CC BY |
+
+- Only preview images have been seen. If a download disappoints, replace it with one of equal quality under CC0 or CC BY.
+- The owner downloads Sketchfab files with their own free account. Original downloads stay in a git-ignored `assets-src/`; only prepared files are committed. `.superpowers/` (the throwaway mock) is git-ignored too.
+- Stage 1 needs no downloads. Stage 2 cannot start until the owner has downloaded the angelfish.
+- Preparation uses Blender through the Blender MCP server (decided). No Blender install or MCP configuration was found on the owner's machine; setting them up is part of the plan, before stage 2. Call: each asset's final steps are also saved as a script so it can be rebuilt.
+- Fish preparation: slim to roughly 20,000 to 30,000 triangles with detail baked to a normal map, replace the clouded eyes, clean fins and make them slightly see-through, straighten the body along one axis for the swim motion.
+- `ASSETS.md` lists every asset. The tiki credit is also visible somewhere in the running page (call).
+
+## Constraints
+
+`AGENTS.md` applies in full, with these amendments, made in the same piece of work:
+
+- **Section 6, step 1** assumes a tank seen from outside. Replace with: view from inside, distance-based water tint, mirrored underside of the surface, mirrored side panes.
+- **Section 10** allows two full-scene passes plus shadows. Mirrors need an exception. `reflector()` in three.js r188 suits the surface. For the side panes the builder may use it or cheaper mirrored copies of the scene.
+- **Section 5** asks for an HDR environment for reflections and fill. Underwater, a visible room reflection would look wrong. Call: use an environment tinted to match the water, so it gives soft blue fill and no recognisable room.
+- **Section 11** gains a row for mirrors: full on `high` and `ultra`, reduced on `low`. Call: `low` keeps the surface mirror at reduced resolution and drops the side-pane mirrors.
+- **README** first milestone moves its school of fish to the next milestone.
+
+The mock drew its image by ray marching. That does not carry over to detailed models; the look is rebuilt with the `AGENTS.md` techniques.
+
+Performance (call, unmeasured): on the owner's Apple M3 at 1920 x 1080, at least 30 fps on `high`, aiming for 60 fps, and 60 fps on `low`. The existing targets for other hardware remain. If the look and 60 fps conflict on `high`, the look wins down to 30 fps.
+
+## Settings
+
+Tank size (60, 95 or 130 cm, default 130), water clarity (0 to 1, default 0.75) and lamp strength (0 to 1, default 0.7) live in one plain configuration object with no rendering code in it. Under `?debug` a small panel changes them live. Without it, the page is only the tank and the credit.
+
+## Order of work
+
+1. Tank, water, light and mirrors with plain stand-in shapes, compared with the reference still.
+2. The angelfish, prepared and swimming in that water. **The owner looks at it here, before any other asset is prepared.** This is the riskiest part.
+3. Decor, gravel, plants and the second fish.
+4. Settings, both backends, performance.
+
+## Done when
+
+- The owner, looking at it running, says the models no longer look low quality and the light is at least as good as the mock.
+- Moving each setting visibly changes the scene in the way described above.
+- The `AGENTS.md` section 14 checks pass, including the WebGL 2 fallback.
+
+## Left to the builder
+
+Mirror technique, shader structure, ripple tuning, exact decor placement, plant species and construction, the second fish, texture choices, wandering behaviour details, file layout within `AGENTS.md` section 13, look of the debug panel.
