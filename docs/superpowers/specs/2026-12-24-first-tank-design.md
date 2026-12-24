@@ -45,11 +45,16 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
 
-**Bubblers (decided, added while building):** air stones on the floor send columns of fine bubbles up through the water, so it has texture and motion through its whole depth.
+**Bubblers (decided, added while building):** air stones on the floor send bubbles up through the water, so it has texture and motion through its whole depth.
 - Call: two at 130 and 95 cm, one at 60 cm, set towards the back so the columns stand behind the decor and fish. Gentle, not a jacuzzi.
-- Call: bubbles vary in size, wobble, spread as they rise and look silvery, as real ones do. The surface churns softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
+- Decided: large and small bubbles together, with an irregular, gurgling flow that differs from stone to stone; slightly cartoonish in shape and rhythm, not a fine steady stream. Call: 2 to 16 mm, big ones flattened and wobbling, still lit like real glassy air. The surface churns softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
 
 **Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
+
+**Water reacts to the mouse (decided, added while building):** moving the cursor stirs the tank, to show off the water and light.
+- Call: the cursor acts like a fingertip in the water. The surface ripples above it, so reflections, light patterns and shafts respond wherever it moves. Nearby bubbles, specks and plants are nudged along and settle again.
+- Call: strength follows cursor speed. A still cursor does nothing, and a click gives one round drop. Gentle by default, and it dies away within a few seconds.
+- Fish reacting to the cursor is out of scope for now.
 
 **Window and sun (decided, added while building):** a window on the wall behind the tank, with the sun crossing it.
 - The window is bright and out of focus, seen through the back glass and the water, with a slight glassy distortion and shimmer. Around it is only a blurred, darker wall. No other room detail.
