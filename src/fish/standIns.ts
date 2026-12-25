@@ -18,8 +18,6 @@ const STAND_INS: Partial<Record<SpeciesName, StandIn>> = {
   // Pale, with the coralfish's dark bands for stripes.
   cardinalfish: { of: 'coralfish', tall: 0.55, wide: 0.9, saturation: 0.15, tint: [1.05, 1.1, 1.15] },
   fusilier: { of: 'angelfish', tall: 0.48, wide: 0.9, saturation: 0.5, tint: [0.45, 0.85, 1.7] },
-  puffer: { of: 'coralfish', tall: 0.65, wide: 2.2, saturation: 0.7, tint: [1.1, 0.9, 0.55] },
-  wrasse: { of: 'angelfish', tall: 0.52, wide: 0.9, saturation: 1.2, tint: [1.3, 0.4, 0.35] },
   lionfish: { of: 'coralfish', tall: 0.85, wide: 1.6, streamer: true, saturation: 1.1, tint: [1.2, 0.55, 0.45] },
 };
 

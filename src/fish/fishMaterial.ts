@@ -136,6 +136,7 @@ export const swimReach = (wave: Species['wave'], rearmost: number) => {
   return (
     wave.amplitude +
     BEND_CURVE * (wave.curve ?? 1) * (BEND_PIVOT - rearmost) ** 2 +
+    FIN_RIPPLE * ((wave.finRipple ?? 1) - 1) +
     (wave.rudder ?? 0) * Math.max(1, (0.5 - rearmost - STILL_HEAD) / (1 - STILL_HEAD)) ** 2 +
     STREAMER_SWAY + STREAMER_TRAIL + PELVIC_SWAY * 1.8 + FIN_RIPPLE +
     swing * (WIDEST_STROKE * (1 + PECTORAL_STAND_OFF) + BRAKE_FLARE) +
@@ -243,7 +244,7 @@ function swim(
     rise = perMask.mul(runY);
   }
 
-  const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE);
+  const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE * (wave.finRipple ?? 1));
   const rippleNumber = TWO_PI.mul(FIN_RIPPLE_WAVES);
   const rippleAt = fromNose.mul(rippleNumber).sub(phase.mul(1.3)).add(at.y.mul(5));
   sideways = sideways.add(ripple.mul(sin(rippleAt)));
@@ -432,6 +433,29 @@ function createClearFin(
   return material;
 }
 
+/**
+ * A sheer median fin with its rays, colours and clearness painted in its texture. Like the pectorals it is
+ * blended, so it writes no depth and no motion vectors.
+ */
+function createVeil(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+  const masks = attribute('color', 'vec4');
+  const material = new THREE.MeshSSSNodeMaterial({
+    roughness: source.roughness,
+    side: source.side,
+    transparent: true,
+    depthWrite: false,
+    forceSinglePass: true,
+  });
+  const painted = texture(source.map!);
+  const colour = livingColour(painted.rgb, species.skin);
+  material.colorNode = colour;
+  material.opacityNode = painted.a;
+  material.emissiveNode = tankBounce(colour, water);
+  letLightThrough(material, colour, masks.g);
+  material.positionNode = swimPosition(species, masks);
+  return material;
+}
+
 function createEye(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshPhysicalNodeMaterial {
   const material = new THREE.MeshPhysicalNodeMaterial({
     map: source.map,
@@ -480,6 +504,8 @@ export function createFishMaterial(
       return createEye(source, species, water);
     case 'fin':
       return createClearFin(source, species, water, source.name.endsWith('_median_fin'));
+    case 'veil':
+      return createVeil(source, species, water);
     case 'pelvic':
     case 'streamer':
       return createLoneFin(source, species, water, kind);
