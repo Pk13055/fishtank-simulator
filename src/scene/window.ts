@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { backingNode } from '../decor/glass';
 import { bakeField } from '../renderer/bakedField';
 import { sunOnWindow, sunSide, type SunState } from '../sim/dayCycle';
-import { tankScale, WATER_INDEX, type TankDims } from '../sim/tank';
+import { tankDims, tankScale, WATER_INDEX, type TankDims } from '../sim/tank';
 import {
   BAR_HALF_WIDTH,
   BAR_X,
@@ -69,12 +69,14 @@ const STREAKS_PER_METRE = 9;
  * all the places on the wall that a view ray through it can reach, in units of their noise. The back pane of
  * every tank, against its size (`tankScale`), lies within the first.
  */
-const PANE_AREA = { from: [-0.66, -0.01], size: [1.32, 0.76], texelsPerUnit: 32 * WAVINESS_PER_METRE } as const;
+/** To just above the water, which is as high as the pane: the same against the scale in every tank. */
+const PANE_TOP = tankDims(130).waterHeight / tankScale(tankDims(130)) + 0.01;
+export const PANE_AREA = { from: [-0.66, -0.01], size: [1.32, PANE_TOP + 0.01], texelsPerUnit: 32 * WAVINESS_PER_METRE } as const;
 const STREAK_AREA = { from: [-30, -16], size: [60, 32], texelsPerUnit: 24 } as const;
 /** Speeds of the two shimmer waves, in radians per second. */
 const SHIMMER_RATES = [0.7, -0.53] as const;
 /**
- * What the side panes and the surface show of the window: dimmer and softer, so that the copies do not compete
+ * What the side panes show of the window: dimmer and softer, so that the copies do not compete
  * with the window itself.
  */
 const MIRRORED_SKY = 0.035;

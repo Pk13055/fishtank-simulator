@@ -33,7 +33,7 @@ test.each([60, 95, 130] as const)('twelve fish of mixed sizes keep apart and off
       const f = sim.fish[k]!, half = crowd[k]!.length / 2;
       wall = Math.min(wall, d.width / 2 - Math.abs(f.x) - half * 0.9, d.depth / 2 - Math.abs(f.z) - half * 0.9);
       gravel = Math.min(gravel, f.y - groundHeight(f.x, f.z, d) - (crowd[k]!.height ?? crowd[k]!.length * 0.6) / 2);
-      surface = Math.min(surface, d.height - f.y - (crowd[k]!.height ?? crowd[k]!.length * 0.6) / 2);
+      surface = Math.min(surface, d.framedHeight - f.y - (crowd[k]!.height ?? crowd[k]!.length * 0.6) / 2);
       for (const o of decor) if (f.y < o.height) ornament = Math.min(ornament, Math.hypot(f.x - o.x, f.z - o.z) - o.radius);
       for (let j = 0; j < k; j++) {
         const g = sim.fish[j]!;

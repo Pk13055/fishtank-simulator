@@ -19,7 +19,6 @@ export type Quality = {
   shaftBlur: number;
   /** Size of the bloom's first buffer as a share of the frame, or 0 for no bloom. */
   bloomScale: number;
-  surfaceMirrorScale: number;
   /** Resolution scale of the two side pane mirrors, where `sideMirrors` has them. */
   sideMirrorScale: number;
   sideMirrors: boolean;
@@ -37,9 +36,9 @@ export const SUN_MAP_RESOLUTION = 256;
 export const CAUSTICS_GRID = 256;
 
 const TIERS: Record<QualityTier, Quality> = {
-  low: { sceneScale: { min: 0.5, start: 0.67, max: 0.67 }, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, aoSamples: 0, shaftScale: 0, shaftBlur: 0, bloomScale: 0, surfaceMirrorScale: 0.5, sideMirrorScale: 0, sideMirrors: false, pebbles: 0.35 },
-  high: { sceneScale: { min: 0.5, start: 1, max: 1 }, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrorScale: 0.5, sideMirrors: true, pebbles: 1 },
-  ultra: { sceneScale: { min: 0.5, start: 1, max: 1 }, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrorScale: 1, sideMirrors: true, pebbles: 1 },
+  low: { sceneScale: { min: 0.5, start: 0.67, max: 0.67 }, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, aoSamples: 0, shaftScale: 0, shaftBlur: 0, bloomScale: 0, sideMirrorScale: 0, sideMirrors: false, pebbles: 0.35 },
+  high: { sceneScale: { min: 0.5, start: 1, max: 1 }, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, sideMirrorScale: 0.5, sideMirrors: true, pebbles: 1 },
+  ultra: { sceneScale: { min: 0.5, start: 1, max: 1 }, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, sideMirrorScale: 1, sideMirrors: true, pebbles: 1 },
 };
 
 export function getQuality(tier: QualityTier): Quality {

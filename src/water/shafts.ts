@@ -2,7 +2,7 @@
 // with its own map and shadow. Drawn by a pass of its own, which adds the result to the picture.
 // Each light is weighted by its own gain.
 import { bayer16 } from 'three/addons/tsl/math/Bayer.js';
-import { abs, cameraPosition, cross, float, Fn, mix, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, cameraPosition, cross, float, Fn, max, min, mix, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { tankScale, type TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
@@ -57,15 +57,13 @@ const BEAM_PEAK = 3.4;
 const BEAM_BEND = 3;
 const BEAM_STIR_GAIN = 5;
 /**
- * Share of the lamp's shafts left at the floor, as the beams fade on the way down; the share of the height below
- * the surface over which they gather, and the share of the width over which they fade out toward each side pane,
- * so that their cut ends do not show on either as blobs.
+ * Share of the lamp's shafts left at the floor, as the beams fade on the way down, and the share of the width over
+ * which they fade out toward each side pane, so that their cut ends do not show on either as blobs.
  */
 const BEAM_AT_FLOOR = 0.3;
-const BEAM_GATHERS_OVER = 0.16;
 const BEAM_FADES_OVER = 0.2;
 /**
- * The shafts of a light with `atFloor` come to their full strength between these shares of the water's height:
+ * The shafts of a light with `atFloor` come to their full strength between these shares of the framed height:
  * below the first, among the decor, only `atFloor` of them is left.
  */
 const FLOOR_FADES_FROM = 0.2;
@@ -117,7 +115,7 @@ export type PaneBeams = {
  */
 export function lampShaftGain(d: TankDims, lampHeight: number, lamp: number): number {
   // With inverse-square falloff, the average from surface to floor is the floor's times this ratio of distances.
-  const columnGain = lampHeight / (lampHeight - d.height);
+  const columnGain = lampHeight / (lampHeight - d.framedHeight);
   return lamp * (REFERENCE_COLUMN_GAIN / columnGain);
 }
 
@@ -164,12 +162,13 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
   const beamsFrom = (height: number) => {
     const fall = float(height).sub(positionWorld.y);
     // Where the ray from the lamp to here crosses the surface, and the surface's slope there.
-    const crossing = positionWorld.xz.mul(height - d.height).div(fall);
+    const crossing = positionWorld.xz.mul(height - d.framedHeight).div(fall);
     const normal = ripples.normalAt(crossing, 0);
     const slope = ripples.stirSlopeAt(crossing, 0).mul(BEAM_STIR_GAIN).sub(normal.xz.div(normal.y));
-    const depth = float(d.height).sub(positionWorld.y);
+    // Below the framed height, where the sway of the beams is tuned; above it they are straight.
+    const depth = max(float(d.framedHeight).sub(positionWorld.y), 0);
     // As a slope from the lamp again, swayed more the deeper the light has gone.
-    const swayed = crossing.add(slope.mul(depth).mul(BEAM_BEND)).div(height - d.height);
+    const swayed = crossing.add(slope.mul(depth).mul(BEAM_BEND)).div(height - d.framedHeight);
     const at = vec2(swayed.x.add(waveAt(spacing, swayed).mul(SPACING_SHIFT)), swayed.y);
     let sum: THREE.Node<'float'> = float(0);
     for (const one of beams) sum = sum.add(waveAt(one, at).mul(one.strength));
@@ -178,10 +177,12 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
       .mul(BEAM_PEAK)
       .mul(waveAt(strength, swayed).mul(STRENGTH_SWING).add(1))
       .add(BEAM_GAP);
-    const fallOff = smoothstep(0, d.height, positionWorld.y).mul(1 - BEAM_AT_FLOOR).add(BEAM_AT_FLOOR);
-    const gathered = smoothstep(0, d.height * BEAM_GATHERS_OVER, depth);
+    const fallOff = smoothstep(0, d.framedHeight, positionWorld.y).mul(1 - BEAM_AT_FLOOR).add(BEAM_AT_FLOOR);
     const clearOfPanes = smoothstep(0, d.width * BEAM_FADES_OVER, float(d.width / 2).sub(abs(positionWorld.x)));
-    return beam.mul(fallOff).mul(gathered).mul(clearOfPanes);
+    // Above the framed height the water is nearer the lamp than the beams are tuned for: undone, so that they do not
+    // flare toward the top of a tall picture.
+    const nearness = min(fall.div(height - d.framedHeight), 1).pow2();
+    return beam.mul(fallOff).mul(clearOfPanes).mul(nearness);
   };
   const streaks = PANE_STREAKS.map(([perMetre, rate, strength]) => ({ perMetre, rate, strength, phase: uniform(0).setGroup(renderGroup) }));
   /**
@@ -259,7 +260,7 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
       if (ofRay) lightColor = lightColor.mul(ofRay);
       // Over the decor and the gravel at the floor, added light would lie as a grey veil.
       if (own.atFloor !== undefined) {
-        lightColor = lightColor.mul(mix(float(own.atFloor), float(1), smoothstep(d.height * FLOOR_FADES_FROM, d.height * FLOOR_FADES_TO, point.y)));
+        lightColor = lightColor.mul(mix(float(own.atFloor), float(1), smoothstep(d.framedHeight * FLOOR_FADES_FROM, d.framedHeight * FLOOR_FADES_TO, point.y)));
       }
       if (own.parallel) lightColor = lightColor.mul(alongPanes(point, own.parallel.along, own.parallel.at, own.parallel));
       direct({ ...data, lightColor }, lightBuilder);
@@ -269,7 +270,7 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
   // The volume is light added inside the water: the water tint must not be laid over it.
   material.fog = false;
 
-  const geometry = new THREE.BoxGeometry(d.width, d.height, d.depth).translate(0, d.height / 2, 0);
+  const geometry = new THREE.BoxGeometry(d.width, d.waterHeight, d.depth).translate(0, d.waterHeight / 2, 0);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.layers.set(LAYER_SHAFTS);

@@ -143,6 +143,14 @@ export function createStage(ctx: {
     };
   }
 
+  /** Gives the camera the shape of the canvas, which follows the window. */
+  function fitCamera(camera: THREE.PerspectiveCamera): void {
+    const aspect = canvas.width / canvas.height;
+    if (camera.aspect === aspect) return;
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+
   function createShown(size: TankSize): Shown {
     const tank = createTankScene({ renderer, quality, settings: { ...settings, size }, sunPin, models });
     let picture: Pipeline;
@@ -176,6 +184,8 @@ export function createStage(ctx: {
     if (reporting) await nextFrame();
     const built = inspect ? createInspected(inspect) : createShown(size);
     try {
+      // Before the first step: the pointer's ray and the compiled mirrors go by it.
+      fitCamera(built.tank.camera);
       if (frozen) {
         const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
         for (let i = 0; i < steps; i++) built.tank.step(STEP_SECONDS, pointerAt((i + 1) * STEP_SECONDS));
@@ -268,6 +278,7 @@ export function createStage(ctx: {
     }
     stats.mirrorRenders = 0;
     stats.refresh = scaling.refresh;
+    fitCamera(shown.tank.camera);
     shown.picture.setScale(stats.scale);
     shown.picture.render();
     stats.drawCalls = renderer.info.render.drawCalls;

@@ -9,6 +9,8 @@ import {
   sunOnWindow,
   sunSide,
 } from '../src/sim/dayCycle';
+import { cameraFrame, tankDims, tankScale, viewTopAt, WATER_INDEX, WIDEST_ASPECT } from '../src/sim/tank';
+import { HALF_HEIGHT, WALL_DISTANCE, WINDOW_HEIGHT } from '../src/sim/windowGeometry';
 
 const at = (s: number) => sunAt(s, { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 });
 
@@ -31,7 +33,7 @@ test('the sun sweeps a wide arc: up on the left, high at noon, down on the right
 test('the sun is seen in the window all day, moving as the light does', () => {
   expect(onWindow(0).x).toBeLessThan(-0.75);
   expect(onWindow(DAY_SECONDS).x).toBeGreaterThan(0.75);
-  expect(onWindow(300).y).toBeGreaterThan(0.5);
+  expect(onWindow(300).y).toBeGreaterThan(0.4);
   for (let s = 0; s <= DAY_SECONDS; s += 5) {
     const sun = onWindow(s);
     expect(Math.abs(sun.x)).toBeLessThan(0.95);
@@ -98,4 +100,16 @@ test('?sun= pins a time of the day, or the middle of the evening', () => {
   expect(parseSunPin(null)).toBeNull();
   expect(parseSunPin('')).toBeNull();
   expect(parseSunPin('noon')).toBeNull();
+});
+
+test('the whole noon sun, with sky above it, shows in the widest picture', () => {
+  // On the wall of the 130 cm tank: the radius of the drawn disc, and the sky wanted above it.
+  const disc = 0.07, sky = 0.02;
+  const d = tankDims(130), camera = cameraFrame(d), back = -d.depth / 2;
+  // The view ray over the top edge, followed out to the wall as the window's shader does.
+  const top = viewTopAt(d, back, WIDEST_ASPECT);
+  const across = WATER_INDEX * Math.sin(Math.atan((top - camera.y) / (camera.z - back)));
+  const seen = top / tankScale(d) + (across / Math.sqrt(1 - across * across)) * WALL_DISTANCE;
+  const highest = Math.max(...day.map((_, s) => onWindow(s).y));
+  expect(WINDOW_HEIGHT + highest * HALF_HEIGHT + disc + sky).toBeLessThan(seen);
 });

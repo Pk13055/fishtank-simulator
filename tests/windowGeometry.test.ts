@@ -6,8 +6,8 @@ test.each([60, 95, 130] as const)('the window of the %i cm tank is seen on the b
   const d = tankDims(size), glass = windowOnPane(d);
   expect(glass.left).toBeGreaterThan(-d.width / 2);
   expect(glass.right).toBeLessThan(d.width / 2);
-  expect(glass.bottom).toBeGreaterThan(0.4 * d.height);
-  expect(glass.top).toBeLessThan(d.height);
+  expect(glass.bottom).toBeGreaterThan(0.4 * d.framedHeight);
+  expect(glass.top).toBeLessThan(d.framedHeight);
   expect((glass.right - glass.left) / (glass.top - glass.bottom)).toBeCloseTo(2.07, 1);
 });
 

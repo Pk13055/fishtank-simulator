@@ -1,5 +1,5 @@
 import { groundHeight, type Placement } from './layout';
-import type { TankDims } from './tank';
+import { NARROWEST_ASPECT, viewHalfWidthAt, viewTopAt, WIDEST_ASPECT, type TankDims } from './tank';
 
 export type FishSpec = {
   /** Metres, nose to tail. */
@@ -118,15 +118,23 @@ export function createFishSim(
   // How far the fish reaches along its length from its centre, which after a turn may be toward anything.
   const reach = (spec: FishSpec) => Math.max(spec.length * 0.5, spec.rearReach ?? 0);
   const fromGlass = (spec: FishSpec) => Math.max(spec.length * 0.55, reach(spec) + CLEARANCE / 2);
-  const halfWidth = (spec: FishSpec) => d.width / 2 - fromGlass(spec);
+  // Inside the glass, and inside the picture of the narrowest window: the same for every window, so that the
+  // window's shape never changes what the fish do.
+  const halfWidth = (spec: FishSpec, z: number) =>
+    Math.min(d.width / 2 - fromGlass(spec), viewHalfWidthAt(d, z, NARROWEST_ASPECT) - spec.length / 2);
   const halfDepth = (spec: FishSpec) => d.depth / 2 - fromGlass(spec);
   const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
   const floorAt = (spec: FishSpec, x: number, z: number) =>
     Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight(spec) + CLEARANCE), lowest.get(spec)!);
-  const ceiling = (spec: FishSpec) => d.height - Math.max(0.045, halfHeight(spec) + CLEARANCE);
-  // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the surface wins.
+  // Below the top of the picture of the widest window, which trims the most water.
+  const ceiling = (spec: FishSpec, z: number) =>
+    Math.min(
+      d.framedHeight - Math.max(0.045, halfHeight(spec) + CLEARANCE),
+      viewTopAt(d, z, WIDEST_ASPECT) - halfHeight(spec) - CLEARANCE,
+    );
+  // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the ceiling wins.
   const heightInBand = (spec: FishSpec, x: number, z: number) =>
-    Math.min(ceiling(spec), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
+    Math.min(ceiling(spec, z), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.framedHeight));
   // So that the nose of a fish heading straight at the decor stops short of it, and nothing trailing sweeps in.
   const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + reach(spec) + CLEARANCE / 2;
   const keepOutTop = (o: Placement, spec: FishSpec) => o.height + halfHeight(spec) + CLEARANCE;
@@ -161,8 +169,9 @@ export function createFishSim(
     let best = -1;
     for (let attempt = 0; attempt < WAYPOINT_TRIES && best < d.width + farEnough; attempt++) {
       // Fish rarely get all the way to a waypoint, so waypoints lean toward the glass to draw them out of the middle.
-      const x = towardEnds(between(-1, 1)) * halfWidth(spec);
+      const across = towardEnds(between(-1, 1));
       const z = towardEnds(between(-1, 1)) * halfDepth(spec);
+      const x = across * halfWidth(spec, z);
       const y = heightInBand(spec, x, z);
       if (!isOpen(spec, x, y, z)) continue;
       const distance = Math.hypot(x - f.x, y - f.y, z - f.z);
@@ -191,8 +200,9 @@ export function createFishSim(
     // by decor, and then the steering has to work the fish free.
     let best = -Infinity, bestX = 0, bestY = 0, bestZ = 0;
     for (let attempt = 0; attempt < 1000; attempt++) {
-      const x = between(-halfWidth(spec), halfWidth(spec));
+      const across = between(-1, 1);
       const z = between(-halfDepth(spec), halfDepth(spec));
+      const x = across * halfWidth(spec, z);
       const y = heightInBand(spec, x, z);
       let room = Infinity, comfortable = true;
       for (let i = 0; i < fish.length; i++) {
@@ -239,9 +249,9 @@ export function createFishSim(
     const spec = specs[k], f = fish[k];
     const hx = Math.cos(yaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = -Math.sin(yaw) * Math.cos(pitch);
     let free = Math.min(
-      distanceToBound(f.x, hx, -halfWidth(spec) + berth, halfWidth(spec) - berth),
+      distanceToBound(f.x, hx, -halfWidth(spec, f.z) + berth, halfWidth(spec, f.z) - berth),
       distanceToBound(f.z, hz, -halfDepth(spec) + berth, halfDepth(spec) - berth),
-      distanceToBound(f.y, hy, floorAt(spec, f.x, f.z) + berth / 2, ceiling(spec) - berth / 2),
+      distanceToBound(f.y, hy, floorAt(spec, f.x, f.z) + berth / 2, ceiling(spec, f.z) - berth / 2),
     );
 
     for (let i = 0; i < obstacles.length; i++) {

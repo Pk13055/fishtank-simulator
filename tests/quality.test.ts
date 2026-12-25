@@ -22,12 +22,6 @@ test('side mirrors are at half resolution on high', () => {
   expect(getQuality('ultra').sideMirrorScale).toBe(1);
 });
 
-test('surface mirror is reduced on low only', () => {
-  expect(getQuality('low').surfaceMirrorScale).toBe(0.5);
-  expect(getQuality('high').surfaceMirrorScale).toBe(1);
-  expect(getQuality('ultra').surfaceMirrorScale).toBe(1);
-});
-
 test('fallback backend starts low; unknown values use the default', () => {
   expect(pickTier(null, true)).toBe('high');
   expect(pickTier(null, false)).toBe('low');

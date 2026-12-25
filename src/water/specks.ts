@@ -52,16 +52,16 @@ export type Specks = {
 
 export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): Specks {
   const random = createRng(SPECK_SEED);
-  const total = Math.round(SPECKS_PER_SQUARE_METRE * d.width * d.height);
+  const total = Math.round(SPECKS_PER_SQUARE_METRE * d.width * d.waterHeight);
   /** Its place but for the currents, and its radius. */
   const home = new Float32Array(total * 4);
   /** Its climb in metres per second, two phases of its own, and how strongly it shows. */
   const drift = new Float32Array(total * 4);
   const margin = CURRENT_REACH * 1.5;
-  const span = d.height - FLOOR;
+  const span = d.waterHeight - FLOOR;
   for (let i = 0; i < total; i++) {
     const x = (random() - 0.5) * (d.width - 2 * margin);
-    const y = FLOOR + random() * (d.height - FLOOR);
+    const y = FLOOR + random() * (d.waterHeight - FLOOR);
     const z = (random() - 0.5) * (d.depth - 2 * margin);
     let lift = 0;
     for (const source of sources) {
@@ -96,7 +96,7 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
     const undisturbed = vec3(homeNode.x, y, homeNode.z).add(flow).add(own);
     return {
       centre: undisturbed.add(lean.now(undisturbed, STIR_REACH)),
-      shows: smoothstep(0, WRAP_FADE, y.sub(FLOOR)).mul(smoothstep(0, WRAP_FADE, float(d.height).sub(y))),
+      shows: smoothstep(0, WRAP_FADE, y.sub(FLOOR)).mul(smoothstep(0, WRAP_FADE, float(d.waterHeight).sub(y))),
     };
   }
 
@@ -106,7 +106,7 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.positionNode = quad.position;
   // Brighter near the lamp.
-  const lit = billboardLightNode().mul(mix(float(0.6), float(1.2), varying(current.centre.y).div(d.height)));
+  const lit = billboardLightNode().mul(mix(float(0.6), float(1.2), varying(current.centre.y).div(d.framedHeight)));
   material.colorNode = vec3(0.62, 0.72, 0.56).mul(lit);
   const soft = smoothstep(1, 0.2, length(positionGeometry.xy));
   material.opacityNode = soft.mul(varying(quad.coverage.mul(current.shows).mul(driftNode.w)));
