@@ -28,13 +28,22 @@ function fail(error: unknown, file?: string): never {
 }
 message.show('Loading the tank…');
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
-/** How much of each model has arrived, for the one progress figure. */
-const loaded = { angelfish: 0, coralfish: 0 };
-const loadFish = (name: keyof typeof loaded) =>
-  loadFishModel(assets, SPECIES[name], (fraction) => {
-    loaded[name] = fraction;
-    message.show(`Loading the tank… ${Math.round(((loaded.angelfish + loaded.coralfish) / 2) * 100)}%`);
-  }).catch((error: unknown) => fail(error, `assets/${SPECIES[name].asset}.glb`));
+/** How much of each model being loaded has arrived, for the one progress figure. */
+const arrived = new Map<string, number>();
+/** Set by the first load that fails: from then on no progress may write over its message. */
+let loadFailed = false;
+const loadFish = (name: keyof typeof SPECIES) => {
+  arrived.set(name, 0);
+  return loadFishModel(assets, SPECIES[name], (fraction) => {
+    arrived.set(name, fraction);
+    if (loadFailed) return;
+    const total = [...arrived.values()].reduce((sum, share) => sum + share, 0);
+    message.show(`Loading the tank… ${Math.round((total / arrived.size) * 100)}%`);
+  }).catch((error: unknown) => {
+    loadFailed = true;
+    return fail(error, `assets/${SPECIES[name].asset}.glb`);
+  });
+};
 const [angelfish, coralfish] = await Promise.all([loadFish('angelfish'), loadFish('coralfish')]);
 assets.dispose();
 

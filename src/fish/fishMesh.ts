@@ -82,8 +82,8 @@ export function createFishMesh(
     mesh.count = count;
     // The shader places the fish, so the geometry's bounds say nothing about where they are.
     mesh.frustumCulled = false;
-    // A clear fin would throw a shadow as solid as the body's.
-    mesh.castShadow = !material.transparent;
+    // A clear fin would throw a shadow as solid as the body's, and an eye sits in the head's own.
+    mesh.castShadow = !material.transparent && !source.name.endsWith('_eye');
     // Blended parts go after the bubbles and specks, which are mostly behind the fish.
     if (material.transparent) mesh.renderOrder = 1;
     mesh.receiveShadow = true;

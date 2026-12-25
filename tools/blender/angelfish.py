@@ -206,11 +206,6 @@ def rebuild_mouth(obj):
 
 def scar_distance(points):
     """0 at the middle of the pectoral scar, 1 at its edge, in side view."""
-    return np.hypot((points[..., 0] - SCAR_CENTRE[0]) / SCAR_RADII[0], (points[..., 2] - SCAR_CENTRE[1]) / SCAR_RADII[1])
-
-
-def scar_distance(points):
-    """0 at the middle of the pectoral scar, 1 at its edge, in side view."""
     return ellipse_distance(points, SCAR_CENTRE, SCAR_RADII)
 
 

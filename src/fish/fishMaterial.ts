@@ -1,5 +1,5 @@
-// The angelfish's surface and swim motion. The motion is all in the vertex stage, in model units: the fish is
-// 1 long, head toward +x, +y up, its left side toward -z.
+// The fishes' surfaces and swim motion. The motion is all in the vertex stage, in model units: from nose to tail
+// tip a fish is 1 long, head toward +x, +y up, its left side toward -z.
 import {
   attribute,
   cos,
@@ -9,6 +9,7 @@ import {
   materialAO,
   materialColor,
   max,
+  min,
   mix,
   normalLocal,
   normalView,
@@ -21,6 +22,7 @@ import {
   saturation,
   sin,
   smoothstep,
+  step,
   texture,
   TWO_PI,
   uniform,
@@ -82,8 +84,10 @@ const STREAMER_LAG = 2.4;
 const STREAMER_SWAY = 0.05;
 const STREAMER_SWAY_PHASE = 2.6;
 const STREAMER_TRAIL = 0.12;
-/** The streamer's span along x, for the slope its sway gives the surface. */
-const STREAMER_SPAN = 0.7;
+/** The streamer's span along x, for the slope its lag and sway give the surface. */
+const STREAMER_SPAN = 0.8;
+/** How far a pelvic fin runs along x and y from its base to its tip, for the slopes its sway gives the surface. */
+const PELVIC_RUN = [-0.12, -0.18] as const;
 /** Radians of the tail beat that one glide-and-beat cycle takes, as a multiple: a whole tenth. */
 const GLIDE_RATE = 0.2;
 /** Brightness of the tank's bounce light on the fish, as a share of its colour, per unit of environment intensity. */
@@ -150,6 +154,14 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
     .mul(sin(along))
     .add(reach.mul(reach).mul(cos(along)).mul(waveNumber))
     .mul(-wave.amplitude);
+  // Behind the tail the streamer's wave no longer changes with x, but its lag still does. `waveRuns` is 1 where
+  // the wave does run along x.
+  const waveRuns = part === 'streamer' ? step(float(0.5).sub(at.x), 1) : float(1);
+  if (part === 'streamer') {
+    slope = slope.mul(waveRuns).add(amplitude.mul(cos(along)).mul(STREAMER_LAG / STREAMER_SPAN));
+  }
+  /** The slope of the sideways shift along y; only the pelvics have one worth turning the normal by. */
+  let rise: THREE.Node<'float'> | null = null;
   if (wave.glide > 0) {
     // Beats a few strokes, then holds its tail nearly still and glides.
     const beating = float(1).sub(smoothstep(-0.3, 0.6, sin(phase.mul(GLIDE_RATE))).mul(wave.glide));
@@ -179,13 +191,18 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
     const flank = at.z.sign();
     const drift = sin(phase.mul(0.6).add(flank.mul(1.3))).add(flank.mul(bend).mul(0.8));
     sideways = sideways.add(finEdge.mul(finEdge).mul(drift).mul(PELVIC_SWAY));
+    // The red mask grows along the fin, so its slope along each axis is that axis of the run over its square.
+    const [runX, runY] = PELVIC_RUN;
+    const perMask = finEdge.mul(2 * PELVIC_SWAY).mul(drift).div(runX * runX + runY * runY);
+    slope = slope.add(perMask.mul(runX));
+    rise = perMask.mul(runY);
   }
 
   const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE);
   const rippleNumber = TWO_PI.mul(FIN_RIPPLE_WAVES);
   const rippleAt = fromNose.mul(rippleNumber).sub(phase.mul(1.3)).add(at.y.mul(5));
   sideways = sideways.add(ripple.mul(sin(rippleAt)));
-  slope = slope.sub(ripple.mul(rippleNumber).mul(cos(rippleAt)));
+  slope = slope.sub(ripple.mul(rippleNumber).mul(cos(rippleAt)).mul(waveRuns));
 
   // The pectorals scull: the tip swings in and out, the wave running from the root out and across the rays.
   const side = at.z.sign();
@@ -199,7 +216,8 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
   // The pectorals' normals are eased toward a flat sheet, which softens the ridges between the rays.
   const modelled = attribute('normal', 'vec3');
   const normal = mix(modelled, vec3(0, 0, modelled.z.sign()), pectoral.mul(PECTORAL_FLATNESS));
-  const bentNormal = vec3(normal.x.sub(slope.mul(normal.z)), normal.y, normal.z).normalize();
+  const tiltedY = rise ? normal.y.sub(rise.mul(normal.z)) : normal.y;
+  const bentNormal = vec3(normal.x.sub(slope.mul(normal.z)), tiltedY, normal.z).normalize();
 
   const roll = bend.mul(-BANK);
   const turned = (v: THREE.Node<'vec3'>) => aboutY(aboutZ(aboutX(v, roll), pitch), pose.w);
@@ -309,7 +327,14 @@ function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THREE.Node
  */
 function createPectoral(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
-  const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.6, side: source.side, transparent: true, depthWrite: false });
+  const material = new THREE.MeshSSSNodeMaterial({
+    roughness: 0.6,
+    side: source.side,
+    transparent: true,
+    depthWrite: false,
+    // Each fin is a single sheet, so drawing its back and then its front would only draw it twice.
+    forceSinglePass: true,
+  });
   // On a pectoral the red mask runs from the root to the rim, and u runs across the fan.
   const outward = masks.r;
   const look = species.pectoral;
@@ -318,7 +343,8 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   const fine = smoothstep(PECTORAL_RAYS_SHARP, PECTORAL_RAYS_GONE, fwidth(across));
   const ray = mix(cos(across.sub(0.5).mul(TWO_PI)).mul(0.5).add(0.5).pow(3), float(PECTORAL_RAY_MEAN), fine);
   const root = smoothstep(0.03, look.rootEnd, outward).oneMinus();
-  // A blurred copy of the painted fin, which leaves out its hard stripes. The root takes the flank's orange.
+  // A blurred copy of the painted fin, which leaves out its hard stripes. The root takes the colour of the flank
+  // it grows from: the angelfish's orange, the coralfish's black.
   const painted = texture(source.map!).bias(float(3)).rgb;
   const tinted = mix(painted, vec3(...look.root), root.mul(look.rootShare));
   const colour = livingColour(tinted, species.skin).mul(mix(float(0.9), float(1.3), ray));
@@ -327,7 +353,13 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   // The membrane clears toward the rim; the rays stay, and end softly.
   const membrane = mix(float(2.5 * look.membraneOpacity), float(look.membraneOpacity), smoothstep(0.1, 0.8, outward));
   const fan = mix(membrane, float(look.rayOpacity), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
-  material.opacityNode = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  let opacity: THREE.Node<'float'> = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  if (look.rootSoftness > 0) {
+    // No straight cut where the fin leaves the flank, nor along its outer rays near there.
+    const fromSide = min(uv().x, uv().x.oneMinus()).add(outward);
+    opacity = opacity.mul(smoothstep(0, look.rootSoftness, outward)).mul(smoothstep(0, look.rootSoftness, fromSide));
+  }
+  material.opacityNode = opacity;
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
@@ -374,8 +406,17 @@ export function createFishMaterial(
   water: WaterTint,
 ): THREE.MeshPhysicalNodeMaterial {
   const kind = source.name.slice(source.name.lastIndexOf('_') + 1);
-  if (kind === 'eye') return createEye(source, species, water);
-  if (kind === 'fin') return createPectoral(source, species, water);
-  if (kind === 'pelvic' || kind === 'streamer') return createLoneFin(source, species, water, kind);
-  return createSkin(source, species, water);
+  switch (kind) {
+    case 'skin':
+      return createSkin(source, species, water);
+    case 'eye':
+      return createEye(source, species, water);
+    case 'fin':
+      return createPectoral(source, species, water);
+    case 'pelvic':
+    case 'streamer':
+      return createLoneFin(source, species, water, kind);
+    default:
+      throw new Error(`no fish material for ${source.name}`);
+  }
 }

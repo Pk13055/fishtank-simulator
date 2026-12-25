@@ -24,6 +24,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from common import bake_to, decimate_to, duplicate, export_glb, import_clean, triangle_count
 from fish import (
     add_eyes,
+    blur,
     clean_scan,
     cut_and_fill,
     eye_image,
@@ -55,13 +56,16 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 OUT_DIR = os.path.join(REPO, "assets-src/coralfish/build")
 CHART_MATERIAL = "Material.001"
 # Before the fin rims are made finer and the eye sockets subdivided, which add about a third.
-BODY_TRIANGLES = 12000
+BODY_TRIANGLES = 11700
 TEXTURE_SIZE = 2048
 AO_SIZE = 1024
 # The scan's bumps are fine enough to keep at half size, which keeps the download under 5 MB.
 NORMAL_SIZE = 1024
 # The scan's bumps are partly noise, above all on the black bands.
 NORMAL_STRENGTH = 0.45
+# The blur that evens out the band edges: its grid in scan units, and its width in grid cells.
+SMOOTHING_CELL = 0.002
+SMOOTHING = 2.5
 
 # Side-view (x, z) eye centres of the two sides (+1 = the fish's left, +y).
 EYES = {1: (0.349, -0.009), -1: (0.349, -0.009)}
@@ -100,8 +104,8 @@ PELVIC_Y = (0.016, 0.046)
 PENNANT_LINE = ((-0.60, 0.36), (-0.30, 0.372), (-0.15, 0.352), (-0.06, 0.335), (0.0, 0.345), (0.035, 0.362))
 PENNANT_ROOT_X = 0.075
 # The new pennant: a cubic curve from the root to the tip, and its half width at both ends.
-PENNANT_CURVE = ((0.118, 0.262), (0.020, 0.448), (-0.33, 0.515), (-0.665, 0.425))
-PENNANT_HALF_WIDTH = (0.046, 0.0032)
+PENNANT_CURVE = ((0.098, 0.255), (0.006, 0.440), (-0.33, 0.515), (-0.665, 0.425))
+PENNANT_HALF_WIDTH = (0.058, 0.0032)
 # The clean top of the back and of the soft dorsal: whatever of the scan stands above it is pressed onto it.
 TOP_LINE = (
     (-0.375, 0.040), (-0.364, 0.101), (-0.328, 0.170), (-0.268, 0.234), (-0.190, 0.266), (-0.096, 0.299),
@@ -157,6 +161,37 @@ def press_under_top_line(obj):
     set_positions(obj, co)
     near = (np.abs(co[:, 2] - top) < 0.022) & (x > TOP_LINE[0][0]) & (x < TOP_LINE[-1][0])
     smooth(obj, near.astype(float), 24)
+
+
+def level_pennant_root(obj):
+    """Brings the ragged notches left where the pennant was cut off up to the top line, so that the back runs
+    clean under the new pennant."""
+    def along_of(x):
+        return smoothstep(-0.13, -0.09, x) * (1 - smoothstep(0.11, 0.15, x))
+
+    co = positions(obj)
+    top = np.interp(co[:, 0], *zip(*TOP_LINE))
+    near = (along_of(co[:, 0]) > 0) & (co[:, 2] > top - 0.05)
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    mesh.verts.ensure_lookup_table()
+    edges = [e for e in mesh.edges if near[e.verts[0].index] and near[e.verts[1].index] and e.calc_length() > 0.012]
+    bmesh.ops.subdivide_edges(mesh, edges=edges, cuts=1)
+    bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
+    mesh.to_mesh(obj.data)
+    mesh.free()
+
+    co = positions(obj)
+    x, z = co[:, 0], co[:, 2]
+    # The height of the back in each slice along x, and how far it stays under the line there.
+    centres = np.arange(-0.14, 0.161, 0.01)
+    back = np.array([z[np.abs(x - centre) < 0.007].max() for centre in centres])
+    short = np.interp(centres, *zip(*TOP_LINE)) - back
+    under_top = np.interp(x, centres, back) - z
+    weight = along_of(x) * (1 - smoothstep(0.004, 0.040, under_top))
+    co[:, 2] += np.interp(x, centres, short) * weight
+    set_positions(obj, co)
+    smooth(obj, (weight > 0.3).astype(float), 8)
 
 
 def even_fin_rims(obj):
@@ -215,6 +250,29 @@ def remove_pelvics_and_pennant(obj):
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
 
+def smoothed_in_side_view(point, values, covered):
+    """`values` of the texels blurred over the fish's surface as seen from the side, each flank by itself. A blur
+    over the texture instead would run from one of its islands into the next."""
+    size = (int(1.2 / SMOOTHING_CELL), int(1.2 / SMOOTHING_CELL))
+    column = (point[..., 0] + 0.6) / SMOOTHING_CELL
+    row = (point[..., 2] + 0.6) / SMOOTHING_CELL
+    result = values.copy()
+    for side in (point[..., 1] >= 0, point[..., 1] < 0):
+        where = covered & side
+        at = (row[where].astype(int), column[where].astype(int))
+        total, count = np.zeros(size), np.zeros(size)
+        np.add.at(total, at, values[where])
+        np.add.at(count, at, 1)
+        mean = blur(total, SMOOTHING) / np.maximum(blur(count, SMOOTHING), 1e-9)
+        # Read between the cells, or the edges would step.
+        i, j = column[where] - 0.5, row[where] - 0.5
+        i0, j0 = i.astype(int), j.astype(int)
+        fi, fj = i - i0, j - j0
+        result[where] = (mean[j0, i0] * (1 - fi) + mean[j0, i0 + 1] * fi) * (1 - fj) \
+            + (mean[j0 + 1, i0] * (1 - fi) + mean[j0 + 1, i0 + 1] * fi) * fj
+    return result
+
+
 def repaint(obj, images):
     """Cleans the baked maps: white whiter, black blacker, the yellow of a live fish, no fin scars."""
     base = read_image(images["basecolor"])
@@ -237,15 +295,18 @@ def repaint(obj, images):
     saturation = (brightest - darkest) / np.maximum(brightest, 1e-3)
     luminance = colour @ LUMINANCE
     # The soft dorsal and the tail are yellow out to their rims, where the specimen has dried dark.
-    behind = smoothstep(0.004, 0.022, per_texel(outside_distance(co[:, [0, 2]], BODY_OUTLINE))) * (x < -0.05) \
-        * smoothstep(-0.16, -0.14, z)
+    outside = per_texel(outside_distance(co[:, [0, 2]], BODY_OUTLINE))
+    behind = smoothstep(0.004, 0.022, outside) * (1 - smoothstep(-0.08, -0.03, x)) \
+        * np.maximum(smoothstep(-0.16, -0.14, z), 1 - smoothstep(-0.41, -0.39, x))
     warm = smoothstep(0.30, 0.55, saturation) * smoothstep(0.02, 0.07, colour[..., 1] - colour[..., 2]) \
-        * smoothstep(0.06, 0.16, luminance) * (x < 0.0)
+        * (x < 0.0) \
+        * np.where(outside > 0.004, smoothstep(0.06, 0.16, luminance), smoothstep(0.16, 0.28, luminance))
     # Only the roots of these fins are white; further out the pale flecks are damage.
     white = smoothstep(0.5, 0.7, luminance) * (1 - smoothstep(0.15, 0.3, saturation)) * smoothstep(-0.39, -0.35, x)
     yellow = np.maximum(warm, behind * (1 - white))
-    # Black and white: push the two apart. The head keeps its grey freckles.
-    contrast = smoothstep(0.14, 0.68, luminance)
+    # Black and white: push the two apart, from a smoothed brightness so that the band edges run clean. The
+    # head keeps its grey freckles.
+    contrast = smoothstep(0.14, 0.68, smoothed_in_side_view(point, luminance, covered))
     target = 0.026 + 0.855 * contrast
     head = smoothstep(0.24, 0.32, x)
     target = target * (1 - head) + (0.02 + 0.86 * smoothstep(0.08, 0.60, luminance)) * head
@@ -258,6 +319,10 @@ def repaint(obj, images):
     # The black is smooth skin; the scan's bumps there only catch the light and grey it.
     black_skin = (1 - smoothstep(0.08, 0.3, colour @ LUMINANCE)) * (1 - head)
     normal[..., :3] = mix(normal[..., :3], flat, 0.85 * black_skin)
+    # The scan's tail and dorsal have small holes, whose patches bake a normal that leans far over and shows as
+    # a speck. The membranes are flattened, and wholly wherever it leans that far.
+    leaning = 1 - smoothstep(0.80, 0.92, normal[..., 2] * 2 - 1)
+    normal[..., :3] = mix(normal[..., :3], flat, behind * np.maximum(leaning, 0.5))
 
     # The pectoral and pelvic scars: the skin's own black or white, carried down the band.
     scar = 1 - smoothstep(0.85, 1.15, np.hypot((x - SCAR_CENTRE[0]) / SCAR_RADII[0], (z - SCAR_CENTRE[1]) / SCAR_RADII[1]))
@@ -419,6 +484,9 @@ def build_pectorals(body):
         streak = fin_grain(u, v, 60)
         pixels[..., :3] = np.array([0.86, 0.72, 0.12]) * (1 + 0.10 * streak)[..., None]
         pixels[..., :3] = mix(pixels[..., :3], np.array([0.72, 0.70, 0.50]), smoothstep(0.55, 0.95, v))
+        # The band's black runs out along the base of the fin, further on its upper rays, as on the scan.
+        root = 1 - smoothstep(0.20, 0.55, v - 0.10 * u + 0.03 * streak)
+        pixels[..., :3] = mix(pixels[..., :3], np.array([0.028, 0.022, 0.022]), root)
         return pixels
 
     image = texture("coralfish_pectoral", 256, 256, paint)
@@ -476,7 +544,7 @@ def build_pennant():
         if normal[1] < 0:
             normal = -normal
         wide, narrow = PENNANT_HALF_WIDTH
-        half = narrow + (wide - narrow) * r**2.2
+        half = narrow + (wide - narrow) * r**2.6
         x, z = centre + normal * half * (1 - 2 * s)
         return Vector((x, 0.0022 * math.sin(math.pi * s) * r, z))
 
@@ -523,6 +591,7 @@ def main():
 
     press_under_top_line(body)
     even_fin_rims(body)
+    level_pennant_root(body)
     thickness = thickness_of(body)
     co = positions(body)
     outside = outside_distance(co[:, [0, 2]], BODY_OUTLINE)
