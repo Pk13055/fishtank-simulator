@@ -67,11 +67,12 @@ export function createTreeline(): THREE.DataTexture {
     const outline = (x: number) =>
       row.hedge + Math.max(0, ...crowns.map((c) => c.rise * Math.sqrt(Math.max(0, 1 - ((x - c.x) / c.half) ** 2))));
     // A solid foot, so that no leaf stands free of the rest.
+    // The outline depends on the column alone: once for each, and not for every texel.
+    const tops = Float64Array.from({ length: COLUMNS }, (_, i) => outline(TREELINE_LEFT + ((i + 0.5) / COLUMNS) * TREELINE_WIDTH));
     for (let j = 0; j < ROWS; j++) {
       const y = TREELINE_BOTTOM + ((j + 0.5) / ROWS) * TREELINE_HEIGHT;
       for (let i = 0; i < COLUMNS; i++) {
-        const x = TREELINE_LEFT + ((i + 0.5) / COLUMNS) * TREELINE_WIDTH;
-        cover[j * COLUMNS + i] = 1 - THREE.MathUtils.smoothstep(y, outline(x) - 0.08, outline(x) - 0.015);
+        cover[j * COLUMNS + i] = 1 - THREE.MathUtils.smoothstep(y, tops[i]! - 0.08, tops[i]! - 0.015);
       }
     }
     for (let n = 0; n < row.discs; n++) {
