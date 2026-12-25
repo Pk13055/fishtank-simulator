@@ -109,7 +109,7 @@ export function createStage(ctx: {
   const nextFrame = () => new Promise((painted) => requestAnimationFrame(painted));
 
   function createInspected(params: URLSearchParams): Shown {
-    const name = params.get('inspect') as keyof Models;
+    const name = params.get('inspect') as keyof typeof SPECIES;
     const inspector = createFishInspector(renderer, models[name], SPECIES[name], params);
     return {
       tank: inspector,
