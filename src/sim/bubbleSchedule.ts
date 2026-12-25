@@ -171,3 +171,37 @@ export function createArrivals(
     }
   };
 }
+
+/**
+ * Seconds before a bubble leaves and after it bursts for which it still counts as rising: the shader works out its
+ * age in 32-bit floats, and must never have it where the pool does not.
+ */
+const RISING_MARGIN = 0.002;
+
+/**
+ * Whether `bubble` may be on its way up, `clock` seconds into its column's `period`: the rest of the time it shows
+ * nothing and is not drawn.
+ */
+export function isRising(bubble: Bubble, period: number, clock: number): boolean {
+  const age = (clock + period - bubble.birth) % period;
+  return age <= bubble.duration + RISING_MARGIN || age >= period - RISING_MARGIN;
+}
+
+/** The most bubbles of the column that are rising at once, at any time of its period. */
+export function mostRising({ period, bubbles }: BubbleColumn): number {
+  // Each bubble's stretch of the period, as a step up where it starts and down where it ends.
+  const steps: { at: number; by: 1 | -1 }[] = [];
+  let rising = 0;
+  for (const { birth, duration } of bubbles) {
+    const start = (birth - RISING_MARGIN + period) % period;
+    const end = (birth + duration + RISING_MARGIN) % period;
+    steps.push({ at: start, by: 1 }, { at: end, by: -1 });
+    // One that runs over the period's end is already rising as it begins.
+    if (end < start) rising++;
+  }
+  // Where one ends as another starts, the start counts first.
+  steps.sort((a, b) => a.at - b.at || b.by - a.by);
+  let most = rising;
+  for (const { by } of steps) most = Math.max(most, (rising += by));
+  return most;
+}
