@@ -112,6 +112,7 @@ export function createSpecks(d: TankDims, sources: BubbleSource[], lean: Lean): 
   material.opacityNode = soft.mul(varying(quad.coverage.mul(current.shows).mul(driftNode.w)));
 
   const object = new THREE.Mesh(geometry, material);
+  object.name = 'specks';
   // The square sits at the origin until the vertex shader moves it.
   object.frustumCulled = false;
   object.matrixAutoUpdate = false;

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { arrivalPoint, bubbleSchedule, createArrivals, SWAY_SHARE, type Bubble } from '../src/sim/bubbleSchedule';
+import { arrivalPoint, bubbleSchedule, createArrivals, isRising, mostRising, SWAY_SHARE, type Bubble } from '../src/sim/bubbleSchedule';
 import { bubbleSources, type BubbleRhythm } from '../src/sim/layout';
 import { tankDims } from '../src/sim/tank';
 
@@ -129,4 +129,33 @@ test('a column with no bubble big enough to arrive is left out', () => {
   const { columns } = schedule(60);
   const arriveUpTo = createArrivals(columns, 1, () => expect.unreachable());
   arriveUpTo(100);
+});
+
+test.each(SIZES)('in the %i cm tank a bubble counts as rising from the source to the surface, also across the period’s end', (size) => {
+  for (const { period, bubbles } of schedule(size).columns) {
+    for (const b of bubbles) {
+      // As the drawing has it: the age is the time since it last left, within one period.
+      for (const age of [0, b.duration / 2, b.duration]) {
+        expect(isRising(b, period, (b.birth + age) % period)).toBe(true);
+      }
+      expect(isRising(b, period, (b.birth + (b.duration + period) / 2) % period)).toBe(false);
+    }
+  }
+});
+
+// Only the bubbles in flight are drawn, from a pool of this many for each column.
+test.each(SIZES)('in the %i cm tank a column’s pool holds every bubble in flight at any moment', (size) => {
+  for (const column of schedule(size).columns) {
+    const most = mostRising(column);
+    let seen = 0;
+    for (let clock = 0; clock < column.period; clock += 1 / 60) {
+      let rising = 0;
+      for (const b of column.bubbles) if (isRising(b, column.period, clock)) rising++;
+      seen = Math.max(seen, rising);
+    }
+    expect(seen).toBeLessThanOrEqual(most);
+    // And it is no bigger than it needs to be: a step of the clock may miss a few.
+    expect(most).toBeLessThanOrEqual(seen * 1.05 + 2);
+    if (column.source.rhythm === 'vent') expect(most).toBeLessThan(column.bubbles.length / 5);
+  }
 });

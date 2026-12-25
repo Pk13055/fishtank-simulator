@@ -3,7 +3,17 @@
 // resolve, so they write no motion vectors.
 import { attribute, exp, float, length, max, min, mix, mod, positionGeometry, sin, smoothstep, step, uniformArray, varying, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { bubbleSchedule, COLUMN_WIDENING, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
+import {
+  bubbleSchedule,
+  COLUMN_WIDENING,
+  isRising,
+  mostRising,
+  SMALL_WOBBLE,
+  SWAY_PHASE,
+  SWAY_SHARE,
+  SWAY_X,
+  SWAY_Z,
+} from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { billboard, createBillboardGeometry, billboardLightNode } from './billboard';
@@ -47,6 +57,12 @@ const STIR_FROM_SOURCE = 0.08;
 const STIR_UNDER_SURFACE = 0.1;
 /** Smallest radius drawn, in pixels. */
 const MIN_PIXELS = 1.5;
+/**
+ * Numbers per bubble: where it starts and its radius; its rise speed, seconds to the surface, seconds after its
+ * column's period begins and that period; where in the column it ends up, its wobble's phase and its column's
+ * number; and the radius of its column at the surface and at the source.
+ */
+const STRIDE = 14;
 
 export type Bubbles = {
   object: THREE.Object3D;
@@ -60,30 +76,36 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, 
   const columns = bubbleSchedule(d, sources);
   const total = columns.reduce((sum, column) => sum + column.bubbles.length, 0);
 
-  /** Where it starts, and its radius. */
-  const start = new Float32Array(total * 4);
-  /** Rise speed, seconds from start to surface, seconds after its column's period begins, and that period. */
-  const rise = new Float32Array(total * 4);
-  /** Where in the column it ends up (x, z within the unit circle), its wobble's phase and its column's number. */
-  const path = new Float32Array(total * 4);
-  /** The radius of its column at the surface, and at the source. */
-  const spread = new Float32Array(total * 2);
+  /** Every scheduled bubble's numbers, in the schedule's order. */
+  const scheduled = new Float32Array(total * STRIDE);
   let at = 0;
   columns.forEach(({ source, period, bubbles }, number) => {
     for (const b of bubbles) {
-      start.set([source.x, source.y, source.z, b.radius], at * 4);
-      rise.set([b.speed, b.duration, b.birth, period], at * 4);
-      path.set([b.outX, b.outZ, b.phase, number], at * 4);
-      spread.set([source.spread, source.mouth], at * 2);
-      at++;
+      scheduled.set(
+        [
+          source.x, source.y, source.z, b.radius,
+          b.speed, b.duration, b.birth, period,
+          b.outX, b.outZ, b.phase, number,
+          source.spread, source.mouth,
+        ],
+        at,
+      );
+      at += STRIDE;
     }
   });
 
-  const geometry = createBillboardGeometry(total);
-  geometry.setAttribute('bubbleStart', new THREE.InstancedBufferAttribute(start, 4));
-  geometry.setAttribute('bubbleRise', new THREE.InstancedBufferAttribute(rise, 4));
-  geometry.setAttribute('bubblePath', new THREE.InstancedBufferAttribute(path, 4));
-  geometry.setAttribute('bubbleSpread', new THREE.InstancedBufferAttribute(spread, 2));
+  // Only the bubbles in flight are drawn: `update` copies theirs here, in the schedule's order, so that they blend
+  // over each other as they would if all were drawn.
+  const capacity = columns.reduce((sum, column) => sum + mostRising(column), 0);
+  const pool = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * STRIDE), STRIDE);
+  pool.setUsage(THREE.DynamicDrawUsage);
+  const pooled = pool.array as Float32Array;
+
+  const geometry = createBillboardGeometry(0);
+  geometry.setAttribute('bubbleStart', new THREE.InterleavedBufferAttribute(pool, 4, 0));
+  geometry.setAttribute('bubbleRise', new THREE.InterleavedBufferAttribute(pool, 4, 4));
+  geometry.setAttribute('bubblePath', new THREE.InterleavedBufferAttribute(pool, 4, 8));
+  geometry.setAttribute('bubbleSpread', new THREE.InterleavedBufferAttribute(pool, 2, 12));
 
   // The clock of each column, wrapped here in full precision: the shader's 32-bit floats would lose it after
   // hours. x: seconds into the column's period; y and z: the phases of its meander along x and z.
@@ -184,21 +206,34 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, 
   material.opacityNode = max(max(glassy, glint), crescent.mul(0.65)).mul(edge).mul(coverage);
 
   const object = new THREE.Mesh(geometry, material);
+  object.name = 'bubbles';
   // The square sits at the origin until the vertex shader moves it.
   object.frustumCulled = false;
   object.matrixAutoUpdate = false;
 
+  /** Sets each column's clock and fills the pool with the bubbles in flight. Allocates nothing. */
+  function update(time: number): void {
+    let from = 0;
+    let to = 0;
+    for (let number = 0; number < columns.length; number++) {
+      const { period, bubbles } = columns[number]!;
+      const clock = time % period;
+      clocks[number]!.set(clock, (time * SWAY_X.rate) % (Math.PI * 2), (time * SWAY_Z.rate) % (Math.PI * 2));
+      for (let i = 0; i < bubbles.length; i++, from += STRIDE) {
+        if (!isRising(bubbles[i]!, period, clock)) continue;
+        for (let k = 0; k < STRIDE; k++) pooled[to + k] = scheduled[from + k]!;
+        to += STRIDE;
+      }
+    }
+    geometry.instanceCount = to / STRIDE;
+    pool.needsUpdate = true;
+  }
+  // So that the pool holds bubbles when the shaders are compiled.
+  update(0);
+
   return {
     object,
-    update(time) {
-      for (let number = 0; number < columns.length; number++) {
-        clocks[number]!.set(
-          time % columns[number]!.period,
-          (time * SWAY_X.rate) % (Math.PI * 2),
-          (time * SWAY_Z.rate) % (Math.PI * 2),
-        );
-      }
-    },
+    update,
     dispose() {
       geometry.dispose();
       material.dispose();

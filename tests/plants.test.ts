@@ -6,8 +6,9 @@ import { groundHeight, layoutDecor, propBase } from '../src/sim/layout';
 import { cameraFrame, tankDims, tankScale } from '../src/sim/tank';
 
 test.each([60, 95, 130] as const)('every leaf of the %i cm tank stays in a clump’s cylinder, within the triangle cap', (size) => {
-  const d = tankDims(size), clumps = layoutDecor(size).filter((p) => p.id === 'plant');
-  const geometry = createPlantGeometry(clumps, d);
+  const d = tankDims(size), decor = layoutDecor(size), clumps = decor.filter((p) => p.id === 'plant');
+  // The whole layout, so that the leaves are those drawn, turned from the props.
+  const geometry = createPlantGeometry(decor, d);
   expect(geometry.index!.count / 3).toBeLessThanOrEqual(15_000);
   const position = geometry.getAttribute('position');
   let strays = 0;
@@ -40,7 +41,7 @@ function leaves(geometry: ReturnType<typeof createPlantGeometry>): number[][][] 
 
 // Fitting a clump into its cylinder by pressing vertices inward would crush its leaves into flat facets.
 test.each([60, 95, 130] as const)('every leaf of the %i cm tank keeps its segment lengths, unsquashed', (size) => {
-  const geometry = createPlantGeometry(layoutDecor(size).filter((p) => p.id === 'plant'), tankDims(size));
+  const geometry = createPlantGeometry(layoutDecor(size), tankDims(size));
   const position = geometry.getAttribute('position'), bend = geometry.getAttribute('leafBend');
   let squashed = 0;
   for (const rows of leaves(geometry)) {
@@ -62,6 +63,16 @@ test('a clump grows the same leaves whatever other clumps there are', () => {
   expect(all.slice(-last.length)).toEqual(last);
 });
 
+// A leaf that finds no way past a prop's stone is left out, without a word.
+test.each([60, 95, 130] as const)('no clump of the %i cm tank loses most of its leaves to the props', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size), props = decor.filter((p) => p.id !== 'plant');
+  for (const clump of decor.filter((p) => p.id === 'plant')) {
+    const alone = leaves(createPlantGeometry([clump], d)).length;
+    const among = leaves(createPlantGeometry([...props, clump], d)).length;
+    expect(among, `the ${clump.plant} at ${clump.x.toFixed(3)}, ${clump.z.toFixed(3)}`).toBeGreaterThan(alone / 2);
+  }
+});
+
 // How far a vertex goes is in `leafMotion`, as `sway.ts` reads it.
 test.each([60, 95, 130] as const)('no leaf of the %i cm tank is in a prop’s stone, at rest or anywhere in its sway', (size) => {
   const d = tankDims(size), decor = layoutDecor(size), props = decor.filter((p) => p.id !== 'plant');
@@ -69,10 +80,15 @@ test.each([60, 95, 130] as const)('no leaf of the %i cm tank is in a prop’s st
   const position = geometry.getAttribute('position'), bend = geometry.getAttribute('leafBend'), motion = geometry.getAttribute('leafMotion');
   let inside = 0;
   for (let i = 0; i < position.count; i++) {
-    const tip = motion.getX(i) * (IDLE_REACH * tankScale(d) + STIR_REACH * (d.width / tankDims(130).width) * motion.getZ(i));
-    const sway = tip * bend.getW(i) ** 2;
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      if (props.some((p) => isInStone(p, d, position.getX(i) + dx * sway, position.getY(i), position.getZ(i) + dz * sway))) inside++;
+    const idle = motion.getX(i) * IDLE_REACH * tankScale(d) * bend.getW(i) ** 2;
+    const stir = motion.getX(i) * STIR_REACH * (d.width / tankDims(130).width) * motion.getZ(i) * bend.getW(i) ** 2;
+    const along = idle + stir;
+    // The leaf's own sway moves x and z each on its own, so both can be at their ends at once; the stir pushes one way.
+    const across = idle + stir * Math.SQRT1_2;
+    const offsets = [[0, 0], [along, 0], [-along, 0], [0, along], [0, -along]];
+    for (const dx of [-across, across]) for (const dz of [-across, across]) offsets.push([dx, dz]);
+    for (const [dx, dz] of offsets) {
+      if (props.some((p) => isInStone(p, d, position.getX(i) + dx!, position.getY(i), position.getZ(i) + dz!))) inside++;
     }
   }
   expect(inside).toBe(0);

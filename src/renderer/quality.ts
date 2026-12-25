@@ -21,7 +21,7 @@ export type Quality = {
   /** Resolution scale of the two side pane mirrors, where `sideMirrors` has them. */
   sideMirrorScale: number;
   sideMirrors: boolean;
-  /** Share of the floor's pebbles that are laid, 0 to 1; only the full share casts shadows. */
+  /** Share of the floor's pebbles that are laid, 0 to 1. */
   pebbles: number;
 };
 

@@ -66,6 +66,7 @@ export function createGlass(
   const halfWidth = d.width / 2;
   const halfDepth = d.depth / 2;
   const group = new THREE.Group();
+  group.name = 'glass';
   group.add(createDome(water));
 
   const backGeometry = new THREE.PlaneGeometry(d.width, d.height);

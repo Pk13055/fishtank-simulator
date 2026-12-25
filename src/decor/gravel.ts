@@ -27,7 +27,7 @@ import { bedHeight } from '../sim/bed';
 import type { Placement } from '../sim/layout';
 import { grainScale, PEBBLE_SHAPES, scatterPebbles, scatterStones, STONE_SHAPES, type Stone } from '../sim/scatter';
 import type { TankDims } from '../sim/tank';
-import { LAYER_DIRECT } from '../water/mirrors';
+import { LAYER_BED, LAYER_DIRECT } from '../water/mirrors';
 import { bakedGeometry, meshNamed } from '../renderer/modelParts';
 
 /** Gravel grid cells per metre: enough for the bed's mounds and drifts. */
@@ -135,6 +135,8 @@ function createBed(d: TankDims, placements: readonly Placement[], parts: GravelP
   }
   geometry.computeVertexNormals();
   const bed = new THREE.Mesh(geometry, createBedMaterial(parts.bed, grainScale(d)));
+  bed.name = 'gravel bed';
+  bed.layers.set(LAYER_BED);
   bed.receiveShadow = true;
   return bed;
 }
@@ -162,12 +164,16 @@ function createStoneMaterial(): THREE.MeshStandardNodeMaterial {
 /**
  * One instanced mesh for each shape, of the stones that have it. They are too small to matter in a reflection,
  * so only the camera and the shadows see them.
+ *
+ * The pebbles cast no shadow: they stand 2 to 6 mm proud among thousands of their like, and drawing them into the
+ * lamp's and the sun's shadow maps changed a pixel here and there for 144,000 triangles a frame.
  */
 function createStones(
   sources: readonly THREE.Mesh[],
   stones: readonly Stone[],
   material: THREE.Material,
   castShadow: boolean,
+  name: 'pebbles' | 'loose stones',
 ): THREE.InstancedMesh[] {
   const placer = new THREE.Object3D();
   placer.rotation.order = 'YXZ';
@@ -191,6 +197,7 @@ function createStones(
       mesh.setMatrixAt(i, placer.matrix);
       mesh.setColorAt(i, TONES.find((tone) => stone.tone <= tone.upTo)!.colour);
     });
+    mesh.name = name;
     mesh.layers.set(LAYER_DIRECT);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
@@ -212,8 +219,8 @@ export function createGravel(
   const material = createStoneMaterial();
   gravel.add(
     createBed(d, placements, parts),
-    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, pebbleShare === 1),
-    ...createStones(parts.stones, scatterStones(d, placements), material, true),
+    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, false, 'pebbles'),
+    ...createStones(parts.stones, scatterStones(d, placements), material, true, 'loose stones'),
   );
   return gravel;
 }

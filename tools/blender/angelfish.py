@@ -33,6 +33,7 @@ from fish import (
     eye_image,
     fin_material,
     keep_largest_island,
+    light_version,
     median5,
     mix,
     new_object,
@@ -103,6 +104,10 @@ PECTORAL_LENGTH = 0.118
 PECTORAL_SWEEP = math.radians(32)  # out from the flank
 PECTORAL_RAYS = 14
 PECTORAL_SEGMENTS = (3 * PECTORAL_RAYS, 12)  # across the fan, base to tip
+# The light version for mirrors and shadows: see `light_version`.
+LIGHT_BODY_TRIANGLES = 3800
+LIGHT_EYE_TRIANGLES = 240
+LIGHT_PECTORAL_SEGMENTS = (PECTORAL_RAYS, 5)
 PECTORAL_TEXTURE_SIZE = 256
 
 # Outline of the muscular body in side view; everything outside it is median or pelvic fin.
@@ -418,10 +423,10 @@ def pectoral_image(profile):
     return image
 
 
-def build_pectorals(body, profile):
+def build_pectorals(body, material, segments, name):
     """One closed, thin, rounded fan of rays on each side, rooted just inside the flank, with the shader
     masks: R = 0 at the base to 1 at the edge, G = thinness, B = 1."""
-    across, along = PECTORAL_SEGMENTS
+    across, along = segments
     co_list, faces, uvs, masks = [], [], [], []
     (top_x, top_z), (bottom_x, bottom_z) = PECTORAL_BASE
     for side in (1, -1):
@@ -469,8 +474,7 @@ def build_pectorals(body, profile):
             quads = [quad[::-1] for quad in quads]
         faces.extend(quads)
 
-    material = fin_material("angelfish_fin", pectoral_image(profile))
-    fins = new_object("angelfish_pectorals", co_list, faces, uvs, material)
+    fins = new_object(name, co_list, faces, uvs, material)
     set_masks(fins, masks)
     return fins
 
@@ -535,15 +539,22 @@ def main():
     thickness = thickness_of(body)
     repaint(body, images, outline, thickness)
     paint_masks(body, outline, thickness)
-    fins = build_pectorals(body, pectoral_colours)
-    normalise([body, eyes, fins])
+    fin_skin = fin_material("angelfish_fin", pectoral_image(pectoral_colours))
+    fins = build_pectorals(body, fin_skin, PECTORAL_SEGMENTS, "angelfish_pectorals")
+    light = [
+        light_version(body, LIGHT_BODY_TRIANGLES),
+        light_version(eyes, LIGHT_EYE_TRIANGLES),
+        build_pectorals(body, fin_skin, LIGHT_PECTORAL_SEGMENTS, "angelfish_pectorals_far"),
+    ]
+    normalise([body, eyes, fins, *light], by=[body, eyes, fins])
 
     total = sum(triangle_count(obj) for obj in (body, eyes, fins))
     if not 20000 <= total <= 34000:
         raise RuntimeError(f"{total} triangles, wanted 20,000 to 34,000")
     out = os.path.join(OUT_DIR, "angelfish.glb")
-    export_glb([body, eyes, fins], out, export_vertex_color="ACTIVE")
-    print(f"angelfish: {triangle_count(body)} + {triangle_count(eyes)} + {triangle_count(fins)} triangles -> {out}")
+    export_glb([body, eyes, fins, *light], out, export_vertex_color="ACTIVE")
+    print(f"angelfish: {triangle_count(body)} + {triangle_count(eyes)} + {triangle_count(fins)} triangles, "
+          f"light {' + '.join(str(triangle_count(obj)) for obj in light)} -> {out}")
 
 
 main()

@@ -6,7 +6,8 @@ import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
-import { SPECIES } from '../fish/species';
+import { rosterOf, SPECIES } from '../fish/species';
+import type { SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
@@ -25,7 +26,7 @@ import type { Pointer } from '../ui/pointer';
 import { createBubbles } from '../water/bubbles';
 import { createCaustics } from '../water/caustics';
 import { createLeanNodes } from '../water/lean';
-import { createMirrors, LAYER_DIRECT } from '../water/mirrors';
+import { createMirrors, LAYER_DIRECT, LAYER_LIGHT_DETAIL } from '../water/mirrors';
 import { createRipples } from '../water/ripples';
 import { createShafts, lampShaftGain, LAYER_SHAFTS, type Shafts } from '../water/shafts';
 import { createSpecks } from '../water/specks';
@@ -68,15 +69,11 @@ const FISH_SEED = 1;
  * only the textures are shared.
  */
 export type Models = PropModels & {
-  angelfish: THREE.Group;
-  coralfish: THREE.Group;
+  fish: Record<SpeciesName, THREE.Group>;
   reef: THREE.Group;
   leaves: LeafTextures;
   gravel: THREE.Group;
 };
-
-/** The fish in the tank, one of each, in the order of the simulation's. */
-const FISH = ['angelfish', 'coralfish'] as const;
 
 export type TankScene = {
   /** Inside size of the water, metres. */
@@ -158,7 +155,9 @@ export function createTankScene(ctx: {
   const waterTint = createWaterTint(d);
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
-  const fish = FISH.map((name, i) => createFishMesh(ctx.models[name], SPECIES[name], 1, waterTint, i));
+  const roster = rosterOf(SPECIES);
+  const fish = roster.schools.map(({ name, first }) =>
+    createFishMesh(ctx.models.fish[name], SPECIES[name], SPECIES[name].count, waterTint, first));
   const fishObjects = fish.map(({ object }) => object);
   const gravelParts = readGravelModel(ctx.models.gravel);
   const propParts = readPropModels(ctx.models);
@@ -195,12 +194,12 @@ export function createTankScene(ctx: {
   const props = createProps(d, decor, propParts);
   contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
 
-  const fishSim = createFishSim(FISH.map((name) => SPECIES[name].spec), d, obstacles, createRng(FISH_SEED));
+  const fishSim = createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED));
 
   const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
   // The volcano and the chest have no stone of their own.
-  contents.add(createAirStones(d, sources.filter((source) => source.rhythm === 'lazy')));
+  contents.add(createAirStones(d, decor, sources.filter((source) => source.rhythm === 'lazy')));
   // Scratch for finding the point under the pointer.
   const ray = new THREE.Vector3();
   const under = new THREE.Vector3();
@@ -241,13 +240,11 @@ export function createTankScene(ctx: {
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
   const unresolved = [bubbles.object, specks.object, ...props.blended];
-  for (const object of fishObjects) {
-    object.traverse((part) => {
-      if (part instanceof THREE.Mesh && (part.material as THREE.Material).transparent) unresolved.push(part);
-    });
-  }
   for (const object of unresolved) object.layers.set(LAYER_UNRESOLVED);
-  for (const light of [keyLight, sun.light]) light.layers.enable(LAYER_UNRESOLVED);
+  for (const light of [keyLight, sun.light]) {
+    light.layers.enable(LAYER_UNRESOLVED);
+    light.shadow.camera.layers.enable(LAYER_LIGHT_DETAIL);
+  }
   let settings = ctx.settings;
 
   let sunPin = ctx.sunPin;

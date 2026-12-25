@@ -112,6 +112,16 @@ const CATCH_LIGHT = 1.35;
 
 type Masks = THREE.Node<'vec4'>;
 
+/**
+ * The farthest, in body lengths, that the swim can carry a vertex from where the model has it: the travelling
+ * wave, the curve into a turn, the streamer's sway and trail, and the small strokes of the fins. `rearmost` is the
+ * model's least x.
+ */
+export const swimReach = (wave: Species['wave'], rearmost: number) =>
+  wave.amplitude +
+  BEND_CURVE * (BEND_PIVOT - rearmost) ** 2 +
+  STREAMER_SWAY + STREAMER_TRAIL + PELVIC_SWAY * 1.8 + FIN_RIPPLE + PECTORAL_SWING * (1 + PECTORAL_STAND_OFF) + PECTORAL_FAN;
+
 /** `v` turned by `angle` about the x, y or z axis, as three.js rotations turn. */
 const aboutX = (v: THREE.Node<'vec3'>, angle: THREE.Node<'float'>) => {
   const c = cos(angle), s = sin(angle);

@@ -12,6 +12,8 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+from common import decimate_to, duplicate
+
 # Cells of the side-view grid that outlines are traced on.
 # Both origins are whole multiples of 8 cells from the angelfish's first grid, which keeps its build the same.
 GRID_X = (-0.5876, 0.5876)
@@ -473,6 +475,19 @@ def outside_distance(points, polygon):
             at = a[0] + (points[:, 1] - a[1]) / (b[1] - a[1]) * edge[0]
             inside ^= crosses & (points[:, 0] < at)
     return np.where(inside, 0.0, distance)
+
+
+# --- light versions ---------------------------------------------------------------------------
+
+
+def light_version(obj, triangles):
+    """A copy of the part `obj` with about `triangles` triangles, sharing its material, which the game draws in
+    its place in mirrors and shadows. The game knows it by its name's ending, `_far`. It keeps the UVs and masks,
+    so the same swim moves it. Leave it out of `normalise`'s `by`, so that the full parts stay as they are."""
+    copy = duplicate(obj, f"{obj.name}_far")
+    copy.data.name = copy.name
+    decimate_to(copy, triangles)
+    return copy
 
 
 # --- textures ---------------------------------------------------------------------------------
