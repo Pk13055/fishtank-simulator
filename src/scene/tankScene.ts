@@ -196,7 +196,7 @@ export function createTankScene(ctx: {
   const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
   // The volcano and the chest have no stone of their own.
-  contents.add(createAirStones(d, sources.filter((source) => source.rhythm === 'lazy')));
+  contents.add(createAirStones(d, decor, sources.filter((source) => source.rhythm === 'lazy')));
   // Scratch for finding the point under the pointer.
   const ray = new THREE.Vector3();
   const under = new THREE.Vector3();
