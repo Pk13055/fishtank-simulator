@@ -2,6 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { createFishInspector } from '../fish/fishInspector';
 import { SPECIES, type SpeciesName } from '../fish/species';
+import { setAnisotropy } from '../renderer/anisotropy';
+import { watchGpu } from '../renderer/deviceLimits';
 import { createPipeline, type Pipeline, type View } from '../renderer/pipeline';
 import { SCALE_STEPS, type Quality } from '../renderer/quality';
 import { createRefreshReader } from '../renderer/refreshRate';
@@ -42,12 +44,17 @@ const MAX_FROZEN_SECONDS = 600;
 const FADE_MS = 250;
 /** A new tank that takes longer than this to build behind the faded picture gets the loading message. */
 const SLOW_BUILD_MS = 500;
+/** What is said over the tank that stayed when the `ultra` one could not be had. */
+const ULTRA_FAILED = "Couldn't switch to Ultra. Staying in Quality.";
 /** How long a failed change of size is reported over the tank that stayed. */
 const NOTICE_MS = 6000;
 
 /** A tank ready to be shown, and the way to draw it. */
 type Shown = {
-  tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'>;
+  tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'> & Partial<Pick<TankScene, 'life'>>;
+  size: TankSize;
+  /** Whether it is built as the `ultra` mode draws it. */
+  ultra: boolean;
   picture: Pick<Pipeline, 'render' | 'compile' | 'setScale'>;
   /** Gives the tank the settings and the sun's pin as they are now. */
   apply(): void;
@@ -63,9 +70,13 @@ export type Stage = {
   changeSettings(next: Settings): void;
   /** The share of the frame that the scene is rendered at. */
   scale(): number;
-  /** What comes first, resolution or the screen's rate, and that rate as measured, Hz. */
+  /** What comes first, the picture, its resolution or the screen's rate; and that rate as measured, Hz. */
   mode(): ScaleMode;
-  setMode(mode: ScaleMode): void;
+  /**
+   * Between `quality` and `performance` at once. To or from `ultra` the tank is built anew behind a faded picture;
+   * the answer is the mode then in force, which is not the one asked for if that tank could not be built.
+   */
+  setMode(mode: ScaleMode): Promise<ScaleMode>;
   refresh(): number;
   /** Where the day is as drawn, in seconds after sunrise; any number of whole days may be added. */
   sunSeconds(): number;
@@ -80,7 +91,8 @@ export function createStage(ctx: {
   isWebGPU: boolean;
   message: ReturnType<typeof createMessage>;
   models: Models;
-  quality: Quality;
+  /** The settings a tank is drawn with in `ultra`, and in the other modes. */
+  quality(ultra: boolean): Quality;
   view: View | null;
   settings: Settings;
   sunPin: number | null;
@@ -93,12 +105,25 @@ export function createStage(ctx: {
   /** As `?scale=`: the scene's scale held there, or null to follow the frame rate. */
   scalePin: number | null;
   mode: ScaleMode;
-  /** Called when the window has moved to another screen or its ratio changed, to size the canvas anew. */
-  onScreenChange(): void;
+  /**
+   * Sizes the canvas to the window for `mode`, and returns the supersampling it can have of the `asked` for, or
+   * null where the window is of no size.
+   */
+  sizeCanvas(mode: ScaleMode, asked: number): number | null;
   /** The pointer for the step `time` seconds into the simulation, or null for none. */
   pointerAt(time: number): Pointer | null;
 }): Stage {
-  const { canvas, renderer, message, models, quality, view, inspect, frozenAt, pointerAt } = ctx;
+  const { canvas, renderer, message, models, view, inspect, frozenAt, pointerAt } = ctx;
+  const modelRoots = [...Object.values(models.fish), ...[models.reef, models.gravel, models.volcano, models.chest, models.ruin, models.tiki, models.snail, models.batstar]];
+  const leafMaps = models.leaves ? [models.leaves.colour, models.leaves.normal] : [];
+
+  /** The mode the canvas is sized for, what its tank asks of supersampling and what it gets. */
+  let sized = { ultra: ctx.mode === 'ultra', asked: ctx.quality(ctx.mode === 'ultra').supersample };
+  let supersample = 1;
+  function resize(): void {
+    supersample = ctx.sizeCanvas(sized.ultra ? 'ultra' : 'quality', sized.asked) ?? supersample;
+  }
+  resize();
   const frozen = frozenAt !== null;
   let frozenTime = 0;
   let settings = ctx.settings;
@@ -130,6 +155,8 @@ export function createStage(ctx: {
     const inspector = createFishInspector(renderer, models.fish[name], SPECIES[name], params);
     return {
       tank: inspector,
+      size: settings.size,
+      ultra: false,
       picture: {
         render: () => renderer.render(inspector.scene, inspector.camera),
         setScale() {},
@@ -150,11 +177,18 @@ export function createStage(ctx: {
     camera.updateProjectionMatrix();
   }
 
-  function createShown(size: TankSize): Shown {
-    const tank = createTankScene({ renderer, quality, settings: { ...settings, size }, sunPin, snailFalls: ctx.snailFalls, models });
+  function createShown(size: TankSize, ultra: boolean): Shown {
+    const quality = ctx.quality(ultra);
+    const previous = switcher.current();
+    setAnisotropy(modelRoots, leafMaps, quality.anisotropy);
+    const tank = createTankScene({
+      renderer, quality, settings: { ...settings, size }, sunPin, snailFalls: ctx.snailFalls, models,
+      // The same fish where they were, for a tank that is only drawn differently.
+      life: previous?.size === size ? previous.tank.life : undefined,
+    });
     let picture: Pipeline;
     try {
-      picture = createPipeline(renderer, tank, quality, view);
+      picture = createPipeline(renderer, tank, quality, view, () => supersample);
     } catch (error) {
       tank.dispose();
       throw error;
@@ -164,6 +198,8 @@ export function createStage(ctx: {
     };
     return {
       tank,
+      size,
+      ultra,
       picture,
       apply() {
         tank.applySettings(settings);
@@ -176,12 +212,33 @@ export function createStage(ctx: {
     };
   }
 
-  /** A tank of `size`, run up to the frozen time if there is one, with its shaders compiled. */
-  async function buildTank(size: TankSize): Promise<Shown> {
+  /** Which tank is wanted: its size, and whether as `ultra` draws it. */
+  type Key = `${TankSize}` | `${TankSize} ultra`;
+  const keyOf = (size: TankSize, ultra: boolean): Key => (ultra ? `${size} ultra` : `${size}`);
+
+  /**
+   * The tank of `key`, run up to the frozen time if there is one, with its shaders compiled. If it cannot be
+   * built, or the GPU cannot hold it, the canvas is left sized as it was.
+   */
+  async function buildTank(key: Key): Promise<Shown> {
+    const size = Number.parseInt(key, 10) as TankSize;
+    const ultra = key.endsWith('ultra');
     preparing(0);
     // Building the tank holds the page, so the message goes on screen first.
     if (reporting) await nextFrame();
-    const built = inspect ? createInspected(inspect) : createShown(size);
+    const before = sized;
+    sized = { ultra, asked: ctx.quality(ultra).supersample };
+    resize();
+    const unwatch = ultra && !frozen ? watchGpu(renderer) : null;
+    let built: Shown;
+    try {
+      built = inspect ? createInspected(inspect) : createShown(size, ultra);
+    } catch (error) {
+      await unwatch?.().catch(() => {});
+      sized = before;
+      resize();
+      throw error;
+    }
     try {
       // Before the first step: the pointer's ray and the compiled mirrors go by it.
       fitCamera(built.tank.camera);
@@ -197,8 +254,18 @@ export function createStage(ctx: {
         await nextFrame();
         await nextFrame();
       }
+      if (unwatch) {
+        // A frame drawn unseen makes every target, so that one the GPU cannot hold fails here.
+        built.tank.update(0, loop.time);
+        built.picture.setScale(1);
+        built.picture.render();
+        await unwatch();
+      }
     } catch (error) {
+      await unwatch?.().catch(() => {});
       built.dispose();
+      sized = before;
+      resize();
       throw error;
     }
     return built;
@@ -208,8 +275,8 @@ export function createStage(ctx: {
   const timer = new THREE.Timer();
   timer.connect(document);
   // A frozen picture is the tier's full one, however long its frames take.
-  const fixedScale = ctx.scalePin ?? (frozen ? quality.sceneScale.max : null);
-  const scaling = createScaleController(quality.sceneScale, SCALE_STEPS, ctx.mode, ASSUMED_REFRESH_HZ);
+  const fixedScale = ctx.scalePin ?? (frozen ? ctx.quality(ctx.mode === 'ultra').sceneScale.max : null);
+  const scaling = createScaleController(ctx.quality(false).sceneScale, SCALE_STEPS, ctx.mode, ASSUMED_REFRESH_HZ);
 
   // The screen's refresh rate is read from frames left undrawn, the canvas holding the last picture: once the
   // first tank is ready, and after a move to another screen. Not while loading, whose frames are slow.
@@ -252,7 +319,7 @@ export function createStage(ctx: {
     lastTimestamp = timestamp;
     const shown = switcher.current();
     if (!frozen && onAnotherScreen()) {
-      ctx.onScreenChange();
+      resize();
       drawOnce = true;
       reader.again();
     }
@@ -303,7 +370,8 @@ export function createStage(ctx: {
     } else if (reader.reading && !window.__ready) {
       return;
     }
-    if (!window.__ready) message.hide();
+    // Not over what was just said of a picture that could not be had.
+    if (!window.__ready && noticeEnd === undefined) message.hide();
     window.__ready = true;
   }
 
@@ -363,11 +431,17 @@ export function createStage(ctx: {
   }
 
   const switcher = createSwitcher(buildTank, fade);
+  // The canvas is filled again after a resize, which blanks it.
+  window.addEventListener('resize', () => {
+    resize();
+    redraw();
+  });
 
-  /** Says over the tank that stayed that its size could not be changed. */
-  function switchFailed(error: unknown): void {
-    console.error(error);
-    message.show("Couldn't change the tank size.");
+  /** Says over the tank that stayed what could not be changed. */
+  function switchFailed(error: unknown, what = "Couldn't change the tank size."): void {
+    // The GPU may refuse `ultra`, which is no fault of the game's.
+    console.warn(error);
+    message.show(what);
     clearTimeout(noticeEnd);
     noticeEnd = window.setTimeout(() => message.hide(), NOTICE_MS);
   }
@@ -378,7 +452,15 @@ export function createStage(ctx: {
   return {
     async start() {
       void renderer.setAnimationLoop(drawFrame);
-      await switcher.request(settings.size);
+      const ultra = scaling.mode === 'ultra';
+      try {
+        await switcher.request(keyOf(settings.size, ultra));
+      } catch (error) {
+        if (!ultra) throw error;
+        scaling.setMode('quality');
+        await switcher.request(keyOf(settings.size, false));
+        switchFailed(error, ULTRA_FAILED);
+      }
     },
     redraw,
     changeSettings(next) {
@@ -386,15 +468,33 @@ export function createStage(ctx: {
       switcher.current()!.apply();
       redraw();
       // Against the switcher's and not the last settings', whose size may be one that failed.
-      if (next.size === switcher.wanted()) return;
-      const change = switcher.request(next.size);
+      const key = keyOf(next.size, scaling.mode === 'ultra');
+      if (key === switcher.wanted()) return;
+      const change = switcher.request(key);
       if (change === changing) return;
       changing = change;
-      change.catch(switchFailed);
+      change.catch((error: unknown) => switchFailed(error));
     },
     scale: () => stats.scale,
     mode: () => scaling.mode,
-    setMode: (mode) => scaling.setMode(mode),
+    async setMode(mode) {
+      const previous = scaling.mode;
+      scaling.setMode(mode);
+      const shown = switcher.current();
+      if (!shown || inspect || (mode === 'ultra') === (previous === 'ultra')) {
+        redraw();
+        return mode;
+      }
+      try {
+        await switcher.request(keyOf(shown.size, mode === 'ultra'));
+      } catch (error) {
+        // The tank shown stayed: in the mode it was built for, which out of `ultra` is Quality.
+        const ultra = switcher.current()!.ultra;
+        scaling.setMode(ultra ? 'ultra' : 'quality');
+        switchFailed(error, ultra ? "Couldn't leave Ultra." : ULTRA_FAILED);
+      }
+      return scaling.mode;
+    },
     refresh: () => scaling.refresh,
     sunSeconds: () => sunPin ?? CYCLE_START + (frozen ? frozenTime : loop.time),
     setSunPin(seconds) {

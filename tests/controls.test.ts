@@ -248,6 +248,25 @@ describe('the options', () => {
     expect(byClass('fc-switch').checked).toBe(true);
   });
 
+  it('offers Ultra first, then Quality and Performance', () => {
+    setUp({ mode: () => 'ultra', setMode: vi.fn() }, { open: true });
+    const radios = page.body.all().filter((element) => element.type === 'radio').map((element) => element.value);
+    expect(radios).toEqual(['ultra', 'quality', 'performance']);
+    expect(radio('ultra').checked).toBe(true);
+    expect(byClass('fc-line').textContent).toBe('Everything at its best, however long a frame takes.');
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('ultra');
+  });
+
+  it('shows the mode that is in force when the one chosen could not be had', async () => {
+    const setMode = vi.fn(async () => 'quality' as const);
+    setUp({ mode: () => 'quality', setMode }, { open: true });
+    flip(radio('ultra'), true);
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('ultra');
+    await vi.runAllTimersAsync();
+    expect(radio('quality').checked).toBe(true);
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('quality');
+  });
+
   it('shows the Picture switch and its figures only when they are given', () => {
     const bare = setUp({}, { open: true });
     expect(radio('quality')).toBeUndefined();

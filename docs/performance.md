@@ -22,6 +22,10 @@ The scene is rendered at 1, 0.9, 0.8, 0.7, 0.6 or 0.5 of the frame and rebuilt t
 - A change of scale makes render targets anew and compiles nothing (checked on both backends), and keeps the temporal history.
 - TAAU's history is always clipped, as TRAA's is (`renderer/clippedTaauNode.js`): left as three.js has it, caustics and fish shadows moving over gravel trailed about 3 frames against TRAA's 2.2.
 
+## Ultra
+
+`?mode=ultra` draws the `ultra` tier at full scale, supersampled 1.5 times and at the screen's own pixel ratio, within 24 million scene pixels and the device's largest texture. It holds no frame rate. On the M3 a frame took roughly 1.6 to 1.8 times as long as in Quality at full scale (measured under load; rough).
+
 ## What the speed work gave
 
 Each change measured alone, both versions loaded at once and taking turns, uncapped. Milliseconds a frame at 2560 x 1440, full scale.

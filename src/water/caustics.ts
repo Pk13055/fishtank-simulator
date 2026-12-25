@@ -49,7 +49,7 @@ import {
   vec4,
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { CAUSTICS_GRID, CAUSTICS_RESOLUTION } from '../renderer/quality';
+import { CAUSTICS_GRID } from '../renderer/quality';
 import { groundHeight } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -95,7 +95,7 @@ const REFERENCE_DEPTH = 0.71;
 /** Cap on the brightness of one triangle: at a fold its area goes to nothing. */
 const MAX_GATHER = 12;
 /** Mip level and samples per side used to average the pattern over the floor: together about one texel each. */
-const MEAN_LEVEL = 5;
+const MEAN_TEXELS = 32;
 const MEAN_SAMPLES = 24;
 
 export type Caustics = {
@@ -114,8 +114,11 @@ export function createCaustics(
   ripples: Ripples,
   keyLight: THREE.SpotLight,
   d: TankDims,
+  /** Texels per side of the texture, a power of two. */
+  size: number,
 ): Caustics {
-  const size = CAUSTICS_RESOLUTION;
+  /** The mip level that is `MEAN_TEXELS` across. */
+  const meanLevel = Math.log2(size / MEAN_TEXELS);
   // Light gathered per texel, before normalising. Mipmapped, to average it.
   const gathered = new THREE.RenderTarget(size, size, {
     type: THREE.HalfFloatType,
@@ -198,7 +201,7 @@ export function createCaustics(
     Loop(MEAN_SAMPLES * MEAN_SAMPLES, ({ i }) => {
       const across = vec2(float(i.mod(MEAN_SAMPLES)), float(i.div(MEAN_SAMPLES))).add(0.5).div(MEAN_SAMPLES);
       const point = across.mul(2).sub(1).mul(floorHalf).add(0.5);
-      sum.addAssign(texture(gathered.texture, point).level(int(MEAN_LEVEL)).r);
+      sum.addAssign(texture(gathered.texture, point).level(int(meanLevel)).r);
     });
     return sum.div(MEAN_SAMPLES * MEAN_SAMPLES);
   });

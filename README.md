@@ -26,10 +26,11 @@ Move the mouse over the water to stir it; click to tap the surface.
 | Switch | Effect |
 |---|---|
 | `?debug` | Panel: clarity, lamp, vividness, time of day, mode, and a readout of fps, screen rate, render scale and real pixel size |
+| `?mode=ultra` | The `ultra` tier at full scale, supersampled, at the screen's own pixel ratio, however long a frame takes |
 | `?mode=quality` (default) | Full resolution first; the render scale drops only where 60 fps cannot be held |
 | `?mode=performance` | The screen's refresh rate first, with the most resolution that holds it |
 | `?scale=0.7` | Pins the render scale (0.25 to 1) |
-| `?quality=low\|high\|ultra` | Effects tier; `high` on WebGPU, `low` on WebGL 2 by default |
+| `?quality=low\|high\|ultra` | Effects tier of the `quality` and `performance` modes; `high` on WebGPU, `low` on WebGL 2 by default. `ultra` mode always draws the `ultra` tier |
 | `?renderer=webgl2` | The fallback backend |
 | `?sun=0.25` or `?sun=night` | Holds the sun at a share of the day, or in the evening |
 | `?clarity=0..1`, `?lamp=0..1` | Water clarity and lamp strength |
