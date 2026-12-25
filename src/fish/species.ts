@@ -61,7 +61,7 @@ type Plume = {
   /** Radians the tip lags behind the root, and radians of phase for each body length of height or length. */
   lag: number;
   across: number;
-  /** How far the fans' tips open forward in a turn or a stop, in body lengths. */
+  /** How far the fans' tips open forward in a turn, a stop or a fright, in body lengths; the spines stand with them. */
   flare: number;
   /** Radians the pectoral fans stand out from the flank, as the model has them. */
   sweep: number;
@@ -221,7 +221,7 @@ export const SPECIES = {
     },
     wave: {
       amplitude: 0.03, waves: 0.6, beatsPerMetre: 14, glide: 0.5, curve: 0.5, bank: 0.02,
-      plume: { fan: 0.045, quill: 0.014, lag: 3.2, across: 7, flare: 0.04, sweep: 0.733 },
+      plume: { fan: 0.045, quill: 0.014, lag: 3.2, across: 7, flare: 0.09, sweep: 0.733 },
     },
     // The living colours are painted in the textures.
     skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0, clearcoat: 0.3 },
