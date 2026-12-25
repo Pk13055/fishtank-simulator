@@ -19,6 +19,7 @@ import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, lay
 import { createLean } from '../sim/lean';
 import type { Sight } from '../sim/cursor';
 import { createRng } from '../sim/rng';
+import { sightAt } from '../sim/sight';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
 import { cameraDriftX, cameraFrame, tankDims, type TankDims } from '../sim/tank';
@@ -98,8 +99,11 @@ export type TankScene = {
   mirrors: readonly THREE.Object3D[];
   /** The light shafts, which a pass of their own draws, or null at a tier without them. */
   shafts: Shafts | null;
-  /** Advances the simulation by one fixed step, with the pointer as it is now, or null for none. */
-  step(dt: number, pointer: Pointer | null): void;
+  /**
+   * Advances the simulation by one fixed step, to `time` seconds of the game, with the pointer as it is now, or null
+   * for none. The pointer is seen from where the camera is at `time`, whatever has been drawn.
+   */
+  step(dt: number, pointer: Pointer | null, time: number): void;
   /** Poses the frame: `alpha` is the fraction of a step since the last one, `time` the seconds to draw. */
   update(alpha: number, time: number): void;
   /** Applies clarity and lamp strength. The size is fixed: a new size needs a new tank scene. */
@@ -222,15 +226,9 @@ export function createTankScene(ctx: {
   // The volcano and the chest have no stone of their own.
   contents.add(createAirStones(d, decor, sources.filter((source) => source.rhythm === 'lazy')));
   // Scratch for finding the point under the pointer.
-  const ray = new THREE.Vector3();
   const under = new THREE.Vector3();
   /** The view ray through the pointer, which the water is stirred along and the fish see. */
-  const sight: Sight = { origin: camera.position, direction: ray };
-  const sightThrough = (pointer: Pointer) => {
-    camera.updateMatrixWorld();
-    ray.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position);
-    return sight;
-  };
+  const sight: Sight = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 0 } };
   let clicks = 0;
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
@@ -309,10 +307,11 @@ export function createTankScene(ctx: {
     keyLight,
     mirrors: mirrors.objects,
     shafts: ctx.quality.shaftSteps > 0 ? shafts : null,
-    step(dt, pointer) {
-      const seen = pointer?.inside ? sightThrough(pointer) : null;
+    step(dt, pointer, time) {
+      // The window's shape is an input, as the pointer is; the stage keeps the camera's to it.
+      const seen = pointer?.inside ? sightAt(d, time, camera.aspect, pointer.x, pointer.y, sight) : null;
       clicks = pointer?.clicks ?? clicks;
-      stir.step(dt, seen ? stirPoint(d, camera.position, ray, under) : null, clicks);
+      stir.step(dt, seen ? stirPoint(d, seen.origin, seen.direction, under) : null, clicks);
       lean.step(dt, stir.state, stir.previous);
       ripples.stir(stir.state);
       ripples.step(dt);

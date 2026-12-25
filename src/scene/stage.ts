@@ -189,7 +189,7 @@ export function createStage(ctx: {
       fitCamera(built.tank.camera);
       if (frozen) {
         const steps = Math.round(Math.min(frozenAt, MAX_FROZEN_SECONDS) / STEP_SECONDS);
-        for (let i = 0; i < steps; i++) built.tank.step(STEP_SECONDS, pointerAt((i + 1) * STEP_SECONDS));
+        for (let i = 0; i < steps; i++) built.tank.step(STEP_SECONDS, pointerAt((i + 1) * STEP_SECONDS), (i + 1) * STEP_SECONDS);
         frozenTime = steps * STEP_SECONDS;
       }
       await built.picture.compile((share) => preparing(share * COMPILING_SHARE));
@@ -206,7 +206,7 @@ export function createStage(ctx: {
     return built;
   }
 
-  const loop = createLoop((dt) => switcher.current()!.tank.step(dt, pointerAt(loop.time)));
+  const loop = createLoop((dt) => switcher.current()!.tank.step(dt, pointerAt(loop.time), loop.time));
   const timer = new THREE.Timer();
   timer.connect(document);
   // A frozen picture is the tier's full one, however long its frames take.
