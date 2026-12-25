@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createGrowthWatch, lifeToCarry, pinnedScale } from '../src/scene/switchRules';
+import { createGrowthWatch, leaveForQuality, lifeToCarry, modeOfShown, pinnedScale } from '../src/scene/switchRules';
 import { getQuality } from '../src/renderer/quality';
 
 describe('what a new tank takes over', () => {
@@ -70,5 +70,28 @@ describe('a canvas that grows in Ultra is watched', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(failed).toHaveBeenCalledWith(error);
+  });
+});
+
+describe('the mode of the tank shown', () => {
+  it('is the chosen one where the two agree, else what the tank was built for', () => {
+    expect(modeOfShown(true, 'ultra')).toBe('ultra');
+    expect(modeOfShown(true, 'performance')).toBe('ultra');
+    expect(modeOfShown(false, 'performance')).toBe('performance');
+    expect(modeOfShown(false, 'ultra')).toBe('quality');
+  });
+});
+
+describe('leaving Ultra because the screen is too large for it', () => {
+  it.each(['ultra', 'performance'] as const)('says nothing of Quality when the mode in force is %s', async (inForce) => {
+    const said = vi.fn();
+    await leaveForQuality(async () => inForce, said);
+    expect(said).not.toHaveBeenCalled();
+  });
+
+  it('remembers and reports Quality when that is what came of it', async () => {
+    const said = vi.fn();
+    await leaveForQuality(async () => 'quality', said);
+    expect(said).toHaveBeenCalledOnce();
   });
 });

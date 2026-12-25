@@ -1,4 +1,5 @@
 // The stage's decisions about one tank taking another's place, apart from the GPU so that they can be tested.
+import type { ScaleMode } from '../renderer/dynamicScale';
 import type { Quality } from '../renderer/quality';
 
 /**
@@ -47,4 +48,15 @@ export function createGrowthWatch(
       end().catch(failed);
     },
   };
+}
+
+/** The mode in force once a tank built for `ultra` or not is shown, `chosen` being what the player last chose. */
+export function modeOfShown(ultra: boolean, chosen: ScaleMode): ScaleMode {
+  if (ultra) return 'ultra';
+  return chosen === 'ultra' ? 'quality' : chosen;
+}
+
+/** Leaves Ultra for Quality, and calls `left` only if Quality is what came of it. */
+export async function leaveForQuality(setQuality: () => Promise<ScaleMode>, left: () => void): Promise<void> {
+  if ((await setQuality()) === 'quality') left();
 }

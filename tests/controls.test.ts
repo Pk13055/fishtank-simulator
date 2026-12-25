@@ -276,6 +276,16 @@ describe('the options', () => {
     expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('quality');
   });
 
+  it('says under the switch how far what Ultra needs has come, and the mode again after', () => {
+    let share: number | null = 0.4;
+    setUp({ mode: () => 'ultra', setMode: vi.fn(), loading: () => share }, { open: true });
+    expect(byClass('fc-line').textContent).toBe('Loading Ultra textures… 40%');
+    share = null;
+    byClass('fc-toggle').fire('click');
+    byClass('fc-toggle').fire('click');
+    expect(byClass('fc-line').textContent).toMatch(/^Everything at its best/);
+  });
+
   it('shows the Picture switch and its figures only when they are given', () => {
     const bare = setUp({}, { open: true });
     expect(radio('quality')).toBeUndefined();

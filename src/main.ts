@@ -27,6 +27,21 @@ const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
 
 const message = createMessage();
+/** The mode chosen in the controls. A browser may refuse even the storage itself. */
+const memory = createModeMemory({
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+});
+const mode = parseMode(params.get('mode'), memory.remembered());
+let modeInForce = () => mode;
+// Watched from here on: a device can be lost while the models load, which nothing else would notice.
+const whenDeviceLost = watchDeviceLoss(renderer, {
+  message,
+  memory,
+  mode: () => modeInForce(),
+  href: () => location.href,
+  replace: (href) => history.replaceState(null, '', href),
+});
 showCredit();
 /** Says that the tank could not be loaded, naming the file if one failed, and passes the error on. */
 function fail(error: unknown, file?: string): never {
@@ -105,15 +120,8 @@ const mouse = demo || frozen ? null : trackPointer(canvas);
 /** The pointer for the step `time` seconds into the simulation. */
 const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
-/** The mode chosen in the controls. A browser may refuse even the storage itself. */
-const memory = createModeMemory({
-  getItem: (key) => localStorage.getItem(key),
-  setItem: (key, value) => localStorage.setItem(key, value),
-});
-
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
-const mode = parseMode(params.get('mode'), memory.remembered());
 const stage = createStage({
   canvas,
   renderer,
@@ -136,14 +144,8 @@ const stage = createStage({
   onLeftUltra: () => memory.remember('quality'),
   pointerAt,
 });
-watchDeviceLoss(renderer, {
-  message,
-  memory,
-  mode: stage.mode,
-  stop: stage.stop,
-  href: () => location.href,
-  replace: (href) => history.replaceState(null, '', href),
-});
+whenDeviceLost(stage.stop);
+modeInForce = stage.mode;
 await stage.start().catch((error: unknown) => fail(error));
 // An Ultra that could not be had at the start is not asked for again on every visit.
 if (mode === 'ultra' && stage.mode() !== 'ultra') memory.remember(stage.mode());
@@ -170,6 +172,7 @@ if (debug || (!frozen && !inspect)) {
         memory.remember(inForce);
         return inForce;
       },
+      loading: stage.loading,
       refresh: stage.refresh,
       scale: stage.scale,
       canvas,
