@@ -11,7 +11,7 @@ Facts in this file were checked against three.js r188 source, the official migra
 - Desktop only: Chrome, Edge, Safari 26+, Firefox, with mouse and keyboard. Do not add touch controls, mobile quality tiers or mobile layout work unless asked.
 - One enclosed scene: a glass tank, water, substrate, plants, decor, fish, one key light, and a window behind the tank with the sun in it. The budget goes to water, light and fish, not to world size.
 - Visual target: physically based materials and lighting that read as a photograph of a real tank. Motion is calm: fish swim, plants sway, the surface ripples, light shafts drift. No cartoon shading, no exaggerated squash and stretch.
-- Performance target (default, not yet measured on real hardware): 60 fps at 1440p on a mid-range discrete GPU, and a stable 30 fps or better on recent integrated graphics at the low tier.
+- Performance target: at least 60 fps on `high`, with the render scale following the frame rate (section 11), and a stable 30 fps or better on recent integrated graphics at the low tier. Measured figures are in `docs/performance.md`.
 
 ## 2. Stack
 
@@ -41,7 +41,7 @@ import * as THREE from 'three/webgpu';
 
 const renderer = new THREE.WebGPURenderer({
   canvas,
-  antialias: false,                      // TRAA resolves edges, see section 8
+  antialias: false,                      // TAAU resolves edges, see section 8
   powerPreference: 'high-performance',   // WebGPU backend only
   forceWebGL: params.get('renderer') === 'webgl2',
 });
@@ -105,7 +105,7 @@ Build order, each step shippable on its own:
 2. **Surface ripples.** A heightfield simulation on the GPU. It is not seen; it moves the light on the floor, sways the shafts and carries the mouse stir. Default implementation: two half-float `RenderTarget`s ping-ponged with a `QuadMesh` and a TSL fragment node. This runs identically on both backends. A compute-shader version (`webgpu_compute_water`) is allowed as a WebGPU-only upgrade, but that official example refuses to run on the WebGL 2 backend, so it cannot be the only path.
 3. **Caustics.** Derive a caustic intensity texture from the heightfield each frame, render it to a `RenderTarget`, and assign that texture to `keyLight.map`. Every lit surface then receives caustics, and fish still cast real shadows.
 4. **Light shafts.** `VolumeNodeMaterial` on a box filling the water, rendered in its own half-resolution pass on its own layer, dithered with `bayer16`, blurred and added. Reference: `webgpu_volume_caustics`.
-5. **Refraction of the scene through the surface**, if transmission alone is not enough: `viewportSharedTexture` with a distorted UV and a depth test. Reference: `webgpu_backdrop_water`.
+5. **Refraction of the scene through the surface**, if ever wanted (the front pane is not drawn, and the surface is seen from below as a mirror): `viewportSharedTexture` with a distorted UV and a depth test. Reference: `webgpu_backdrop_water`.
 
 Known trap, found by test on r188: `material.castShadowNode` on the water surface (the technique in `webgpu_caustics`) is **not** suitable for the tank. The shadow map keeps only the caster nearest the light, so a water surface that casts coloured shadows erases every fish and plant shadow below it. Use `castShadowNode` only for small isolated transmissive objects.
 
@@ -131,12 +131,12 @@ Default order, one `RenderPipeline`:
 2. Ambient occlusion: `ao()` from `GTAONode.js` at `resolutionScale = 0.5`, fed into the beauty pass with `beautyPass.contextNode = builtinAOContext(...)`. Do **not** multiply AO over the final image.
 3. Beauty pass: `pass(scene, camera)`.
 4. Light shafts pass (section 6), added to the beauty colour.
-5. `traa()` from `TRAANode.js` for anti-aliasing and to denoise GTAO.
+5. TAAU (`renderer/steadyTaau.ts`, on `clippedTaauNode.js`, our copy of `TAAUNode.js` that always clips its history) for anti-aliasing, to denoise GTAO and to rebuild the frame from a lower render scale. It replaced `traa()`, whose history is lost on every change of scale.
 6. Optional and off by default: gentle `bloom()`, shallow `dof()`. Agreed exception: a very gentle bloom for the sun and glints is on at `high` and `ultra`. Tone mapping and colour space are applied by the pipeline, not by hand.
 
 - Reference for steps 1, 2, 3 and 5 together: `webgpu_postprocessing_ao`. Copy its structure.
 - Every temporal effect needs correct motion vectors. Add a `?view=velocity` debug output and look at it whenever you add animated geometry.
-- Upscaling for the low tier: render the scene pass at a lower `setResolutionScale()` and resolve with `taau()` (`TAAUNode.js`) or sharpen with `fsr1()` (`FSR1Node.js`).
+- The scene passes render at the current scale (`setResolutionScale()`), which TAAU upscales; AO and shafts follow it, bloom, mirrors and the unresolved pass stay at the frame's size.
 - Screen-space reflections, SSGI and SSS nodes exist. Do not add them without a profile showing the frame budget allows it.
 
 ## 9. Assets
@@ -151,7 +151,7 @@ Default order, one `RenderPipeline`:
 
 ## 10. Performance and memory
 
-Starting budgets per frame at high tier. The light and pixel-ratio limits come from published three.js guidance. The draw-call and triangle figures are placeholders chosen for a single small scene, not measurements, so replace them with measured numbers once a scene exists:
+Budgets per frame at high tier. The first tank measures 202 draw calls and 0.98 million triangles (130 cm, day):
 
 | Item | Budget |
 |---|---|
@@ -174,7 +174,7 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=` and stored in setti
 
 | Setting | low | high | ultra |
 |---|---|---|---|
-| Scene resolution scale | 0.67 + TAAU | 1.0 | 1.0 |
+| Scene resolution scale (dynamic, steps of `SCALE_STEPS`) | 0.67 to 0.5 | 1.0 to 0.5 | 1.0 to 0.5 |
 | Key shadow map | 1024 | 2048 | 4096 |
 | Sun shadow map | 512 | 1024 | 2048 |
 | Ripple heightfield | 128² | 256² | 512² |
@@ -183,6 +183,8 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=` and stored in setti
 | Mirrors (side panes) | none | half res | full res |
 
 Every effect reads its settings from one `quality.ts`. No effect hard-codes a resolution or sample count. The WebGL 2 backend starts at `low`.
+
+The scene's resolution follows the frame rate (`renderer/dynamicScale.ts`) in one of two modes, `?mode=quality` (default: full resolution unless 60 fps cannot be held) or `performance` (the screen's measured refresh rate first). Never assume 60 Hz.
 
 ## 12. Verifying facts before you rely on them
 
@@ -200,8 +202,9 @@ Upgrading three.js is its own PR: bump one release at a time, read that release'
 ```
 src/
   main.ts            bootstrap only
-  renderer/          renderer setup, pipeline, quality tiers
-  water/             ripple sim, surface material, caustics, volume
+  renderer/          renderer setup, pipeline, quality tiers, dynamic resolution
+  scene/             the tank on the page, lamp, sun, window
+  water/             ripple sim, side mirrors, caustics, volume
   fish/              species definitions, instanced material, behaviour
   flora/  decor/     plants, substrate, rocks, glass
   sim/               fixed-timestep loop, seeded RNG, game state (no three.js imports)

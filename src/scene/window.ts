@@ -1,11 +1,12 @@
 // The window on the wall behind the tank, drawn in the back pane's own material: the view ray is bent out into
 // the air at the pane and followed to the wall. So the water tint covers only the way through the water, and the
 // mirrors show the window from their own side.
-import { abs, cameraPosition, dot, exp, float, max, mix, mx_noise_float, positionWorld, renderGroup, sin, smoothstep, sqrt, texture, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, cameraPosition, dot, exp, float, max, mix, mx_noise_float, positionWorld, renderGroup, sin, smoothstep, sqrt, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { backingNode } from '../decor/glass';
+import { bakeField } from '../renderer/bakedField';
 import { sunOnWindow, sunSide, type SunState } from '../sim/dayCycle';
-import { tankScale, WATER_INDEX, type TankDims } from '../sim/tank';
+import { tankDims, tankScale, WATER_INDEX, type TankDims } from '../sim/tank';
 import {
   BAR_HALF_WIDTH,
   BAR_X,
@@ -63,6 +64,15 @@ const GLINT_SKY = 0.3;
 /** How much the streaks drawn into the glass brighten and darken the view, and how many lie across a metre. */
 const STREAKS = 0.04;
 const STREAKS_PER_METRE = 9;
+/**
+ * The noise that never changes is baked: the pane's unevenness over all of the back pane, and the streaks over
+ * all the places on the wall that a view ray through it can reach, in units of their noise. The back pane of
+ * every tank, against its size (`tankScale`), lies within the first.
+ */
+/** To just above the water, which is as high as the pane: the same against the scale in every tank. */
+const PANE_TOP = tankDims(130).waterHeight / tankScale(tankDims(130)) + 0.01;
+export const PANE_AREA = { from: [-0.66, -0.01], size: [1.32, PANE_TOP + 0.01], texelsPerUnit: 32 * WAVINESS_PER_METRE } as const;
+const STREAK_AREA = { from: [-30, -16], size: [60, 32], texelsPerUnit: 24 } as const;
 /** Speeds of the two shimmer waves, in radians per second. */
 const SHIMMER_RATES = [0.7, -0.53] as const;
 /**
@@ -174,7 +184,7 @@ function surround(
   return mix(silled, wood, inside(at, FRAME_WIDTH, soft));
 }
 
-export function createBackWindow(d: TankDims, water: WaterTint): BackWindow {
+export function createBackWindow(renderer: THREE.WebGPURenderer, d: TankDims, water: WaterTint): BackWindow {
   const scale = tankScale(d);
   // In the render group: the pane itself never changes, so per-object uniforms would not be uploaded again.
   const foot = uniform(new THREE.Color()).setName('windowSkyFoot').setGroup(renderGroup);
@@ -189,10 +199,11 @@ export function createBackWindow(d: TankDims, water: WaterTint): BackWindow {
   // The view ray, bent out into the air. Where it would be reflected back instead, only the wall shows.
   const view = positionWorld.sub(cameraPosition).normalize();
   const pane = positionWorld.xy.div(scale);
-  const uneven = vec2(
-    mx_noise_float(pane.mul(WAVINESS_PER_METRE)),
-    mx_noise_float(pane.mul(WAVINESS_PER_METRE).add(31.7)),
-  ).mul(WAVINESS);
+  const unevenness = bakeField(renderer, PANE_AREA, THREE.RGFormat, (point) =>
+    vec4(mx_noise_float(point.mul(WAVINESS_PER_METRE)), mx_noise_float(point.mul(WAVINESS_PER_METRE).add(31.7)), 0, 1),
+  );
+  const streakNoise = bakeField(renderer, STREAK_AREA, THREE.RedFormat, (point) => vec4(mx_noise_float(point), 0, 0, 1));
+  const uneven = unevenness.at(pane).rg.mul(WAVINESS);
   const shimmer = vec2(
     sin(pane.y.mul(37).add(pane.x.mul(13)).add(phases[0]!.phase)),
     sin(pane.x.mul(29).sub(pane.y.mul(17)).add(phases[1]!.phase)),
@@ -214,7 +225,7 @@ export function createBackWindow(d: TankDims, water: WaterTint): BackWindow {
     .mul(clearness.pow(3).mul(GLOW_CORE))
     .add(halo(GLOW_HAZE_FALLOFF).mul(GLOW_HAZE));
   // Old glass: faint upright streaks that gather and spread the light.
-  const streak = mx_noise_float(at.mul(vec2(STREAKS_PER_METRE, STREAKS_PER_METRE / 5)).add(shimmer.mul(60)));
+  const streak = streakNoise.at(at.mul(vec2(STREAKS_PER_METRE, STREAKS_PER_METRE / 5)).add(shimmer.mul(60))).r;
   const glass = streak.mul(STREAKS).add(1);
   const sky = openSky.add(glowColour.rgb.mul(glow).mul(sunShows)).mul(glass);
   // In the lens the sun's light spills over whatever stands before it.
@@ -264,6 +275,8 @@ export function createBackWindow(d: TankDims, water: WaterTint): BackWindow {
       materials.direct.dispose();
       materials.mirrored.dispose();
       treeline.dispose();
+      unevenness.dispose();
+      streakNoise.dispose();
     },
   };
 }

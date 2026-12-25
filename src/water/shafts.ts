@@ -156,8 +156,8 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
   const waveAt = (one: ReturnType<typeof createWave>, at: THREE.Node<'vec2'>) =>
     sin(at.x.mul(one.alongX).add(at.y.mul(one.alongZ)).add(one.phase));
   /**
-   * The share of a lamp `height` above the floor that reaches `positionWorld`, which in the march is the far side
-   * of the volume along the view ray, not the point being marched: the lamp's beams are tuned as they look so.
+   * The share of a lamp `height` above the floor that reaches `positionWorld`, the far side of the volume along
+   * the view ray, and not the point being marched: the lamp's beams are tuned as they look so.
    */
   const beamsFrom = (height: number) => {
     const fall = float(height).sub(positionWorld.y);
@@ -186,22 +186,15 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
   };
   const streaks = PANE_STREAKS.map(([perMetre, rate, strength]) => ({ perMetre, rate, strength, phase: uniform(0).setGroup(renderGroup) }));
   /**
-   * The share of the light of `panes` that reaches the point being marched. A beam's sides are planes through
-   * the camera and along the light, so that the eye looks along them and not across: they stay crisp, and fan
-   * out on screen from the side the light comes from.
+   * The light of `panes` across its beams: the gaps, the beams and their streaks. A beam's sides are planes
+   * through the camera and along the light, so that the eye looks along them and not across: they stay crisp, and
+   * fan out on screen from the side the light comes from. So it is the same all along a view ray, and is taken at
+   * `positionWorld`, the far side of the volume.
    */
-  const paneBeams = (
-    point: THREE.Node<'vec3'>,
-    direction: THREE.Node<'vec3'>,
-    from: THREE.Node<'vec3'>,
-    { spans, footY, barsAt }: PaneBeams,
-  ) => {
-    // Back toward the light as far as the back pane.
-    const toLight = from.sub(point);
-    const entry = point.xy.add(toLight.xy.mul(float(-d.depth / 2).sub(point.z).div(toLight.z)));
-    const seen = point.sub(cameraPosition);
+  const acrossPanes = (direction: THREE.Node<'vec3'>, { spans, footY }: PaneBeams) => {
+    const seen = positionWorld.sub(cameraPosition);
     const normal = cross(direction, seen);
-    // Where that plane through here meets the line `footY` up the back pane.
+    // Where that plane meets the line `footY` up the back pane.
     const x = cameraPosition.x.sub(
       normal.y.mul(float(footY).sub(cameraPosition.y)).add(normal.z.mul(float(-d.depth / 2).sub(cameraPosition.z))).div(normal.x),
     );
@@ -212,9 +205,16 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
     }
     let drift: THREE.Node<'float'> = float(1);
     for (const one of streaks) drift = drift.add(sin(x.mul(one.perMetre).add(one.phase)).mul(one.strength));
+    return beam.mul(drift).mul(PANE_PEAK).add(PANE_GAP);
+  };
+  /** The share of the light of `panes` that changes along its beams, at the point being marched. */
+  const alongPanes = (point: THREE.Node<'vec3'>, direction: THREE.Node<'vec3'>, from: THREE.Node<'vec3'>, { barsAt }: PaneBeams) => {
+    // Back toward the light as far as the back pane.
+    const toLight = from.sub(point);
+    const entry = point.xy.add(toLight.xy.mul(float(-d.depth / 2).sub(point.z).div(toLight.z)));
     const travelled = point.z.add(d.depth / 2).div(direction.z);
     const eased = smoothstep(0, d.depth * PANE_EASES_IN_OVER, travelled).mul(1 - PANE_AT_GLASS).add(PANE_AT_GLASS);
-    return beam.mul(drift).mul(PANE_PEAK).add(PANE_GAP).mul(eased).div(barsAt(entry));
+    return eased.div(barsAt(entry));
   };
   const weights = new Map(
     lights.map(({ light, gain, beamsFrom: height, atFloor, panes }, i) => {
@@ -238,18 +238,31 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
   material.setupLightingModel = () => {
     const model = createLightingModel();
     const direct = model.direct.bind(model);
+    const start = model.start.bind(model);
+    /** For each light, what of its shape is the same all along a view ray: worked out once, before the march. */
+    const perRay = new Map<THREE.Light, THREE.Node<'float'>>();
+    model.start = (builder) => {
+      for (const [light, { height, parallel }] of weights) {
+        let shape = height === undefined ? null : beamsFrom(height);
+        if (parallel) shape = acrossPanes(parallel.along, parallel).mul(shape ?? float(1));
+        if (shape) perRay.set(light, shape.toVar());
+      }
+      start(builder);
+    };
     model.direct = (data, lightBuilder) => {
       // The point of the march. `positionWorld` there is the far side of the volume, the same all along a ray.
       const point = (lightBuilder.context as { positionWorld: THREE.Node<'vec3'> }).positionWorld;
-      const own = weights.get((data.lightNode as THREE.AnalyticLightNode<THREE.Light>).light!);
+      const light = (data.lightNode as THREE.AnalyticLightNode<THREE.Light>).light!;
+      const own = weights.get(light);
       if (!own) return direct(data, lightBuilder);
       let lightColor = (data.lightColor as THREE.Node<'vec3'>).mul(own.weight);
-      if (own.height !== undefined) lightColor = lightColor.mul(beamsFrom(own.height));
+      const ofRay = perRay.get(light);
+      if (ofRay) lightColor = lightColor.mul(ofRay);
       // Over the decor and the gravel at the floor, added light would lie as a grey veil.
       if (own.atFloor !== undefined) {
         lightColor = lightColor.mul(mix(float(own.atFloor), float(1), smoothstep(d.framedHeight * FLOOR_FADES_FROM, d.framedHeight * FLOOR_FADES_TO, point.y)));
       }
-      if (own.parallel) lightColor = lightColor.mul(paneBeams(point, own.parallel.along, own.parallel.at, own.parallel));
+      if (own.parallel) lightColor = lightColor.mul(alongPanes(point, own.parallel.along, own.parallel.at, own.parallel));
       direct({ ...data, lightColor }, lightBuilder);
     };
     return model;

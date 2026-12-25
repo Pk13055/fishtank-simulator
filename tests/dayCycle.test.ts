@@ -95,6 +95,7 @@ test('?sun= pins a time of the day, or the middle of the evening', () => {
   expect(parseSunPin('1')).toBe(DAY_SECONDS);
   expect(parseSunPin('3')).toBe(DAY_SECONDS);
   expect(parseSunPin('-1')).toBe(0);
+  expect(parseSunPin(' ')).toBeNull();
   expect(parseSunPin('night')).toBe(DAY_SECONDS + EVENING_SECONDS / 2);
   expect(parseSunPin(null)).toBeNull();
   expect(parseSunPin('')).toBeNull();

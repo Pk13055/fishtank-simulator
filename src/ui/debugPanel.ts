@@ -1,6 +1,7 @@
 // The `?debug` panel: the settings and the light, changed live. It lies over the page beside the canvas, whose
 // pointer events it never sees, so the mouse on it does not stir the water.
 import { DAY_SECONDS, EVENING_SECONDS } from '../sim/dayCycle';
+import type { ScaleMode } from '../renderer/dynamicScale';
 import type { Settings, TankSize } from '../sim/settings';
 
 const SIZES: readonly TankSize[] = [60, 95, 130];
@@ -11,6 +12,14 @@ const READOUT_MS = 500;
 export type PanelControls = {
   /** The tank size last asked for, which goes back to that of the tank shown when a change of size fails. */
   size(): TankSize;
+  /** The share of the frame that the scene is rendered at. */
+  scale(): number;
+  mode(): ScaleMode;
+  setMode(mode: ScaleMode): void;
+  /** The screen's refresh rate as measured, Hz. */
+  refresh(): number;
+  /** For its size in real pixels. */
+  canvas: HTMLCanvasElement;
   /** Where the day is as drawn, in seconds after sunrise; any number of whole days may be added. */
   sunSeconds(): number;
   /** As `?sun=`: the seconds after sunrise the sun is held at, or null while the day runs. */
@@ -131,16 +140,28 @@ export function createDebugPanel(
   run.addEventListener('change', () => setPin(run.checked ? null : controls.sunSeconds() % cycle));
   panel.append(timeRow.element, runRow.element);
 
+  const mode = document.createElement('select');
+  for (const [value, text] of [['quality', 'Quality'], ['performance', 'Performance']] as const) {
+    mode.add(new Option(text, value));
+  }
+  mode.value = controls.mode();
+  mode.addEventListener('change', () => controls.setMode(mode.value as ScaleMode));
+  panel.append(row('Mode', mode).element);
+
   const rate = document.createElement('div');
   rate.textContent = '– fps';
-  panel.append(rate);
+  const pixels = document.createElement('div');
+  panel.append(rate, pixels);
 
   let frames = 0;
   let since: number | undefined;
   let frame = requestAnimationFrame(function count(now) {
     since ??= now;
     if (now - since >= READOUT_MS) {
-      rate.textContent = `${Math.round((frames * 1000) / (now - since))} fps`;
+      const scale = controls.scale();
+      const { width, height } = controls.canvas;
+      rate.textContent = `${Math.round((frames * 1000) / (now - since))} fps · screen ${controls.refresh()} Hz · scale ${scale.toFixed(2)}`;
+      pixels.textContent = `${width}×${height} px, scene ${Math.floor(width * scale)}×${Math.floor(height * scale)}`;
       frames = 0;
       since = now;
       showSize();

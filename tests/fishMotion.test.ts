@@ -45,6 +45,13 @@ test('same seed, same path', () => {
   const a = make(130, 5), b = make(130, 5); for (let i = 0; i < 3000; i++) { a.step(DT); b.step(DT); }
   expect(a.fish).toEqual(b.fish);
 });
+test('in the 95 cm tank the coralfish visits both halves in ten minutes', () => {
+  const d = tankDims(95), sim = make(95);
+  let lo = 0, hi = 0;
+  for (let i = 0; i < 36000; i++) { sim.step(DT); lo = Math.min(lo, sim.fish[1].x); hi = Math.max(hi, sim.fish[1].x); }
+  expect(lo).toBeLessThan(-d.width / 4);
+  expect(hi).toBeGreaterThan(d.width / 4);
+});
 test('fish actually explore', () => {
   const sim = make(130); let lo = 9, hi = -9;
   for (let i = 0; i < 18000; i++) { sim.step(DT); lo = Math.min(lo, sim.fish[0].x); hi = Math.max(hi, sim.fish[0].x); }

@@ -4,6 +4,7 @@ import { createLeafTextures } from './flora/leafTextures';
 import { modelled, SPECIES, type SpeciesName } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
+import { parseMode, parseScale } from './renderer/dynamicScale';
 import { parseView } from './renderer/pipeline';
 import { getQuality, pickTier } from './renderer/quality';
 import { createStage } from './scene/stage';
@@ -29,7 +30,7 @@ function fail(error: unknown, file?: string): never {
   message.show(`Couldn't load the tank. Reload to try again.${file ? `\n${file}` : ''}`);
   throw error;
 }
-message.show('Loading the tank…');
+message.show('Loading the tank…', true);
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
 /** How far each model has loaded, 0 to 1; the message shows their mean. */
 const loaded = new Map<string, number>();
@@ -41,7 +42,7 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
     loaded.set(asset, fraction);
     if (loadFailed) return;
     const mean = [...loaded.values()].reduce((sum, one) => sum + one, 0) / loaded.size;
-    message.show(`Loading the tank… ${Math.round(mean * 100)}%`);
+    message.show(`Loading the tank… ${Math.round(mean * 100)}%`, true);
   }).catch((error: unknown) => {
     loadFailed = true;
     return fail(error, `assets/${asset}.glb`);
@@ -50,7 +51,10 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
 const fish = async (name: SpeciesName) =>
   [name, await loading(SPECIES[name].asset!, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
+/** `?inspect=<species>` shows that model alone, in place of the tank. */
+const inspected = params.get('inspect');
+const inspect = inspected !== null && Object.hasOwn(modelled(SPECIES), inspected) ? inspected : null;
+const models = Promise.all([
   Promise.all((Object.keys(modelled(SPECIES)) as SpeciesName[]).map(fish)),
   scenery('gravel'),
   scenery('volcano'),
@@ -59,6 +63,9 @@ const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all
   scenery('tiki'),
   scenery('reef'),
 ]);
+// The leaves are painted here, while the models are still on their way. A model alone needs none of them.
+const leaves = inspect ? null : createLeafTextures();
+const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await models;
 assets.dispose();
 const made = Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>;
 /** Development only: `?life` adds the species whose models are not made yet, as stand-ins. */
@@ -78,7 +85,7 @@ window.addEventListener('resize', resize);
 
 /** `?t=<seconds>` freezes the picture at that simulation time, for reproducible screenshots. */
 const frozenParam = params.get('t');
-const frozenAt = frozenParam ? Number(frozenParam) : NaN;
+const frozenAt = frozenParam?.trim() ? Number(frozenParam) : NaN;
 const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
 /** `?stir=demo` plays a fixed sweep and a click instead of following the mouse. */
 const demo = params.get('stir') === 'demo';
@@ -87,23 +94,41 @@ const mouse = demo || frozen ? null : trackPointer(canvas);
 /** The pointer for the step `time` seconds into the simulation. */
 const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
+/** Where the mode chosen in the `?debug` panel is remembered. */
+const MODE_KEY = 'fishtank.mode';
+/** A browser may refuse to keep anything, which costs no more than the memory of the mode. */
+function rememberedMode(): string | null {
+  try {
+    return localStorage.getItem(MODE_KEY);
+  } catch {
+    return null;
+  }
+}
+function rememberMode(mode: string): void {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Refused: the mode holds until the page is closed.
+  }
+}
+
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
-/** `?inspect=<species>` shows that model alone, in place of the tank. */
-const inspected = params.get('inspect');
-const inspect = inspected !== null && Object.hasOwn(modelled(SPECIES), inspected) ? inspected : null;
 const stage = createStage({
   canvas,
   renderer,
   isWebGPU,
   message,
-  models: { ...fishCast, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
+  models: { ...fishCast, leaves: leaves!, gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,
   sunPin,
   inspect: inspect ? params : null,
   frozenAt: frozen ? frozenAt : null,
+  scalePin: parseScale(params.get('scale')),
+  mode: parseMode(params.get('mode'), rememberedMode()),
+  onScreenChange: resize,
   pointerAt,
 });
 // A resized canvas is blank.
@@ -113,6 +138,14 @@ await stage.start().catch((error: unknown) => fail(error));
 if (params.has('debug') && !inspect) {
   createDebugPanel(settings, stage.changeSettings, {
     size: stage.size,
+    scale: stage.scale,
+    mode: stage.mode,
+    setMode(mode) {
+      stage.setMode(mode);
+      rememberMode(mode);
+    },
+    refresh: stage.refresh,
+    canvas,
     sunSeconds: stage.sunSeconds,
     sunPin,
     setSunPin: stage.setSunPin,
