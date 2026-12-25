@@ -28,7 +28,7 @@ const STAR_MOVING_SPEED = 0.00017;
 const SINK_SLOW = 0.065;
 const SINK_FAST = 0.095;
 /** The first loss of grip, seconds, and the wait from one to the next. */
-const FIRST_FALL = [30, 65] as const;
+const FIRST_FALL = [30, 44] as const;
 const FALL_EVERY = [125, 270] as const;
 /** How high a crawl may go on the back and side panes. */
 const BACK_TOP = 0.55;
