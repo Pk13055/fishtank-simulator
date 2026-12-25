@@ -2,7 +2,7 @@
  * The short day outside the window: the sun rises on the left, crosses and sets on the right, a dim evening
  * follows, and it all repeats. Times are seconds counted from sunrise.
  */
-import { WATER_INDEX, type Vec3 } from './tank';
+import type { Vec3 } from './tank';
 
 export const DAY_SECONDS = 600;
 export const EVENING_SECONDS = 180;
@@ -32,7 +32,7 @@ export const AZIMUTH_END = 1.05;
  * The sun's elevation at sunrise and sunset, and at midday. It stands high at noon, when it is straight behind
  * the tank, so that its beams fall steeply past the camera instead of running into the lens.
  */
-export const ELEVATION_LOW = 0.3;
+export const ELEVATION_LOW = 0.48;
 export const ELEVATION_HIGH = 1.25;
 /** The sun fades in over this long after sunrise, and out before sunset. */
 const FADE_SECONDS = 90;
@@ -42,6 +42,9 @@ const DAYLIGHT_EVENING = 0.1;
 /** Daylight starts to rise this long before sunrise, and is full this long after it; dusk mirrors that. */
 const DAWN_BEFORE_SECONDS = 40;
 const DAWN_AFTER_SECONDS = 110;
+
+/** Share of the sine of the sun's elevation that its light falls by in the water. */
+const WATER_CLIMB = 0.9;
 
 /** How far toward the window's sides the sun gets, and its height there at sunrise and at noon. */
 const WINDOW_REACH = 0.85;
@@ -60,14 +63,23 @@ export function sunOnWindow(sun: SunState, out: { x: number; y: number }): { x: 
 }
 
 /**
- * The direction the sunlight travels in the water, a unit vector toward the viewer (+z). The climb is bent at the
- * upright back pane, toward straight ahead. The sideways lean is left as it is in the air, more than water would
- * leave of it, so that the slant of the beams clearly follows the sun.
+ * Which side of the window the sun is on and how much it lights there, -1 (left) to 1: it passes through 0 at
+ * noon, and in the evening, so that the light round the window never jumps.
+ */
+export function sunSide(sun: SunState): number {
+  return (sun.azimuth / AZIMUTH_END) * sun.strength;
+}
+
+/**
+ * The direction the sunlight travels in the water, a unit vector toward the viewer (+z). This is not refraction:
+ * the sideways lean is left as it is in the air, so that the slant of the beams clearly follows the sun, and the
+ * climb keeps `WATER_CLIMB` of its sine, more than water would leave of it, so that the window's patch lands on
+ * gravel the camera can see and not below the picture.
  */
 export function raysInWater(sun: SunState, out: Vec3): Vec3 {
   const level = Math.cos(sun.elevation);
   out.x = -Math.sin(sun.azimuth) * level;
-  out.y = -Math.sin(sun.elevation) / WATER_INDEX;
+  out.y = -Math.sin(sun.elevation) * WATER_CLIMB;
   out.z = Math.sqrt(1 - out.x * out.x - out.y * out.y);
   return out;
 }

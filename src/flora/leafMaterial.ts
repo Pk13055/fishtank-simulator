@@ -17,7 +17,7 @@ const ROOT_SHADE_SHARE = 0.5;
  * Strength of the light shining through, on the leaf's own colour. Less of its red and blue than of its green, or
  * the sun would turn thin tips a neon yellow-green.
  */
-const TRANSLUCENCY = vec3(0.5, 0.72, 0.65);
+const TRANSLUCENCY = vec3(0.34, 0.48, 0.45);
 /**
  * A leaf looks up its shadow this far from where it is, up and back toward the sun and the lamp, as a fish's fins
  * do: it would otherwise shade its own viewer-facing side from the light that shines through it.

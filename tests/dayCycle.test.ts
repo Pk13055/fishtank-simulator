@@ -7,6 +7,7 @@ import {
   raysInWater,
   sunAt,
   sunOnWindow,
+  sunSide,
 } from '../src/sim/dayCycle';
 
 const at = (s: number) => sunAt(s, { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 });
@@ -58,6 +59,14 @@ test('at no time of the day do the beams point at the lens', () => {
     expect(Math.hypot(r.x, r.y, r.z)).toBeCloseTo(1, 9);
     // +z is toward the viewer: at 1 the light would run straight into the camera and fog the whole view.
     expect(r.z).toBeLessThan(0.82);
+  }
+});
+
+test('the side of the window that the sun lights changes gradually, at noon and as the cycle repeats', () => {
+  expect(sunSide(at(150))).toBeLessThan(-0.3);
+  expect(sunSide(at(450))).toBeGreaterThan(0.3);
+  for (let s = 0; s < 2 * (DAY_SECONDS + EVENING_SECONDS); s++) {
+    expect(Math.abs(sunSide(at(s + 1)) - sunSide(at(s)))).toBeLessThan(0.02);
   }
 });
 

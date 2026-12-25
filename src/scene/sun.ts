@@ -1,12 +1,14 @@
-// The sunlight that comes in through the window and the back pane: a distant spot light whose map is the
-// window with its bars, so that it lights the tank only where the window lets it.
+// The sunlight that comes in through the window and the back pane: a distant spot light whose map is what the
+// window lets through, so that it lights the tank only where the window does.
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../renderer/quality';
-import { ELEVATION_HIGH, ELEVATION_LOW, raysInWater, sunOnWindow, type SunState } from '../sim/dayCycle';
+import { ELEVATION_HIGH, ELEVATION_LOW, raysInWater, type SunState } from '../sim/dayCycle';
 import { tankScale, type TankDims } from '../sim/tank';
+import { windowOnPane } from '../sim/windowGeometry';
 import { LAYER_DIRECT } from '../water/mirrors';
-import { LAYER_SHAFTS } from '../water/shafts';
+import { LAYER_SHAFTS, SHAFT_SCATTER } from '../water/shafts';
 import { CLEAR_VIEW_CLARITY } from '../water/waterTint';
+import { createSunMap, type SunMap } from './sunMap';
 
 /** The sun's light at midday and when low; the window's glow has the same colours. */
 export const SUN_NOON_COLOUR = new THREE.Color(1, 0.93, 0.8);
@@ -15,49 +17,38 @@ export const SUN_LOW_COLOUR = new THREE.Color(1, 0.45, 0.12);
 /** Far enough that the rays are near parallel across the tank. */
 const DISTANCE = 5;
 /**
- * The window as the light carries it, seen along the rays: half width and height of the opening, where its two
- * upright bars and its low cross-bar stand, their half widths and the width of the soft edges, in clear and in
- * murky water. Metres, for the 130 cm tank; other tanks scale these and the aim below.
+ * The light is aimed where the ray through the middle of the window comes down to `AIM_Y` above the floor; its
+ * cone, of radius `CONE_RADIUS` there, holds all of the window. Metres, for the 130 cm tank.
  */
-const OPENING_HALF_WIDTH = 0.33;
-const OPENING_HALF_HEIGHT = 0.15;
-const BAR_X = OPENING_HALF_WIDTH / 3;
-const BAR_HALF_WIDTH = 0.04;
-const CROSS_BAR_HEIGHT = -0.05;
-const CROSS_BAR_HALF_WIDTH = 0.015;
-const EDGE_SOFTNESS_CLEAR = 0.015;
-const EDGE_SOFTNESS_MURKY = 0.08;
-/** Half the side of the square the map covers; the light's cone just fits inside it and holds the opening. */
-const MAP_HALF = 0.44;
-/** How much light the streaks of the pane take out of the patch in clear water, 0 to 1; the shafts split further. */
-const STREAK_DEPTH = 0.5;
-/**
- * Where the middle of the window's light is aimed. It comes through the back pane at `ENTRY_X` sideways from the
- * tank's middle, the window's place on the pane, moved toward the side the sun is seen on by `ENTRY_SPREAD` at
- * the most, so that the rays start at the sun; from there it goes sideways with the rays until it is `AIM_Z` in
- * front of the middle. `AIM_Y` is its height above the floor there.
- */
-const ENTRY_X = -0.035;
-const ENTRY_SPREAD = 0.2;
-const AIM_Y = 0.025;
-const AIM_Z = 0.18;
-/** Texels per side of the window map. */
-const MAP_SIZE = 256;
-const INTENSITY = 46;
+const AIM_Y = 0.03;
+const CONE_RADIUS = 0.44;
+const INTENSITY = 34;
 /** Added share of the intensity when the sun is low, whose rays only graze the gravel. */
 const LOW_SUN_BOOST = 0.4;
 /**
- * Weights of the sun's light in the shafts in clear water, at midday and when low. Against the blue water a beam
- * stays luminous only if it adds more blue than red by day. A low sun's light is orange already, so its weights
- * raise green and blue again: its beams are pale gold, where orange on blue would read brown.
+ * The light the sun's shafts add in clear water, linear, by day and when low: a luminous blue-white and a gold.
+ * Given as what is added, and not as weights on the sun's light, whose orange would be warmed a second time.
+ * The one gives way to the other between these two warmths.
  */
-const SHAFT_GAIN_NOON = new THREE.Vector3(3.4, 4.3, 4.8);
-const SHAFT_GAIN_LOW = new THREE.Vector3(13, 10, 9);
+const SHAFT_LIGHT_DAY = new THREE.Vector3(2.3, 4.4, 5.8);
+const SHAFT_LIGHT_GOLD = new THREE.Vector3(4.1, 3.2, 0.9);
+const GOLD_FROM = 0.3;
+const GOLD_FULL = 0.5;
+/** The weakest sun its shafts are still brightened for: a low sun's beams glow sooner than its light grows. */
+const FAINTEST_SHAFTS = 0.7;
 /**
- * Factor on the shafts of the highest sun, which fall steep and soft. The nearer the rays run to the line of
- * sight, the longer the eye looks along them and the more they veil the view, so the factor eases in with them.
+ * Factor on the shafts of the highest sun. Its beams fall steeply and stay low, where the shafts are thinned
+ * over the decor and the eye crosses little of them, so they are given more.
  */
-const SHAFT_NOON_EASE = 0.55;
+const SHAFT_NOON_EASE = 1.55;
+/**
+ * Between mid-morning and mid-afternoon, short of noon, the beams cross the window, the ruin's arch and the grass
+ * behind it at full strength and would veil them: the factor on the shafts there, and the sun's elevations over
+ * which it comes in and goes again.
+ */
+const SHAFT_MIDDAY_EASE = 0.7;
+const MIDDAY_EASE_IN = [0.66, 0.84] as const;
+const MIDDAY_EASE_OUT = [1.1, 1.22] as const;
 /** Shares of the sun's light on surfaces and in the shafts that are left in the murkiest water. */
 const MURKY_LIGHT = 0.5;
 const MURKY_SHAFTS = 0.3;
@@ -68,6 +59,8 @@ export type Sun = {
   shaftGain: THREE.Vector3;
   /** The direction the light travels, a unit vector, for `createShafts`. `update` changes it in place. */
   rays: THREE.Vector3;
+  /** The bars of the window the light comes through, for `createShafts`. */
+  barsAt: SunMap['barsAt'];
   /** Aims and colours the light. Call once per frame; the light's `target` must be in the scene. */
   update(sun: SunState): void;
   /** Softens and weakens the beams and the patch for a water clarity of 0 to 1. */
@@ -75,47 +68,19 @@ export type Sun = {
   dispose(): void;
 };
 
-/**
- * Draws the window with its three panes over a low row of three into `map`: black around, with `softness` metres
- * of soft edge.
- * The glass is streaked by `streakDepth` (0 to 1), which splits the light into separate rays.
- */
-function drawWindowMap(map: THREE.DataTexture, softness: number, streakDepth: number): void {
-  const data = map.image.data as Uint8Array;
-  const edge = (distance: number) => THREE.MathUtils.smoothstep(distance, -softness, softness);
-  for (let row = 0; row < MAP_SIZE; row++) {
-    for (let column = 0; column < MAP_SIZE; column++) {
-      const x = (((column + 0.5) / MAP_SIZE) * 2 - 1) * MAP_HALF;
-      const y = (((row + 0.5) / MAP_SIZE) * 2 - 1) * MAP_HALF;
-      // The edges wander a little, as seen through wavy glass.
-      const u = x + 0.006 * Math.sin(y * 29 + 1.3) + 0.003 * Math.sin(y * 67);
-      const v = y + 0.005 * Math.sin(x * 31 + 0.4);
-      const opening = edge(OPENING_HALF_WIDTH - Math.abs(u)) * edge(OPENING_HALF_HEIGHT - Math.abs(v));
-      const bars =
-        edge(Math.abs(Math.abs(u) - BAR_X) - BAR_HALF_WIDTH) *
-        edge(Math.abs(v - CROSS_BAR_HEIGHT) - CROSS_BAR_HALF_WIDTH);
-      const wave = 0.5 + 0.5 * Math.sin(u * 52 + 1.6 * Math.sin(u * 19 + v * 3));
-      const streak = 1 - streakDepth * (1 - THREE.MathUtils.smoothstep(wave, 0.45, 0.78));
-      const level = Math.round(255 * opening * bars * streak);
-      data.set([level, level, level, 255], (row * MAP_SIZE + column) * 4);
-    }
-  }
-  map.needsUpdate = true;
-}
-
-export function createSun(d: TankDims, quality: Quality): Sun {
+export function createSun(renderer: THREE.WebGPURenderer, d: TankDims, quality: Quality): Sun {
   const scale = tankScale(d);
   // No falloff with distance: the sun is as bright at the front of the tank as at the back.
-  const light = new THREE.SpotLight(SUN_NOON_COLOUR, 0, 0, Math.atan((MAP_HALF * scale) / DISTANCE), 0.02, 0);
-  const map = new THREE.DataTexture(new Uint8Array(MAP_SIZE * MAP_SIZE * 4), MAP_SIZE, MAP_SIZE);
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearFilter;
-  light.map = map;
+  const light = new THREE.SpotLight(SUN_NOON_COLOUR, 0, 0, Math.atan((CONE_RADIUS * scale) / DISTANCE), 0.02, 0);
+  const map = createSunMap(d);
+  light.map = map.texture;
+  const glass = windowOnPane(d);
+  const middle = new THREE.Vector3((glass.left + glass.right) / 2, (glass.bottom + glass.top) / 2, -d.depth / 2);
   light.castShadow = true;
   light.shadow.mapSize.setScalar(quality.sunShadowMap);
   // No point of the tank is farther from the aim than this, wherever the day puts it, so the shadow camera and
   // the map reach all of it.
-  const reach = Math.hypot(d.width * 0.75, d.height, d.depth);
+  const reach = Math.hypot(d.width, d.height, d.depth * 1.5);
   light.shadow.camera.near = DISTANCE - reach;
   light.shadow.camera.far = DISTANCE + reach;
   light.shadow.normalBias = 0.003;
@@ -125,41 +90,43 @@ export function createSun(d: TankDims, quality: Quality): Sun {
   light.layers.enable(LAYER_SHAFTS);
 
   const rays = new THREE.Vector3();
-  const onWindow = { x: 0, y: 0 };
   const shaftGain = new THREE.Vector3();
   /** Share of the light the water lets through to surfaces, by its clarity. */
   let clarityShare = 1;
   /** Share of the sun's weight in the shafts that the water's clarity leaves. */
   let shaftShare = 1;
-  /** The clarity the map is drawn for: redrawing it takes a few milliseconds. */
-  let drawnClarity: number | undefined;
 
   return {
     light,
     shaftGain,
     rays,
+    barsAt: map.barsAt,
     update(sun) {
       raysInWater(sun, rays);
-      const entry = ENTRY_X + sunOnWindow(sun, onWindow).x * ENTRY_SPREAD;
-      light.target.position.set(entry, AIM_Y, AIM_Z).multiplyScalar(scale);
-      // The back pane is half the depth behind the middle.
-      light.target.position.x += (rays.x / rays.z) * (light.target.position.z + d.depth / 2);
+      light.target.position.copy(middle).addScaledVector(rays, (middle.y - AIM_Y * scale) / -rays.y);
       light.position.copy(light.target.position).addScaledVector(rays, -DISTANCE);
       light.color.lerpColors(SUN_NOON_COLOUR, SUN_LOW_COLOUR, sun.warmth);
       light.intensity = INTENSITY * clarityShare * sun.strength * (1 + LOW_SUN_BOOST * sun.warmth);
       light.shadow.needsUpdate = sun.strength > 0;
+      map.draw(renderer, light.position, rays, light.angle);
       const steep = THREE.MathUtils.smoothstep(sun.elevation, ELEVATION_LOW, ELEVATION_HIGH);
-      const ease = THREE.MathUtils.lerp(1, SHAFT_NOON_EASE, steep);
-      shaftGain.lerpVectors(SHAFT_GAIN_NOON, SHAFT_GAIN_LOW, Math.min(1, sun.warmth * 1.3)).multiplyScalar(shaftShare * ease);
+      const noon = THREE.MathUtils.lerp(1, SHAFT_NOON_EASE, steep);
+      const midday =
+        THREE.MathUtils.smoothstep(sun.elevation, ...MIDDAY_EASE_IN) *
+        (1 - THREE.MathUtils.smoothstep(sun.elevation, ...MIDDAY_EASE_OUT));
+      const veil = THREE.MathUtils.lerp(1, SHAFT_MIDDAY_EASE, midday);
+      const gold = THREE.MathUtils.smoothstep(sun.warmth, GOLD_FROM, GOLD_FULL);
+      shaftGain.lerpVectors(SHAFT_LIGHT_DAY, SHAFT_LIGHT_GOLD, gold);
+      // Undone here, what the light's own colour and the water's scatter will do to it.
+      shaftGain.x /= light.color.r * SHAFT_SCATTER.x;
+      shaftGain.y /= light.color.g * SHAFT_SCATTER.y;
+      shaftGain.z /= light.color.b * SHAFT_SCATTER.z;
+      shaftGain.multiplyScalar((shaftShare * noon * veil) / Math.sqrt(Math.max(sun.strength, FAINTEST_SHAFTS)));
     },
     setClarity(clarity) {
-      const clearness = THREE.MathUtils.smoothstep(clarity, 0, CLEAR_VIEW_CLARITY);
       clarityShare = THREE.MathUtils.lerp(MURKY_LIGHT, 1, clarity);
       shaftShare = THREE.MathUtils.lerp(MURKY_SHAFTS, 1, clarity);
-      if (clarity === drawnClarity) return;
-      drawnClarity = clarity;
-      const softness = THREE.MathUtils.lerp(EDGE_SOFTNESS_MURKY, EDGE_SOFTNESS_CLEAR, clearness);
-      drawWindowMap(map, softness, STREAK_DEPTH * clearness);
+      map.setClearness(THREE.MathUtils.smoothstep(clarity, 0, CLEAR_VIEW_CLARITY));
     },
     dispose() {
       map.dispose();
