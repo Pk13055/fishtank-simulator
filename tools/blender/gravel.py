@@ -1,13 +1,13 @@
 """Builds the gravel's model: two tileable texture sets, made pale and cool from scanned ground, and a few
-scanned stones to scatter over it.
+rounded stones to scatter over it.
 
     blender -b --factory-startup --python-exit-code 1 -P tools/blender/gravel.py -- <polyhaven folder>
     tools/pack-assets.sh assets-src/gravel/build/gravel.glb public/assets/gravel.glb
 
 `gravel_pebbles` is rendered from scanned stones laid over the scanned grit's colours, `gravel_rubble` is a
 scanned ground made pale. Each texture set sits on a square of its own: base colour, normal, and
-one data map of occlusion (red), roughness (green) and height (blue). The stones are `gravel_stone_0` and on,
-each centred on the origin and 1 wide.
+one data map of occlusion (red), roughness (green) and height (blue). `gravel_pebble_0` and on and `gravel_stone_0`
+and on are rounded stones of the scanned shapes, each centred on the origin and 1 wide every way.
 """
 
 import os
@@ -32,9 +32,9 @@ COLOUR_KEPT = 0.2
 # A cool cast over the grey.
 TINT = np.array([0.94, 1.0, 1.05], np.float32)
 
-# Which of the scan's stones, by name order, lie loose on the game's gravel.
-LOOSE_STONES = (0, 2, 4)
-STONE_TRIANGLES = 64
+# The shapes of the game's pebbles and of its larger loose stones.
+PEBBLE_SHAPES = 5
+STONE_SHAPES = 3
 
 # The pebble layer: scanned stones laid on a square `PEBBLE_TILE` metres wide that repeats, and seen from
 # straight above.
@@ -95,7 +95,8 @@ def rubble_layer(source):
 
 
 def stone_sources(source):
-    """The scan's stones, decimated, each centred on the origin and 1 wide."""
+    """The scan's stones, decimated, `gravel_pebble_0` and on and `gravel_stone_0`
+and on are rounded stones of the scanned shapes, each centred on the origin and 1 wide every way."""
     bpy.data.batch_remove(list(bpy.data.objects))
     path = os.path.join(source, "namaqualand_stones_01", "namaqualand_stones_01_2k.gltf")
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
@@ -294,37 +295,53 @@ def pebble_layer(sources):
     )
 
 
-def stones(sources):
-    """The loose stones of the game: copies of some of `sources` with very few triangles and no material."""
-    result = []
-    for i, index in enumerate(LOOSE_STONES):
-        stone = common.duplicate(sources[index], f"gravel_stone_{i}")
-        common.decimate_to(stone, STONE_TRIANGLES)
-        stone.data.materials.clear()
-        if "custom_normal" in stone.data.attributes:
-            stone.data.attributes.remove(stone.data.attributes["custom_normal"])
-        stone.data.shade_smooth()
-        while stone.data.uv_layers:
-            stone.data.uv_layers.remove(stone.data.uv_layers[0])
-        result.append(stone)
-    return result
+def smoothed_shape(source, name, subdivisions):
+    """A rounded stone with the proportions of `source` and very few triangles, 1 wide every way: an
+    icosphere whose every vertex lies as far out as the scan does, on average, about that direction. Too few
+    triangles of the scan itself would leave it a crystal.
+    """
+    points = np.empty(len(source.data.vertices) * 3, np.float32)
+    source.data.vertices.foreach_get("co", points)
+    points = points.reshape(-1, 3)
+    reaches = np.linalg.norm(points, axis=1)
+    directions = points / reaches[:, None]
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdivisions, radius=1)
+    stone = bpy.context.object
+    shape = np.array([v.co[:] for v in stone.data.vertices], np.float32)
+    shape /= np.linalg.norm(shape, axis=1)[:, None]
+    for i, way in enumerate(shape):
+        near = directions @ way > 0.8
+        if not near.any():
+            raise RuntimeError(f"{name}: the scan has nothing toward {way}")
+        shape[i] = way * np.average(reaches[near], weights=(directions[near] @ way - 0.8))
+    low, high = shape.min(axis=0), shape.max(axis=0)
+    shape = (shape - (low + high) / 2) / (high - low)
+    stone.data.vertices.foreach_set("co", shape.ravel())
+    stone.data.update()
+    stone.data.shade_smooth()
+    while stone.data.uv_layers:
+        stone.data.uv_layers.remove(stone.data.uv_layers[0])
+    stone.name = name
+    return stone
 
 
 def main():
     source = sys.argv[sys.argv.index("--") + 1]
     sources = stone_sources(source)
-    loose = stones(sources)
-    kept = [stone.data for stone in loose]
-    for stone in loose:
-        bpy.context.scene.collection.objects.unlink(stone)
+    shaped = []
+    for kind, count, subdivisions in (("pebble", PEBBLE_SHAPES, 1), ("stone", STONE_SHAPES, 2)):
+        for i in range(count):
+            stone = smoothed_shape(sources[(i * 2 + (kind == "stone")) % len(sources)], f"gravel_{kind}_{i}", subdivisions)
+            for collection in list(stone.users_collection):
+                collection.objects.unlink(stone)
+            shaped.append((stone.name, stone.data))
     pebbles = pebble_layer(sources)
     loose = []
-    for i, mesh in enumerate(kept):
-        stone = bpy.data.objects.new(f"gravel_stone_{i}", mesh)
+    for name, mesh in shaped:
+        stone = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(stone)
         loose.append(stone)
-    objects = loose + [pebbles, rubble_layer(source)]
-    common.export_glb(objects, "assets-src/gravel/build/gravel.glb", export_image_format="AUTO")
+    common.export_glb(loose + [pebbles, rubble_layer(source)], "assets-src/gravel/build/gravel.glb", export_image_format="AUTO")
     print("stone triangles", [common.triangle_count(o) for o in loose])
 
 

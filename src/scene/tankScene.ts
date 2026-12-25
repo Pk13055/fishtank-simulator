@@ -173,7 +173,7 @@ export function createTankScene(ctx: {
   const decor = layoutDecor(ctx.settings.size);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   const props = createProps(d, decor, propParts);
-  contents.add(glass, createGravel(d, decor, gravelParts), props.object, keyLight);
+  contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, keyLight);
 
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, fishObstacles(decor), createRng(FISH_SEED));
   const second = createSecondFishStandIn();
