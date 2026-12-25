@@ -147,6 +147,21 @@ def straighten(obj, *followers, cell=0.02):
 # --- geometry repair --------------------------------------------------------------------------
 
 
+def shut_mouth(obj, hinge, slope, angle, reach=0.045):
+    """Turns the lower jaw up by `angle` about the side-view `hinge`, to shut a specimen's gaping mouth. The gap
+    between the jaws runs forward from the hinge at `slope`; the throat starts to turn `reach` behind the hinge."""
+    co = positions(obj)
+    x, z = co[:, 0], co[:, 2]
+    hinge_x, hinge_z = hinge
+    gap = hinge_z + (x - hinge_x) * slope
+    weight = smoothstep(hinge_x - reach, hinge_x + 0.012, x) * (1 - smoothstep(-0.004, 0.004, z - gap))
+    turn = angle * weight
+    dx, dz = x - hinge_x, z - hinge_z
+    co[:, 0] = hinge_x + dx * np.cos(turn) - dz * np.sin(turn)
+    co[:, 2] = hinge_z + dx * np.sin(turn) + dz * np.cos(turn)
+    set_positions(obj, co)
+
+
 def taper_stalk(obj, start, end, height):
     """Thins the cut end of the tail stalk, `start` to `end` behind the middle, to an edge about `height`, so
     that a new tail fin grows out of it."""

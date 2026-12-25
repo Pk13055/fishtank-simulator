@@ -31,6 +31,8 @@ export type FishSpec = {
   maxTurn: number;
   /** Lowest and highest height the fish likes, as fractions of the tank height. */
   depthBand: [number, number];
+  /** The least height of its centre, as a fraction of the tank height, for a fish to be seen whole above the reef. */
+  keepAbove?: number;
   /** `glide` if not given. */
   style?: Style;
   /** Fish of this spec differ in size by up to this share of the length, more or less. */

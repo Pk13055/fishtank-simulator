@@ -30,6 +30,8 @@ export type Species = {
     /** How far a pectoral's tip swings out and fans forward in its stroke, in body lengths. */
     swing?: number;
     fan?: number;
+    /** Long separate fins that ripple from root to tip, in place of the pectorals' stroke and the fins' flutter. */
+    plume?: Plume;
   };
   /** What the skin needs to look alive: the specimens' colours have faded in different ways. */
   skin: {
@@ -44,6 +46,23 @@ export type Species = {
   pectoral: FinLook;
   /** The look of median fins and pelvics that are see-through (`_median_fin` materials). */
   medianFin?: FinLook;
+};
+
+/**
+ * The model gives each vertex of such a fin how far out along it it is (the red mask, 0 at the root to 1 at the
+ * tip) and that mask's slope over the surface (the second UV).
+ */
+type Plume = {
+  /** Sideways sweep at the tip of a pectoral ray and of the other fins, in body lengths. */
+  fan: number;
+  quill: number;
+  /** Radians the tip lags behind the root, and radians of phase for each body length of height or length. */
+  lag: number;
+  across: number;
+  /** How far the fans' tips open forward in a turn or a stop, in body lengths. */
+  flare: number;
+  /** Radians the pectoral fans stand out from the flank, as the model has them. */
+  sweep: number;
 };
 
 /**
@@ -179,17 +198,26 @@ export const SPECIES = {
     wave: { amplitude: 0.07, waves: 0.8, beatsPerMetre: 13, glide: 0.92, curve: 0.45, bank: 0.12, swing: 0.055, fan: 0.024 },
     ...UNPAINTED,
   },
-  // Luna lionfish: hangs, slow and proud, barely moving.
+  // Luna lionfish: hangs, slow and proud, barely moving, its long fins rippling.
   lionfish: {
-    asset: null,
+    asset: 'lionfish',
     count: 1,
+    // The fans and the crown of spines reach far beyond the body: `height` is from the lowest ray to the highest
+    // spine, about the centre, and `rearReach` the farthest tip in plan.
     spec: {
-      length: 0.14, height: 0.095, cruise: 0.012, maxTurn: 0.55, depthBand: [0.12, 0.38], style: 'hover',
-      maxTilt: 0.22, linger: [10, 22], acceleration: 0.01, fin: { rest: 0.55, perMetre: 14 },
+      // It hangs a little above the reef, its fans clear of it, often against open water or the window.
+      length: 0.14, height: 0.138, rearReach: 0.08, cruise: 0.012, maxTurn: 0.55, depthBand: [0.28, 0.4], keepAbove: 0.26,
+      style: 'hover', maxTilt: 0.22, linger: [10, 22], acceleration: 0.01, fin: { rest: 0.45, perMetre: 14 },
       cursor: { manner: 'watch', keep: 0.1, notice: 0.55, startled: 0 },
     },
-    wave: { amplitude: 0.03, waves: 0.6, beatsPerMetre: 14, glide: 0.5, curve: 0.5, bank: 0.02, swing: 0.045, fan: 0.022 },
-    ...UNPAINTED,
+    wave: {
+      amplitude: 0.03, waves: 0.6, beatsPerMetre: 14, glide: 0.5, curve: 0.5, bank: 0.02,
+      plume: { fan: 0.045, quill: 0.014, lag: 3.2, across: 7, flare: 0.04, sweep: 0.733 },
+    },
+    // The living colours are painted in the textures.
+    skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0, clearcoat: 0.3 },
+    // Unused: its fins are painted membranes and rays of their own.
+    pectoral: UNPAINTED.pectoral,
   },
 } satisfies Record<string, Species>;
 

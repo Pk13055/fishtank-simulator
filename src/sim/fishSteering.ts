@@ -72,6 +72,7 @@ export function createWater(
     glassCeiling[k] = d.framedHeight - Math.max(0.045, halfHeight[k]! + CLEARANCE);
     group[k] = spec.style === 'shoal' || spec.style === 'cruise' ? specs.indexOf(spec) : k;
     const fastest = spec.cruise * Math.max(1, spec.burst?.boost ?? 1) * 1.5;
+    lowest[k] = (spec.keepAbove ?? 0) * d.framedHeight;
     range[k] = Math.max(NEAR_LENGTHS * length[k]!, fastest / 1.2 + length[k]!, 0.25);
   }
 

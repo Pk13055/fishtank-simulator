@@ -8,8 +8,6 @@ type StandIn = {
   /** Height and width against the lender's model, which is 1 long. */
   tall: number;
   wide: number;
-  /** Whether the lender's streamer is kept. */
-  streamer?: boolean;
   saturation: number;
   tint: [number, number, number];
 };
@@ -20,7 +18,6 @@ const STAND_INS: Partial<Record<SpeciesName, StandIn>> = {
   fusilier: { of: 'angelfish', tall: 0.48, wide: 0.9, saturation: 0.5, tint: [0.45, 0.85, 1.7] },
   puffer: { of: 'coralfish', tall: 0.65, wide: 2.2, saturation: 0.7, tint: [1.1, 0.9, 0.55] },
   wrasse: { of: 'angelfish', tall: 0.52, wide: 0.9, saturation: 1.2, tint: [1.3, 0.4, 0.35] },
-  lionfish: { of: 'coralfish', tall: 0.85, wide: 1.6, streamer: true, saturation: 1.1, tint: [1.2, 0.55, 0.45] },
 };
 
 /** Every species of the table with a model: its own where it is made, and otherwise a stand-in. */
@@ -42,13 +39,11 @@ export function withStandIns(made: Record<string, THREE.Group>): {
       pectoral: lender.pectoral,
     };
     const model = made[standIn.of]!.clone();
-    if (!standIn.streamer) {
-      const streamers: THREE.Object3D[] = [];
-      model.traverse((part) => {
-        if (part instanceof THREE.Mesh && (part.material as THREE.Material).name.endsWith('_streamer')) streamers.push(part);
-      });
-      for (const part of streamers) part.removeFromParent();
-    }
+    const streamers: THREE.Object3D[] = [];
+    model.traverse((part) => {
+      if (part instanceof THREE.Mesh && (part.material as THREE.Material).name.endsWith('_streamer')) streamers.push(part);
+    });
+    for (const part of streamers) part.removeFromParent();
     const shaped = new THREE.Group();
     shaped.add(model);
     shaped.scale.set(1, standIn.tall, standIn.wide);

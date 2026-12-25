@@ -130,8 +130,10 @@ type Masks = THREE.Node<'vec4'>;
  * model's least x.
  */
 export const swimReach = (wave: Species['wave'], rearmost: number) => {
+  const plume = wave.plume ? Math.max(wave.plume.fan * WIDEST_STROKE + wave.plume.flare * 2, wave.plume.quill) : 0;
   const swing = wave.swing ?? PECTORAL_SWING, fan = wave.fan ?? PECTORAL_FAN;
   return (
+    plume +
     wave.amplitude +
     BEND_CURVE * (wave.curve ?? 1) * (BEND_PIVOT - rearmost) ** 2 +
     (wave.rudder ?? 0) * Math.max(1, (0.5 - rearmost - STILL_HEAD) / (1 - STILL_HEAD)) ** 2 +
@@ -157,6 +159,38 @@ const aboutZ = (v: THREE.Node<'vec3'>, angle: THREE.Node<'float'>) => {
 
 /** What a vertex belongs to, which decides how it moves: the fish itself, a pelvic fin or the streamer. */
 type Part = 'body' | 'pelvic' | 'streamer';
+
+/**
+ * The ripple of long separate fins, running from root to tip and across a fan: the shift of a vertex, the
+ * direction of that shift and the gradient of its length over the surface, which turns the normal exactly. A
+ * pectoral fan (`pectoral` 1) moves across its own plane and opens forward in a turn or a stop; every other fin,
+ * in the middle plane, moves sideways.
+ */
+function plumeRipple(
+  plume: NonNullable<Species['wave']['plume']>,
+  out: THREE.Node<'float'>,
+  pectoral: THREE.Node<'float'>,
+  fins: THREE.Node<'vec4'>,
+  bend: THREE.Node<'float'>,
+) {
+  const at = positionGeometry;
+  const side = at.z.sign();
+  const fanNormal = vec3(Math.sin(plume.sweep), 0, side.mul(Math.cos(plume.sweep)));
+  const along = mix(vec3(0, 0, 1), fanNormal, pectoral);
+  // The slope of `out` over the surface, in the fin's plane, which `along` is square to.
+  const slope = attribute('uv1', 'vec2');
+  const outSlope = vec3(slope.x, slope.y, slope.x.mul(along.x).div(along.z).negate());
+  // The wave runs across a fan from its top ray to its bottom one, and along the crown of spines.
+  const across = mix(vec3(1, 0, 0), vec3(0, 1, 0), pectoral);
+  const phase = fins.y.add(side.mul(pectoral).mul(1.3)).sub(out.mul(plume.lag)).add(at.dot(across).mul(plume.across));
+  const sweep = mix(float(plume.quill), fins.z.mul(plume.fan), pectoral);
+  const flare = fins.w.add(bend.abs()).min(1).mul(plume.flare).mul(pectoral);
+  const reach = out.mul(out);
+  const offset = along.mul(reach.mul(sin(phase).mul(sweep).add(flare)));
+  const perOut = out.mul(2).mul(sin(phase).mul(sweep).add(flare)).sub(reach.mul(cos(phase)).mul(sweep).mul(plume.lag));
+  const gradient = outSlope.mul(perOut).add(across.mul(reach.mul(cos(phase)).mul(sweep).mul(plume.across)));
+  return { offset, along, gradient };
+}
 
 /**
  * The vertex and its normal in one frame's pose: a travelling wave that grows toward the tail, a curve into
@@ -241,7 +275,8 @@ function swim(
     rise = perMask.mul(runY);
   }
 
-  const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE);
+  const { plume } = wave;
+  const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(plume ? 0 : FIN_RIPPLE);
   const rippleNumber = TWO_PI.mul(FIN_RIPPLE_WAVES);
   const rippleAt = fromNose.mul(rippleNumber).sub(phase.mul(1.3)).add(at.y.mul(5));
   sideways = sideways.add(ripple.mul(sin(rippleAt)));
@@ -251,19 +286,24 @@ function swim(
   const side = at.z.sign();
   const stroke = fins.y.add(side.mul(1.3)).sub(finEdge.mul(2.2)).add(uv().x.mul(1.6));
   const width = fins.z, braking = fins.w;
-  const lever = pectoral.mul(finEdge).mul(finEdge.add(1)).mul(0.5);
+  const lever = pectoral.mul(finEdge).mul(finEdge.add(1)).mul(0.5).mul(wave.plume ? 0 : 1);
   const flank = wave.swing ?? PECTORAL_SWING, fan = wave.fan ?? PECTORAL_FAN;
   const swing = side.mul(flank).mul(sin(stroke).add(PECTORAL_STAND_OFF).mul(width).add(braking.mul(BRAKE_FLARE)));
   sideways = sideways.add(lever.mul(swing));
-  slope = slope.sub(pectoral.mul(swing).div(PECTORAL_SPAN));
+  slope = slope.sub(pectoral.mul(swing).div(PECTORAL_SPAN).mul(wave.plume ? 0 : 1));
 
   const forward = cos(stroke).mul(width).add(braking.mul(BRAKE_REACH));
-  const bent = vec3(at.x.add(lever.mul(fan).mul(forward)), at.y, at.z.add(sideways));
+  let bent: THREE.Node<'vec3'> = vec3(at.x.add(lever.mul(fan).mul(forward)), at.y, at.z.add(sideways));
   // The pectorals' normals are eased toward a flat sheet, which softens the ridges between the rays.
   const modelled = attribute('normal', 'vec3');
   const normal = mix(modelled, vec3(0, 0, modelled.z.sign()), pectoral.mul(PECTORAL_FLATNESS));
   const tiltedY = rise ? normal.y.sub(rise.mul(normal.z)) : normal.y;
-  const bentNormal = vec3(normal.x.sub(slope.mul(normal.z)), tiltedY, normal.z).normalize();
+  let bentNormal: THREE.Node<'vec3'> = vec3(normal.x.sub(slope.mul(normal.z)), tiltedY, normal.z).normalize();
+  if (plume) {
+    const ripples = plumeRipple(plume, finEdge, pectoral, fins, bend);
+    bent = bent.add(ripples.offset);
+    bentNormal = bentNormal.sub(ripples.gradient.mul(ripples.along.dot(bentNormal))).normalize();
+  }
 
   const roll = bend.mul(-(wave.bank ?? BANK));
   const turned = (v: THREE.Node<'vec3'>) => aboutY(aboutZ(aboutX(v, roll), pitch), pose.w);
@@ -459,6 +499,29 @@ function createLoneFin(
   return material;
 }
 
+/**
+ * A painted membrane, as dense as its texture's alpha says, of a fin with rays of its own. Blended, so it writes
+ * no depth and no motion vectors; its free edge, where the vertex alpha runs to 0, fades over about a pixel.
+ */
+function createWeb(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+  const masks = attribute('color', 'vec4');
+  const material = new THREE.MeshSSSNodeMaterial({
+    roughness: source.roughness,
+    side: source.side,
+    transparent: true,
+    depthWrite: false,
+    forceSinglePass: true,
+  });
+  const painted = texture(source.map!);
+  const colour = livingColour(painted.rgb, species.skin);
+  material.colorNode = colour;
+  material.emissiveNode = tankBounce(colour, water);
+  material.opacityNode = painted.a.mul(smoothstep(0, fwidth(masks.a).mul(EDGE_FADE_PIXELS).max(1e-5), masks.a));
+  letLightThrough(material, colour, masks.g);
+  material.positionNode = swimPosition(species, masks);
+  return material;
+}
+
 /** The node material that stands in for one of the model's loaded materials, told by the end of its name. */
 export function createFishMaterial(
   source: THREE.MeshStandardMaterial,
@@ -476,6 +539,10 @@ export function createFishMaterial(
     case 'pelvic':
     case 'streamer':
       return createLoneFin(source, species, water, kind);
+    case 'ray':
+      return createLoneFin(source, species, water, 'body');
+    case 'web':
+      return createWeb(source, species, water);
     default:
       throw new Error(`no fish material for ${source.name}`);
   }
