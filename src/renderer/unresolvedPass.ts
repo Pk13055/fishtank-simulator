@@ -3,6 +3,7 @@
 // of the opaque scene.
 import { uv } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { LAYER_UNRESOLVED_FULL_DETAIL } from '../water/mirrors';
 
 /** Layer of everything drawn after the temporal resolve. Lights reach it only if they are on the layer too. */
 export const LAYER_UNRESOLVED = 3;
@@ -20,6 +21,7 @@ class UnresolvedPass extends THREE.PassNode {
     super(THREE.PassNode.COLOR, scene, camera);
     this.inputs = [color, depth];
     this.layers.set(LAYER_UNRESOLVED);
+    this.layers.enable(LAYER_UNRESOLVED_FULL_DETAIL);
     this.setLayers(this.layers);
     this.autoClear = false;
     this.seedMaterial.fragmentNode = color;

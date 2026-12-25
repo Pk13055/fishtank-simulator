@@ -30,7 +30,7 @@ import {
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
 import { tankScale } from '../sim/tank';
-import { LAYER_MIRRORED } from '../water/mirrors';
+import { LAYER_LIGHT_DETAIL, LAYER_MIRRORED } from '../water/mirrors';
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
 import { LAYER_UNRESOLVED, unresolvedPass } from './unresolvedPass';
@@ -188,6 +188,7 @@ export function createPipeline(
   const mirrored = new THREE.Layers();
   mirrored.enable(LAYER_MIRRORED);
   mirrored.enable(LAYER_UNRESOLVED);
+  mirrored.enable(LAYER_LIGHT_DETAIL);
   /** Starts a compile with the camera seeing `layers`. It projects the scene before it first waits. */
   const compileWithLayers = (layers: THREE.Layers, compile: () => Promise<void>) => {
     const mask = camera.layers.mask;

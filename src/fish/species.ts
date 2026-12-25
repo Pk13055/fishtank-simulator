@@ -3,6 +3,8 @@ import type { FishSpec } from '../sim/fishMotion';
 export type Species = {
   /** Name of `public/assets/<asset>.glb`: 1 unit long, head toward +x. */
   asset: string;
+  /** How many of them are in the tank, all drawn as one instanced mesh. */
+  count: number;
   spec: FishSpec;
   wave: {
     /** Sideways sweep of the tail tip, in body lengths to each side. */
@@ -42,9 +44,11 @@ export type Species = {
 
 type Rgb = readonly [number, number, number];
 
-export const SPECIES: { angelfish: Species; coralfish: Species } = {
+/** The fish of the tank: to add a species or a school, add its entry here. */
+export const SPECIES = {
   angelfish: {
     asset: 'angelfish',
+    count: 1,
     // `height` is the model's, fins included: 0.58 of the length.
     spec: { length: 0.12, height: 0.07, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75] },
     wave: { amplitude: 0.055, waves: 0.85, beatsPerMetre: 12, glide: 0 },
@@ -54,6 +58,7 @@ export const SPECIES: { angelfish: Species; coralfish: Species } = {
   },
   coralfish: {
     asset: 'coralfish',
+    count: 1,
     // `height` is the body's with its fins, 0.79 of the length; the pennant trails above and behind.
     // `rearReach` is the pennant's tip: 0.70 lengths behind the centre and 0.53 above it, which the steepest climb
     // turns into 0.85 lengths behind, and 0.2 of sideways sweep.
@@ -73,4 +78,23 @@ export const SPECIES: { angelfish: Species; coralfish: Species } = {
       membraneOpacity: 0.08,
     },
   },
-};
+} satisfies Record<string, Species>;
+
+export type SpeciesName = keyof typeof SPECIES;
+
+/**
+ * Every fish of `table`, in the order of its entries: each one's spec, as the simulation takes them, and where in
+ * that order each species' own begin.
+ */
+export function rosterOf<Name extends string>(
+  table: Record<Name, Species>,
+): { specs: FishSpec[]; schools: { name: Name; first: number }[] } {
+  const specs: FishSpec[] = [];
+  const schools = (Object.keys(table) as Name[]).map((name) => {
+    const { count, spec } = table[name];
+    const first = specs.length;
+    for (let i = 0; i < count; i++) specs.push(spec);
+    return { name, first };
+  });
+  return { specs, schools };
+}

@@ -1,6 +1,7 @@
 import { color, mix, positionLocal, smoothstep, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
+import { LIGHT_PART } from './fishMesh';
 import type { Species } from './species';
 
 /** Width of the picture at `zoom` 1, in fish lengths, if the model's height does not need more. */
@@ -52,6 +53,13 @@ export function createFishInspector(
   const bounds = new THREE.Box3().setFromObject(model);
   const tallest = 2 * Math.max(bounds.max.y, -bounds.min.y);
   model.scale.setScalar(length);
+  // The light versions, which the tank draws in mirrors and shadows, show only with `detail=light`.
+  const light = params.get('detail') === 'light';
+  const names = new Set(model.children.map((part) => part.name));
+  model.traverse((part) => {
+    if (part.name.endsWith(LIGHT_PART)) part.visible = light;
+    else if (names.has(part.name + LIGHT_PART)) part.visible = !light;
+  });
   model.rotation.y = Math.PI + THREE.MathUtils.degToRad(number('yaw', 0));
   scene.add(model);
 

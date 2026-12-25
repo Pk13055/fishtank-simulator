@@ -11,6 +11,12 @@ import type { Ripples } from './ripples';
 export const LAYER_DIRECT = 1;
 /** Layer of the plain water-coloured panes that stand in for the mirrors inside a reflection. */
 export const LAYER_MIRRORED = 2;
+/** Layer of the models that have a light version for the mirrors and shadows: their full form, for the main camera. */
+export const LAYER_FULL_DETAIL = 4;
+/** Layer of the light versions, seen by the mirror and shadow cameras only. */
+export const LAYER_LIGHT_DETAIL = 5;
+/** `LAYER_FULL_DETAIL` for what is drawn after the temporal resolve, whose pass the mirrors' layers would share. */
+export const LAYER_UNRESOLVED_FULL_DETAIL = 6;
 
 /** Share of each colour a side pane reflects. */
 const GLASS_TINT = vec3(0.8, 0.9, 0.88);
@@ -51,6 +57,7 @@ export function createMirrors(
   quality: Quality,
 ): Mirrors {
   camera.layers.enable(LAYER_DIRECT);
+  camera.layers.enable(LAYER_FULL_DETAIL);
   const objects: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicNodeMaterial>[] = [];
   const reflections: { dispose(): void }[] = [];
 
@@ -61,6 +68,7 @@ export function createMirrors(
     mirrorCamera.layers.set(0);
     mirrorCamera.layers.enable(LAYER_MIRRORED);
     mirrorCamera.layers.enable(LAYER_UNRESOLVED);
+    mirrorCamera.layers.enable(LAYER_LIGHT_DETAIL);
 
     const material = new THREE.MeshBasicNodeMaterial();
     // The reflected image is already tinted by the water it crossed.

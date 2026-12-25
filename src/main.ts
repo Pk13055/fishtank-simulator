@@ -1,6 +1,7 @@
+import type * as THREE from 'three/webgpu';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
-import { SPECIES } from './fish/species';
+import { SPECIES, type SpeciesName } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { parseView } from './renderer/pipeline';
@@ -46,12 +47,11 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
     return fail(error, `assets/${asset}.glb`);
   });
 }
-const fish = (name: keyof typeof SPECIES) =>
-  loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress));
+const fish = async (name: SpeciesName) =>
+  [name, await loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [angelfish, coralfish, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
-  fish('angelfish'),
-  fish('coralfish'),
+const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
+  Promise.all((Object.keys(SPECIES) as SpeciesName[]).map(fish)),
   scenery('gravel'),
   scenery('volcano'),
   scenery('chest'),
@@ -83,15 +83,15 @@ const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
-/** `?inspect=angelfish` or `?inspect=coralfish` shows that model alone, in place of the tank. */
+/** `?inspect=<species>` shows that model alone, in place of the tank. */
 const inspected = params.get('inspect');
-const inspect = inspected === 'angelfish' || inspected === 'coralfish' ? inspected : null;
+const inspect = inspected !== null && Object.hasOwn(SPECIES, inspected) ? inspected : null;
 const stage = createStage({
   canvas,
   renderer,
   isWebGPU,
   message,
-  models: { angelfish, coralfish, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
+  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

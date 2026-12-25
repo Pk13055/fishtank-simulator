@@ -29,6 +29,7 @@ from fish import (
     cut_and_fill,
     eye_image,
     fin_material,
+    light_version,
     median5,
     mix,
     new_object,
@@ -90,6 +91,11 @@ PECTORAL_BASE = ((0.180, -0.086), (0.168, -0.130))
 PECTORAL_LENGTH = 0.19
 PECTORAL_SWEEP = math.radians(30)
 PECTORAL_RAYS = 6
+PECTORAL_SEGMENTS = (36, 9)  # across the fan, base to tip
+# The light version for mirrors and shadows: see `light_version`. The pelvics and pennant are light already.
+LIGHT_BODY_TRIANGLES = 3400
+LIGHT_EYE_TRIANGLES = 240
+LIGHT_PECTORAL_SEGMENTS = (PECTORAL_RAYS * 2, 4)
 
 # The scan's pelvic fins hang below this line of the belly, given as (x, z).
 BELLY_LINE = ((-0.02, -0.334), (0.04, -0.310), (0.10, -0.286), (0.16, -0.270), (0.23, -0.242))
@@ -452,7 +458,7 @@ def opaque_fin_material(name, image, roughness):
     return material
 
 
-def build_pectorals(body):
+def build_pectorals(body, material, segments, name):
     """One thin, clear, pointed fan on each side, rooted in the flank; B = 1 marks it for the sculling."""
     (top_x, top_z), (bottom_x, bottom_z) = PECTORAL_BASE
     sheets = []
@@ -477,8 +483,12 @@ def build_pectorals(body):
             root = root - backward * (0.022 * (2 * u - 1) ** 2) * (1 - v)
             return root.lerp(tip, v) + out * (0.008 * math.sin(math.pi * v) * (1 - (2 * u - 1) ** 2))
 
-        sheets.append(facing(sheet(36, 9, point, lambda u, v: (v, 0.6 + 0.4 * v, 1.0, 1.0)), side))
+        sheets.append(facing(sheet(*segments, point, lambda u, v: (v, 0.6 + 0.4 * v, 1.0, 1.0)), side))
 
+    return part_object(name, join_sheets(sheets), material)
+
+
+def pectoral_material():
     def paint(u, v):
         pixels = np.ones(u.shape + (4,))
         streak = fin_grain(u, v, 60)
@@ -492,7 +502,7 @@ def build_pectorals(body):
     image = texture("coralfish_pectoral", 256, 256, paint)
     material = fin_material("coralfish_fin", image)
     material.use_backface_culling = False
-    return part_object("coralfish_pectorals", join_sheets(sheets), material)
+    return material
 
 
 def build_pelvics():
@@ -605,18 +615,26 @@ def main():
     thickness = thickness_of(body)
     repaint(body, images)
     paint_masks(body, thickness)
-    parts = [body, eyes, build_pectorals(body), build_pelvics(), build_pennant()]
+    fin_skin = pectoral_material()
+    pectorals = build_pectorals(body, fin_skin, PECTORAL_SEGMENTS, "coralfish_pectorals")
+    parts = [body, eyes, pectorals, build_pelvics(), build_pennant()]
+    light = [
+        light_version(body, LIGHT_BODY_TRIANGLES),
+        light_version(eyes, LIGHT_EYE_TRIANGLES),
+        build_pectorals(body, fin_skin, LIGHT_PECTORAL_SEGMENTS, "coralfish_pectorals_far"),
+    ]
 
     # The pennant trails behind the fish and is left out of its length.
-    normalise(parts, by=[body, parts[3]])
+    normalise(parts + light, by=[body, parts[3]])
 
     total = sum(triangle_count(obj) for obj in parts)
     print(f"coralfish parts: {[triangle_count(obj) for obj in parts]}")
     if not 10000 <= total <= 20000:
         raise RuntimeError(f"{total} triangles, wanted 10,000 to 20,000")
     out = os.path.join(OUT_DIR, "coralfish.glb")
-    export_glb(parts, out, export_vertex_color="ACTIVE")
-    print(f"coralfish: {' + '.join(str(triangle_count(obj)) for obj in parts)} = {total} triangles -> {out}")
+    export_glb(parts + light, out, export_vertex_color="ACTIVE")
+    print(f"coralfish: {' + '.join(str(triangle_count(obj)) for obj in parts)} = {total} triangles, "
+          f"light {' + '.join(str(triangle_count(obj)) for obj in light)} -> {out}")
     all_co = np.concatenate([positions(obj) for obj in parts[:4]])
     print(f"size without the pennant: {np.round(all_co.max(0) - all_co.min(0), 3)}")
 
