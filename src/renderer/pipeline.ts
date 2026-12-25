@@ -18,7 +18,6 @@ import {
   screenUV,
   smoothstep,
   texture,
-  uniform,
   unpackRGBToNormal,
   uv,
   vec3,
@@ -68,6 +67,28 @@ function yieldToPage(): Promise<void> {
   });
 }
 
+/** The private members of `GaussianBlurNode` changed here; three.js is pinned, and a test watches for a change. */
+type Blur = { setSize(width: number, height: number): void; _invSize: { value: THREE.Vector2 } };
+
+/**
+ * Keeps `blur`'s taps as far apart on screen whatever the scale of what it blurs: `spread.value` texels per texel
+ * at full scale. A `directionNode` would do it too, but costs the merged taps even at full scale.
+ */
+function spreadTaps(blur: object, spread: { value: number }): void {
+  const node = blur as Blur;
+  const setSize = node.setSize.bind(node);
+  node.setSize = (width, height) => {
+    setSize(width, height);
+    node._invSize.value.multiplyScalar(spread.value);
+  };
+}
+
+/**
+ * What the pre-pass writes: beside each normal, whether occlusion is wanted there. One node for every pipeline:
+ * the renderer keeps what it learnt of each for good.
+ */
+const PRE_PASS_OUTPUTS = /*@__PURE__*/ mrt({ output: vec4(packNormalToRGB(normalView), litFlag), velocity });
+
 /** A buffer that `?view=` shows in place of the picture. */
 export type View = 'velocity' | 'ao' | 'normal' | 'shafts';
 
@@ -102,8 +123,7 @@ export function createPipeline(
   const prePass = pass(scene, camera, { type: THREE.UnsignedByteType });
   prePass.name = 'Pre-pass';
   prePass.transparent = false;
-  // Beside each normal, whether occlusion is wanted there.
-  prePass.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), litFlag), velocity }));
+  prePass.setMRT(PRE_PASS_OUTPUTS);
   const velocityTexture = prePass.getTexture('velocity');
   velocityTexture.type = THREE.HalfFloatType;
   velocityTexture.format = THREE.RGFormat;
@@ -155,7 +175,8 @@ export function createPipeline(
   const shaftLayers = new THREE.Layers();
   shaftLayers.set(LAYER_SHAFTS);
   let volumePass: THREE.PassNode | null = null;
-  const shaftSpread = uniform(1).setName('shaftSpread');
+  /** The share of a texel between the taps of the shafts' blur, per texel at full scale. */
+  const shaftSpread = { value: 1 };
   if (shafts) {
     const useDepth = (one: THREE.Node) => {
       shafts.material.depthNode = one;
@@ -169,8 +190,8 @@ export function createPipeline(
     volumePass = pass(scene, camera, { depthBuffer: false });
     volumePass.name = 'Shafts';
     volumePass.setLayers(shaftLayers);
-    // Its taps stay as far apart on screen whatever the scale.
-    const blurred = gaussianBlur(volumePass.getTextureNode(), shaftSpread, quality.shaftBlur);
+    const blurred = gaussianBlur(volumePass.getTextureNode(), null, quality.shaftBlur);
+    spreadTaps(blurred, shaftSpread);
     beams = blurred.rgb;
     disposables.push(volumePass, blurred);
   }
