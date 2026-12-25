@@ -164,13 +164,16 @@ function createStoneMaterial(): THREE.MeshStandardNodeMaterial {
 /**
  * One instanced mesh for each shape, of the stones that have it. They are too small to matter in a reflection,
  * so only the camera and the shadows see them.
+ *
+ * The pebbles cast no shadow: they stand 2 to 6 mm proud among thousands of their like, and drawing them into the
+ * lamp's and the sun's shadow maps changed a pixel here and there for 144,000 triangles a frame.
  */
 function createStones(
   sources: readonly THREE.Mesh[],
   stones: readonly Stone[],
   material: THREE.Material,
   castShadow: boolean,
-  name: string,
+  name: 'pebbles' | 'loose stones',
 ): THREE.InstancedMesh[] {
   const placer = new THREE.Object3D();
   placer.rotation.order = 'YXZ';
@@ -216,7 +219,7 @@ export function createGravel(
   const material = createStoneMaterial();
   gravel.add(
     createBed(d, placements, parts),
-    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, pebbleShare === 1, 'pebbles'),
+    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, false, 'pebbles'),
     ...createStones(parts.stones, scatterStones(d, placements), material, true, 'loose stones'),
   );
   return gravel;
