@@ -21,11 +21,12 @@
   text-align: left;
   -webkit-user-select: none;
   user-select: none;
-  background: linear-gradient(150deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.03) 45%, rgb(150 215 235 / 0.12));
-  -webkit-backdrop-filter: blur(5px) saturate(1.6) brightness(0.92);
-  backdrop-filter: blur(5px) saturate(1.6) brightness(0.92);
+  /* Clear: what lies behind keeps its colour, and the bright rim carries the shape. */
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.01) 45%, rgb(255 255 255 / 0.08));
+  -webkit-backdrop-filter: blur(3px) saturate(1.05) brightness(1.04);
+  backdrop-filter: blur(3px) saturate(1.05) brightness(1.04);
   box-shadow:
-    inset 0 0 12px rgb(255 255 255 / 0.16),
+    inset 0 0 10px rgb(255 255 255 / 0.2),
     0 6px 20px rgb(0 12 20 / 0.3),
     0 1px 3px rgb(0 12 20 / 0.25);
   /* The way back into the bubble, without overshoot: a bubble smaller than itself looks broken. */
@@ -41,7 +42,7 @@
 
 /* Little blur, so that the bend at the rim can be seen. */
 .fc-glass[data-lens][data-state='closed'] {
-  backdrop-filter: url(#fc-lens) blur(1.5px) saturate(1.7) brightness(0.94);
+  backdrop-filter: url(#fc-lens) blur(0.5px) saturate(1.05) brightness(1.04);
 }
 
 /* The bright edge, strongest at the upper left and answered at the lower right. */
@@ -155,7 +156,8 @@
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 2px rgb(0 20 30 / 0.65));
+  /* A close dark edge and a soft one, so that the white lines hold over the sun in the window too. */
+  filter: drop-shadow(0 0 1px rgb(0 20 30 / 0.7)) drop-shadow(0 0 3px rgb(0 20 30 / 0.55));
   transition:
     opacity 0.2s,
     transform 0.35s var(--spring);
@@ -494,6 +496,20 @@
   outline: 2px solid #8fd8ff;
   outline-offset: 2px;
 }
+/* A slider's ring goes round its thumb: round the whole control it would cut through the name above. */
+.fc-glass .fc-slider:focus-visible {
+  outline: none;
+}
+.fc-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px #8fd8ff,
+    0 2px 7px rgb(0 16 24 / 0.4);
+}
+.fc-slider:focus-visible::-moz-range-thumb {
+  box-shadow:
+    0 0 0 3px #8fd8ff,
+    0 2px 7px rgb(0 16 24 / 0.4);
+}
 .fc-toggle:focus-visible {
   outline-offset: -4px !important;
 }
@@ -517,8 +533,9 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .fc-glass[data-state='closed'][data-idle] {
-    opacity: 0.7;
+  /* Solid stays solid: no fade at rest. */
+  .fc-glass[data-state='closed'][data-idle]:not(:hover, :focus-within) {
+    opacity: 1;
   }
 }
 
@@ -534,5 +551,69 @@
   .fc-glass *::before,
   .fc-glass *::after {
     transition-property: opacity, visibility, background-color !important;
+  }
+}
+
+/* Windows high contrast replaces background colours and drops shadows: the drawn controls name system colours. */
+@media (forced-colors: active) {
+  .fc-glass {
+    border: 1px solid CanvasText;
+  }
+  /* Solid, whatever the state: this mode keeps a background's own see-through. */
+  .fc-glass[data-state],
+  .fc-glass[data-lens][data-state] {
+    background: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .fc-switch,
+  .fc-segments,
+  .fc-slider {
+    forced-color-adjust: none;
+  }
+  .fc-switch {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+  .fc-switch::before {
+    background: CanvasText;
+  }
+  .fc-switch:checked {
+    background: Highlight;
+  }
+  .fc-switch:checked::before {
+    background: HighlightText;
+  }
+  .fc-segments {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1px CanvasText;
+    color: CanvasText;
+    text-shadow: none;
+  }
+  .fc-segments::before {
+    background: Highlight;
+  }
+  .fc-segments input:checked + span {
+    position: relative;
+    color: HighlightText;
+  }
+  .fc-slider {
+    --track: linear-gradient(
+      90deg,
+      Highlight calc(var(--thumb) / 2 + var(--fill) * (100% - var(--thumb))),
+      GrayText 0
+    );
+  }
+  .fc-sky {
+    --track: linear-gradient(GrayText, GrayText);
+  }
+  .fc-slider::-webkit-slider-thumb {
+    background: CanvasText;
+  }
+  .fc-slider::-moz-range-thumb {
+    background: CanvasText;
+  }
+  .fc-slider:focus-visible {
+    outline: 2px solid Highlight !important;
   }
 }
