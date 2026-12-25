@@ -89,6 +89,14 @@ describe('late frames that no scale helps with: the picture is not given up for 
     }
   });
 
+  it('does not learn to overlook a full scale that misses every fifth frame, after a time of heavy load', () => {
+    const controller = make('quality', 60);
+    held(controller, 120, 60, noisy(0.4, () => 12));
+    let count = 0;
+    held(controller, 600, 60, (scale) => (scale === 1 && ++count % 4 === 0 ? 20 : 12));
+    expect(controller.scale).toBeLessThan(1);
+  });
+
   it('a step down that does not help is taken back', () => {
     // Full scale: every ninth frame late, and as many at any other.
     let count = 0;

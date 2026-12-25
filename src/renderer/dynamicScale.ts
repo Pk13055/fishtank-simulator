@@ -29,8 +29,8 @@ const SUSTAINED = 4;
 /**
  * Late frames come from elsewhere too: other programs, the browser's own work. No scale helps with those, so a
  * step down short of overload is tried: the frames of the next `CHECK_MS` must be late less often than
- * `HELPED` times what those of the last `HISTORY` windows before it were, or it is taken back, and that share is
- * from then on taken for the background's, against which the other shares are read.
+ * `HELPED` times what those of the last `HISTORY` windows before it were, or it is taken back. The share found is
+ * then taken for the background's, which the way back up is judged against.
  */
 const CHECK_MS = 5000;
 const HELPED = 0.6;
@@ -162,7 +162,6 @@ export function createScaleController(
   /** How much longer no step down short of overload is tried, and how long the next such wait is. */
   let held = 0;
   let hold = HOLD_MS;
-  const downShare = () => Math.max(DOWN_SHARE, 2.5 * background);
   /** The mean of the last `count` windows' late shares. */
   function recent(count: number): number {
     const from = Math.max(0, history.length - count);
@@ -271,7 +270,7 @@ export function createScaleController(
     const from = lookedFrom;
     lookedFrom = -1;
     // Better here than where no scale held: stay, and climb from here.
-    if (share <= downShare() || mean < stuck / WORSE) return unstick();
+    if (share <= DOWN_SHARE || mean < stuck / WORSE) return unstick();
     lookWait = Math.min(MAX_LOOK_MS, lookWait * 2);
     change(from);
   }
@@ -311,8 +310,8 @@ export function createScaleController(
     const usual = recent(HISTORY);
     // Long quiet shows the background to be less than was thought.
     if (history.length === HISTORY) background = Math.min(background, 1.2 * usual);
-    const twice = poor && share > downShare() && recent(SUSTAINED) > downShare();
-    poor = share > downShare();
+    const twice = poor && share > DOWN_SHARE && recent(SUSTAINED) > DOWN_SHARE;
+    poor = share > DOWN_SHARE;
     const overloaded = share > OVERLOAD_SHARE;
     if (check) {
       check.frames += allFrames;
