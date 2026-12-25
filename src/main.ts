@@ -39,9 +39,11 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
   }).catch((error: unknown) => fail(error, `assets/${asset}.glb`));
 }
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [angelfish, gravel] = await Promise.all([
+const [angelfish, gravel, volcano, chest] = await Promise.all([
   loading(SPECIES.angelfish.asset, (onProgress) => loadAngelfish(assets, onProgress)),
   scenery('gravel'),
+  scenery('volcano'),
+  scenery('chest'),
 ]);
 assets.dispose();
 
@@ -74,7 +76,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { angelfish, leaves: createLeafTextures(), gravel },
+  models: { angelfish, leaves: createLeafTextures(), gravel, volcano, chest },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

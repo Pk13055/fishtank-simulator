@@ -1,0 +1,65 @@
+// The volcano and the chest, each standing where `layoutDecor` puts it.
+import { color, mix, mx_noise_float, positionWorld, smoothstep, texture } from 'three/tsl';
+import * as THREE from 'three/webgpu';
+import type { Placement } from '../sim/layout';
+import type { TankDims } from '../sim/tank';
+import { meshNamed } from './modelParts';
+import { createScannedMaterial, readScannedPart, scannedMesh, standOnGravel, type ScannedPart } from './scanned';
+import { createVolcanoMaterial } from './volcano';
+
+/** How deep (metres, in the 130 cm tank) each stands in the gravel, so that no base floats on its bumps. */
+const SINK = { volcano: 0.018, chest: 0.007 };
+
+export type PropModels = Record<'volcano' | 'chest', THREE.Group>;
+
+export type PropParts = { volcano: ScannedPart; chest: ScannedPart; gold: THREE.Mesh };
+
+/** Looks the props' parts up in their models. Allocates nothing on the GPU. */
+export function readPropModels(models: PropModels): PropParts {
+  return {
+    volcano: readScannedPart(models.volcano, 'volcano'),
+    chest: readScannedPart(models.chest, 'chest'),
+    gold: meshNamed(models.chest, 'chest_gold'),
+  };
+}
+
+/** Old gold coins: dulled here and there, a little green in places. */
+function createGold(): THREE.MeshStandardNodeMaterial {
+  const material = new THREE.MeshStandardNodeMaterial({ metalness: 0.6 });
+  const tarnish = smoothstep(-0.1, 0.5, mx_noise_float(positionWorld.mul(260)));
+  material.colorNode = mix(color(0xffd873), color(0x9a8334), tarnish);
+  material.roughnessNode = mix(0.28, 0.6, tarnish);
+  return material;
+}
+
+/** The props of one tank. The textures stay the models'; the rest is the tank's to dispose of. */
+export function createProps(
+  d: TankDims,
+  placements: readonly Placement[],
+  parts: PropParts,
+): {
+  object: THREE.Group;
+  /** Sets how light it is outside the tank, 0 to 1. */
+  setDaylight(daylight: number): void;
+} {
+  const object = new THREE.Group();
+  const volcano = createVolcanoMaterial(parts.volcano);
+  /** Adds the piece of decor `id`, if this tank has it, as these meshes. */
+  const stand = (id: 'volcano' | 'chest', meshes: () => THREE.Mesh[]) => {
+    const placement = placements.find((p) => p.id === id);
+    if (!placement) return;
+    const group = standOnGravel(placement, d, SINK[id]);
+    group.add(...meshes());
+    object.add(group);
+  };
+
+  stand('volcano', () => [scannedMesh(parts.volcano.mesh, volcano.material)]);
+  stand('chest', () => {
+    const wood = createScannedMaterial(parts.chest, { brightness: 4, algae: 0.5, silt: 0.5 });
+    // The blue of the chest's data map is its iron and brass.
+    wood.metalnessNode = texture(parts.chest.data).b.mul(0.4);
+    return [scannedMesh(parts.chest.mesh, wood), scannedMesh(parts.gold, createGold())];
+  });
+
+  return { object, setDaylight: volcano.setDaylight };
+}

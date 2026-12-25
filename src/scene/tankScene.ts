@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
 import { createGravel, readGravelModel } from '../decor/gravel';
+import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
@@ -59,10 +60,11 @@ const FISH_SEED = 1;
  * The loaded models, by name: loaded once, and every tank is built from them.
  *
  * Ownership: a tank owns its geometries and materials, and disposes them with itself; a loaded model owns its
- * textures and source buffers, which live as long as the page, as do the painted leaf textures. So nothing in a tank may share a geometry or a
+ * textures and source buffers, which live as long as the page, as do
+ * the painted leaf textures. So nothing in a tank may share a geometry or a
  * material with a loaded model: it takes a copy (attributes and index too), and only the textures are shared.
  */
-export type Models = {
+export type Models = PropModels & {
   angelfish: THREE.Group;
   leaves: LeafTextures;
   gravel: THREE.Group;
@@ -149,6 +151,7 @@ export function createTankScene(ctx: {
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
   const gravelParts = readGravelModel(ctx.models.gravel);
+  const propParts = readPropModels(ctx.models);
   const angelfish = createFishMesh(ctx.models.angelfish, SPECIES.angelfish, 1, waterTint);
 
   const environment = createEnvironment(ctx.renderer);
@@ -169,7 +172,8 @@ export function createTankScene(ctx: {
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
-  contents.add(glass, createGravel(d, decor, gravelParts), keyLight);
+  const props = createProps(d, decor, propParts);
+  contents.add(glass, createGravel(d, decor, gravelParts), props.object, keyLight);
 
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, fishObstacles(decor), createRng(FISH_SEED));
   const second = createSecondFishStandIn();
@@ -241,6 +245,7 @@ export function createTankScene(ctx: {
       (fillLight(settings.lamp) / DEFAULT_FILL) * lampShare +
       SUN_ON_BILLBOARDS * sunState.strength;
     waterTint.setDaylight(sunState.daylight, sunState.strength);
+    props.setDaylight(sunState.daylight);
   };
   const setTimeOfDay = (time: number) => {
     sunAt(sunPin ?? CYCLE_START + time, sunState);
