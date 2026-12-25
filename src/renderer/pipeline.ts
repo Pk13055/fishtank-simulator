@@ -31,7 +31,7 @@ import { tankScale } from '../sim/tank';
 import { LAYER_BED, LAYER_LIGHT_DETAIL, LAYER_MIRRORED } from '../water/mirrors';
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
-import { createLitFlag, litOcclusion } from './litOcclusion';
+import { litFlag, litOcclusion } from './litOcclusion';
 import { steadyTaau } from './steadyTaau';
 import { LAYER_UNRESOLVED, unresolvedPass } from './unresolvedPass';
 
@@ -103,7 +103,7 @@ export function createPipeline(
   prePass.name = 'Pre-pass';
   prePass.transparent = false;
   // Beside each normal, whether occlusion is wanted there.
-  prePass.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), createLitFlag()), velocity }));
+  prePass.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), litFlag), velocity }));
   const velocityTexture = prePass.getTexture('velocity');
   velocityTexture.type = THREE.HalfFloatType;
   velocityTexture.format = THREE.RGFormat;

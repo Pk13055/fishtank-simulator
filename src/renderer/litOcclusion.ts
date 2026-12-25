@@ -5,14 +5,19 @@ import type GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import { Discard, Fn, max, uniform, uv } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 
-/** 1 where the surface being drawn takes light, and so occlusion, and 0 on images: the pre-pass stores it. */
-export function createLitFlag(): THREE.Node<'float'> {
-  return uniform(1).onObjectUpdate(({ material }) => ((material as THREE.NodeMaterial).lights ? 1 : 0));
-}
+/**
+ * 1 where the surface being drawn takes light, and so occlusion, and 0 on images: the pre-pass stores it. One
+ * node for every pipeline, made here and nowhere else: the renderer keeps each pre-pass's outputs for good, and
+ * with them whatever a node's update function can see. Made inside the pipeline's code, as a built page inlines
+ * it, that was the whole of every tank ever built.
+ */
+export const litFlag: THREE.Node<'float'> = /*@__PURE__*/ uniform(1).onObjectUpdate(({ material }) =>
+  (material as THREE.NodeMaterial).lights ? 1 : 0,
+);
 
 /**
  * As `ao()`, but a pixel of its buffer under which nothing is lit is left white, unworked. `lit` is the pre-pass
- * texture whose alpha holds `createLitFlag()`.
+ * texture whose alpha holds `litFlag`.
  */
 export function litOcclusion(
   depth: THREE.Node,
