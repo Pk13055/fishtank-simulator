@@ -66,7 +66,7 @@ const STREAKS_PER_METRE = 9;
 /** Speeds of the two shimmer waves, in radians per second. */
 const SHIMMER_RATES = [0.7, -0.53] as const;
 /**
- * What the side panes and the surface show of the window: dimmer and softer, so that the copies do not compete
+ * What the side panes show of the window: dimmer and softer, so that the copies do not compete
  * with the window itself.
  */
 const MIRRORED_SKY = 0.035;

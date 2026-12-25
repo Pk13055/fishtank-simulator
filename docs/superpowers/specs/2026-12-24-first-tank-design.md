@@ -109,7 +109,7 @@ The agreed mix: scans for anything looked at closely; approach 3 for gravel, pla
 `AGENTS.md` applies in full, with these amendments, made in the same piece of work:
 
 - **Section 6, step 1** assumes a tank seen from outside. Replace with: view from inside, distance-based water tint, mirrored side panes, the surface above the picture.
-- **Section 10** allows two full-scene passes plus shadows. Mirrors need an exception. `reflector()` in three.js r188 suits the surface. For the side panes the builder may use it or cheaper mirrored copies of the scene.
+- **Section 10** allows two full-scene passes plus shadows. Mirrors need an exception. For the side panes the builder may use `reflector()` or cheaper mirrored copies of the scene.
 - **Section 5** asks for an HDR environment for reflections and fill. Underwater, a visible room reflection would look wrong. Call: use an environment tinted to match the water, so it gives soft blue fill and no recognisable room.
 - **Sections 5 and 10**: the sun is a second `SpotLight` that casts shadows, so the limit becomes two shadow-casting lights. The sun's shadow map is 1024 on `high`, 2048 on `ultra` and 512 on `low`.
 - **Section 11** gains a row for mirrors: side panes at half resolution on `high` and full on `ultra`, none on `low`.
