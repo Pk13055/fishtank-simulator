@@ -152,6 +152,13 @@ export function createScaleController(
     change(index + 1);
   }
 
+  /** Down one step; one taken back soon after it was reached waits longer for the next try. */
+  function stepDown(): void {
+    if (sinceUp < HELD_MS) lengthenWait();
+    sinceUp = Infinity;
+    change(index + 1);
+  }
+
   function trialFrame(interval: number, isLate: boolean): void {
     tried += interval;
     triedFrames++;
@@ -184,16 +191,14 @@ export function createScaleController(
     } else if (stuck > 0) {
       if (mean > stuck * WORSE && index < least) {
         stuck = onTime = 0;
-        change(index + 1);
+        stepDown();
         return;
       }
     } else {
       onTime = 0;
       if (share <= DOWN_SHARE) return;
       if (index < least) {
-        if (sinceUp < HELD_MS) lengthenWait();
-        sinceUp = Infinity;
-        change(index + 1);
+        stepDown();
         return;
       }
       // The floor does not hold it either. More pixels may cost no frames: see, from here up.
