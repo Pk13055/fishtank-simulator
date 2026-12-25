@@ -141,10 +141,6 @@ def outline_move(points, outlines):
     return closest, distance
 
 
-def inside_polygon(points, polygon):
-    return outside_distance(points, polygon) == 0
-
-
 def rim_vertices(obj):
     """Side-view points of `obj`, and which of them lie on the edge of its silhouette: fin rim vertices."""
     normals = vertex_normals(obj)
@@ -171,16 +167,15 @@ def even_fin_rims(obj):
         _, distance = outline_move(co[:, [0, 2]], FIN_OUTLINES)
         return (distance < 0.016) & (outside_distance(co[:, [0, 2]], BODY_OUTLINE) > 0)
 
-    for limit in (0.008,):
-        fine = near_outline()
-        mesh = bmesh.new()
-        mesh.from_mesh(obj.data)
-        mesh.verts.ensure_lookup_table()
-        edges = [e for e in mesh.edges if fine[e.verts[0].index] and fine[e.verts[1].index] and e.calc_length() > limit]
-        bmesh.ops.subdivide_edges(mesh, edges=edges, cuts=1)
-        bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
-        mesh.to_mesh(obj.data)
-        mesh.free()
+    fine = near_outline()
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    mesh.verts.ensure_lookup_table()
+    edges = [e for e in mesh.edges if fine[e.verts[0].index] and fine[e.verts[1].index] and e.calc_length() > 0.008]
+    bmesh.ops.subdivide_edges(mesh, edges=edges, cuts=1)
+    bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
+    mesh.to_mesh(obj.data)
+    mesh.free()
 
     side_view, rim = rim_vertices(obj)
     target, distance = outline_move(side_view, FIN_OUTLINES)
@@ -495,7 +490,6 @@ def build_pennant():
         # A white spine along the leading edge; the membrane behind it is brownish near the root.
         under = smoothstep(0.30, 0.62, v) * smoothstep(0.03, 0.16, u) * (1 - smoothstep(0.34, 0.72, u))
         pixels[..., :3] = mix(np.broadcast_to(white, u.shape + (3,)), membrane, under) * (1 + 0.05 * streak)[..., None]
-        # The base is the back's own white, then black where the front band reaches it.
         return pixels
 
     material = opaque_fin_material("coralfish_streamer", texture("coralfish_streamer", 512, 64, paint), 0.5)

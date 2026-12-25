@@ -283,7 +283,8 @@ def cut_and_fill(obj, cut):
     for _ in range(10):
         bmesh.ops.delete(mesh, geom=[e for e in mesh.edges if not e.link_faces], context="EDGES")
         bmesh.ops.holes_fill(mesh, edges=[e for e in mesh.edges if e.is_boundary], sides=0)
-        open_vertices = {v for e in mesh.edges if e.is_boundary for v in e.verts}
+        # Dictionaries, not sets: a set's order follows memory addresses, and so would the built file's.
+        open_vertices = dict.fromkeys(v for e in mesh.edges if e.is_boundary for v in e.verts)
         if not open_vertices:
             break
         # Holes that touch at a vertex cannot be filled; widen them into one.
@@ -293,11 +294,11 @@ def cut_and_fill(obj, cut):
         raise RuntimeError("the body did not close after cutting a fin off it")
     filled = bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if f not in before])["faces"]
     for _ in range(3):
-        inner = list({e for f in filled if f.is_valid for e in f.edges if e.calc_length() > 0.008})
+        inner = list(dict.fromkeys(e for f in filled if f.is_valid for e in f.edges if e.calc_length() > 0.008))
         cut_up = bmesh.ops.subdivide_edges(mesh, edges=inner, cuts=1)
-        faces = list({f for g in cut_up["geom"] if isinstance(g, bmesh.types.BMVert) for f in g.link_faces})
+        faces = list(dict.fromkeys(f for g in cut_up["geom"] if isinstance(g, bmesh.types.BMVert) for f in g.link_faces))
         filled = bmesh.ops.triangulate(mesh, faces=faces)["faces"]
-        bmesh.ops.beautify_fill(mesh, faces=filled, edges=list({e for f in filled for e in f.edges}))
+        bmesh.ops.beautify_fill(mesh, faces=filled, edges=list(dict.fromkeys(e for f in filled for e in f.edges)))
     mesh.to_mesh(obj.data)
     mesh.free()
     obj.data.shade_smooth()
