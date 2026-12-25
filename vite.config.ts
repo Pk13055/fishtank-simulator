@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // The built page works from any folder of a host.
+  base: './',
   // Scan only the game's page, not HTML in git-ignored folders.
   optimizeDeps: { entries: ['index.html'] },
   // three.js alone is larger than Vite's 500 kB default.

@@ -28,6 +28,8 @@ export type TankControls = {
   scale?(): number;
   /** For its size in real pixels. */
   canvas?: HTMLCanvasElement;
+  /** What the picture is drawn with. */
+  graphics?: 'WebGPU' | 'WebGL 2';
 };
 
 const DEFAULT_MODE: PictureMode = 'quality';
@@ -253,6 +255,7 @@ export function createControls(
   const screenRate = controls.refresh ? figure('Screen') : null;
   const sceneScale = controls.scale ? figure('Scale') : null;
   const pixels = controls.canvas ? figure('Real pixels') : null;
+  if (controls.graphics) figure('Graphics').textContent = controls.graphics;
   details.append(make('summary', '', 'Details'), figures);
   details.open = startOpen;
 

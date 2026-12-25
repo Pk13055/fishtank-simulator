@@ -24,9 +24,18 @@ const canvas = document.querySelector('canvas');
 if (!canvas) throw new Error('index.html has no canvas');
 
 const params = new URLSearchParams(location.search);
-const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
-
 const message = createMessage();
+message.show('Loading the tank…', true);
+// The page's own line from before the script had arrived.
+document.getElementById('first-loading')?.remove();
+const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' }).catch(
+  (error: unknown) => {
+    message.fix(
+      "This browser can't draw the tank. It needs WebGPU or WebGL 2.\nTry a current Chrome or Edge, with hardware acceleration on.",
+    );
+    throw error;
+  },
+);
 /** The mode chosen in the controls. A browser may refuse even the storage itself. */
 const memory = createModeMemory({
   getItem: (key) => localStorage.getItem(key),
@@ -48,7 +57,6 @@ function fail(error: unknown, file?: string): never {
   message.show(`Couldn't load the tank. Reload to try again.${file ? `\n${file}` : ''}`);
   throw error;
 }
-message.show('Loading the tank…', true);
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
 /** How far each model has loaded, 0 to 1; the message shows their mean. */
 const loaded = new Map<string, number>();
@@ -57,7 +65,8 @@ let loadFailed = false;
 function loading<T>(asset: string, load: (onProgress: (fraction: number) => void) => Promise<T>): Promise<T> {
   loaded.set(asset, 0);
   return load((fraction) => {
-    loaded.set(asset, fraction);
+    // A host that compresses the files gives their packed length against the bytes unpacked, past the whole.
+    loaded.set(asset, Math.min(1, fraction));
     if (loadFailed) return;
     const mean = [...loaded.values()].reduce((sum, one) => sum + one, 0) / loaded.size;
     message.show(`Loading the tank… ${Math.round(mean * 100)}%`, true);
@@ -170,6 +179,7 @@ if (debug || (!frozen && !inspect)) {
       refresh: stage.refresh,
       scale: stage.scale,
       canvas,
+      graphics: isWebGPU ? 'WebGPU' : 'WebGL 2',
     },
     { open: debug },
   );
