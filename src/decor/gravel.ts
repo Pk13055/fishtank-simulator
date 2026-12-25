@@ -1,6 +1,7 @@
 // The gravel: a textured bed with mounds and drifts, the pebbles that make up its surface where the floor is
 // seen well, and the larger loose stones on it.
 import {
+  attribute,
   cameraPosition,
   color,
   dFdx,
@@ -13,7 +14,6 @@ import {
   mx_noise_float,
   normalize,
   normalWorldGeometry,
-  positionGeometry,
   positionWorld,
   sin,
   smoothstep,
@@ -29,6 +29,7 @@ import { grainScale, PEBBLE_SHAPES, scatterPebbles, scatterStones, STONE_SHAPES,
 import type { TankDims } from '../sim/tank';
 import { LAYER_BED, LAYER_DIRECT } from '../water/mirrors';
 import { bakedGeometry, meshNamed } from '../renderer/modelParts';
+import { mergeStones, STONE_HEIGHT } from './mergeStones';
 
 /** Gravel grid cells per metre: enough for the bed's mounds and drifts. */
 const GRAVEL_SEGMENTS = 100;
@@ -152,18 +153,18 @@ const TONES = [
 
 /** The stones' material: each instance's own tone, mottled, and darker toward where it sits in the bed. */
 function createStoneMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new THREE.MeshStandardNodeMaterial();
+  const material = new THREE.MeshStandardNodeMaterial({ vertexColors: true });
   const speckle = mx_noise_float(positionWorld.mul(560)).mul(0.24).add(mx_noise_float(positionWorld.mul(210)).mul(0.2));
   // Its own shade and its neighbours': the underside of a stone among stones gets little light.
-  const seated = mix(float(0.68), float(1.24), smoothstep(-0.4, 0.3, positionGeometry.y));
+  const seated = mix(float(0.68), float(1.24), smoothstep(-0.4, 0.3, attribute(STONE_HEIGHT, 'float')));
   material.colorNode = filmed(vec3(speckle.add(1).mul(seated)));
   material.roughnessNode = speckle.mul(0.5).add(0.55);
   return material;
 }
 
 /**
- * One instanced mesh for each shape, of the stones that have it. They are too small to matter in a reflection,
- * so only the camera and the shadows see them.
+ * The stones of these shapes, as one mesh. They are too small to matter in a reflection, so only the camera and
+ * the shadows see them.
  *
  * The pebbles cast no shadow: they stand 2 to 6 mm proud among thousands of their like, and drawing them into the
  * lamp's and the sun's shadow maps changed a pixel here and there for 144,000 triangles a frame.
@@ -174,11 +175,11 @@ function createStones(
   material: THREE.Material,
   castShadow: boolean,
   name: 'pebbles' | 'loose stones',
-): THREE.InstancedMesh[] {
+): THREE.Mesh {
   const placer = new THREE.Object3D();
   placer.rotation.order = 'YXZ';
   const normal = new THREE.Vector3();
-  return sources.map((source, shape) => {
+  const shapes = sources.map((source) => {
     const geometry = bakedGeometry(source);
     // Rounded off: each vertex faces out from the middle, so that no facet catches the light as a crystal's would.
     const position = geometry.getAttribute('position');
@@ -187,22 +188,22 @@ function createStones(
       normal.fromBufferAttribute(position, i).normalize();
       normals.setXYZ(i, normal.x, normal.y, normal.z);
     }
-    const ofShape = stones.filter((stone) => stone.shape === shape);
-    const mesh = new THREE.InstancedMesh(geometry, material, ofShape.length);
-    ofShape.forEach((stone, i) => {
-      placer.position.set(stone.x, stone.y, stone.z);
-      placer.rotation.set(stone.tipX, stone.yaw, stone.tipZ);
-      placer.scale.set(stone.width, stone.width * stone.flatness, stone.width);
-      placer.updateMatrix();
-      mesh.setMatrixAt(i, placer.matrix);
-      mesh.setColorAt(i, TONES.find((tone) => stone.tone <= tone.upTo)!.colour);
-    });
-    mesh.name = name;
-    mesh.layers.set(LAYER_DIRECT);
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = true;
-    return mesh;
+    return geometry;
   });
+  const laid = stones.map((stone) => {
+    placer.position.set(stone.x, stone.y, stone.z);
+    placer.rotation.set(stone.tipX, stone.yaw, stone.tipZ);
+    placer.scale.set(stone.width, stone.width * stone.flatness, stone.width);
+    placer.updateMatrix();
+    return { geometry: shapes[stone.shape]!, matrix: placer.matrix.clone(), tone: TONES.find((tone) => stone.tone <= tone.upTo)!.colour };
+  });
+  const mesh = new THREE.Mesh(mergeStones(laid), material);
+  for (const shape of shapes) shape.dispose();
+  mesh.name = name;
+  mesh.layers.set(LAYER_DIRECT);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 /**
@@ -219,8 +220,8 @@ export function createGravel(
   const material = createStoneMaterial();
   gravel.add(
     createBed(d, placements, parts),
-    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, false, 'pebbles'),
-    ...createStones(parts.stones, scatterStones(d, placements), material, true, 'loose stones'),
+    createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, false, 'pebbles'),
+    createStones(parts.stones, scatterStones(d, placements), material, true, 'loose stones'),
   );
   return gravel;
 }

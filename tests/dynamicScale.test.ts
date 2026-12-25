@@ -6,6 +6,7 @@ import {
   scaleSteps,
   type ScaleMode,
 } from '../src/renderer/dynamicScale';
+import { createRng } from '../src/sim/rng';
 import { createRefreshMeter, createRefreshReader, snapRefresh } from '../src/renderer/refreshRate';
 import { SCALE_STEPS, getQuality } from '../src/renderer/quality';
 
@@ -36,6 +37,197 @@ function run(controller: Controller, seconds: number, hz: number, frameMs: (scal
 
 /** A machine bound by pixels: `full` ms at scale 1, of which `fixed` ms do not shrink. */
 const pixels = (full: number, fixed = 4) => (scale: number) => fixed + (full - fixed) * scale * scale;
+
+/** How long a run is at each scale, as a mean, and how often the scale changed, over `seconds`. */
+function held(controller: Controller, seconds: number, hz: number, frameMs: (scale: number) => number) {
+  let weighted = 0, time = 0;
+  const { changes } = run(controller, seconds, hz, (scale) => {
+    const ms = frameMs(scale);
+    const took = vsynced(ms, hz);
+    weighted += scale * took;
+    time += took;
+    return ms;
+  });
+  return { scale: weighted / time, changes: changes.length };
+}
+
+/** A machine that takes `frameMs`, and of whose frames a `share` misses a refresh whatever the scale. */
+function noisy(share: number, frameMs: (scale: number) => number, hz = 60, seed = 7) {
+  const random = createRng(seed);
+  return (scale: number) => (random() < share ? vsynced(frameMs(scale), hz) + 1000 / hz : frameMs(scale));
+}
+
+describe('late frames that no scale helps with: the picture is not given up for nothing', () => {
+  it.each(['quality', 'performance'] as const)('%s mode, one frame in twenty late on a machine that keeps up', (mode) => {
+    for (const seed of [1, 2, 3, 4]) {
+      const controller = make(mode, 60);
+      const ten = held(controller, 600, 60, noisy(0.05, () => 12, 60, seed));
+      expect(ten.scale).toBeGreaterThan(0.95);
+      // A few tries of a step down in ten minutes, each taken back after some seconds.
+      expect(ten.changes).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it.each(['quality', 'performance'] as const)('%s mode, one in eight late: stays near full, and seldom moves', (mode) => {
+    for (const seed of [1, 2, 3]) {
+      const controller = make(mode, 60);
+      const ten = held(controller, 600, 60, noisy(0.12, () => 12, 60, seed));
+      expect(ten.scale).toBeGreaterThan(0.85);
+      expect(ten.changes).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it('still finds the scale that pixels ask for, under the same noise', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const controller = make('quality', 60);
+      const machine = noisy(0.05, pixels(26), 60, seed);
+      held(controller, 30, 60, machine);
+      const later = held(controller, 600, 60, machine);
+      expect(later.scale).toBeGreaterThan(0.65);
+      expect(later.scale).toBeLessThan(0.75);
+      expect(later.changes).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it('does not learn to overlook a full scale that misses every fifth frame, after a time of heavy load', () => {
+    const controller = make('quality', 60);
+    held(controller, 120, 60, noisy(0.4, () => 12));
+    let count = 0;
+    held(controller, 600, 60, (scale) => (scale === 1 && ++count % 4 === 0 ? 20 : 12));
+    expect(controller.scale).toBeLessThan(1);
+  });
+
+  it('a step down that does not help is taken back', () => {
+    // Full scale: every ninth frame late, and as many at any other.
+    let count = 0;
+    const controller = make('quality', 60);
+    const machine = () => (++count % 7 === 0 ? 20 : 12);
+    held(controller, 60, 60, machine);
+    expect(held(controller, 300, 60, machine).scale).toBeGreaterThan(0.95);
+  });
+
+  it('comes back up from a burst of load elsewhere, though frames are late now and then after it', () => {
+    const controller = make('performance', 60);
+    held(controller, 5, 60, () => 40);
+    expect(held(controller, 120, 60, noisy(0.05, () => 12)).changes).toBeLessThanOrEqual(10);
+    expect(controller.scale).toBe(1);
+  });
+});
+
+/**
+ * The MacBook Air at 1512x945, ratio 2, measured pinned at each scale: the share of frames late, and a few late
+ * after every change of scale.
+ */
+function air(seed: number) {
+  const share: Record<number, number> = { 1: 0.92, 0.9: 0.78, 0.8: 0.115, 0.7: 0, 0.6: 0, 0.5: 0 };
+  const random = createRng(seed);
+  let last = 1, settling = 0;
+  return (scale: number) => {
+    if (scale !== last) settling = 6;
+    last = scale;
+    const late = random() < (settling-- > 0 ? 0.5 : share[scale]!);
+    return late ? 25 : 12;
+  };
+}
+
+/** Runs for `seconds` and gives each change with its time, and the share of frames late. */
+function changesOf(controller: Controller, seconds: number, hz: number, frameMs: (scale: number) => number) {
+  const changes: { at: number; scale: number }[] = [];
+  let at = 0, late = 0, frames = 0, last = controller.scale;
+  while (at < seconds * 1000) {
+    const took = vsynced(frameMs(controller.scale), hz);
+    at += took;
+    frames++;
+    if (took > 25) late++;
+    const scale = controller.frame(took);
+    if (scale !== last) changes.push({ at: at / 1000, scale });
+    last = scale;
+  }
+  return { changes, late: late / frames };
+}
+
+/**
+ * The same Air after a minute or two of the game: it has no fan and slows itself down, and the late frames then
+ * grow with the pixels, step by step.
+ */
+const WARM: Record<number, number> = { 1: 0.95, 0.9: 0.7, 0.8: 0.34, 0.7: 0.2, 0.6: 0.09, 0.5: 0.04 };
+
+function sharing(seed: number, share: Record<number, number>) {
+  const random = createRng(seed);
+  return (scale: number) => (random() < share[scale]! ? 25 : 12);
+}
+
+describe('the scale settles where the machine is smooth', () => {
+  it('goes down a warm machine step by step, though each step only thins the late frames, and stays there', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const controller = make('quality', 60);
+      const machine = sharing(seed, WARM);
+      changesOf(controller, 30, 60, machine);
+      expect(controller.scale).toBeLessThanOrEqual(0.6);
+      const rest = changesOf(controller, 90, 60, machine);
+      expect(rest.changes.filter((c) => c.scale > 0.6)).toEqual([]);
+      // At most one try of 0.6 and back, and a step down.
+      expect(rest.changes.length).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('follows the machine down as it warms, and does not go back up', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const controller = make('quality', 60);
+      changesOf(controller, 90, 60, air(seed));
+      expect(controller.scale).toBe(0.7);
+      const machine = sharing(seed, WARM);
+      changesOf(controller, 30, 60, machine);
+      expect(controller.scale).toBeLessThanOrEqual(0.6);
+      const rest = changesOf(controller, 180, 60, machine);
+      // A try of 0.7 once in the three minutes at most, given up at once.
+      expect(rest.changes.filter((c) => c.scale > 0.6).length).toBeLessThanOrEqual(1);
+      expect(controller.scale).toBeLessThanOrEqual(0.6);
+    }
+  });
+
+  it.each(['quality', 'performance'] as const)('%s mode, on the Air: at 0.7 within 15 s, and there it stays', (mode) => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const controller = make(mode, 60);
+      const machine = air(seed);
+      // Down by 0.7 and, within the first seconds there, one try of 0.8 and back.
+      const first = changesOf(controller, 20, 60, machine);
+      expect(first.changes.find((c) => c.scale === 0.7)!.at).toBeLessThan(12);
+      expect(first.changes.length).toBeLessThanOrEqual(5);
+      expect(controller.scale).toBe(0.7);
+      const rest = changesOf(controller, 45, 60, machine);
+      // At most one try upwards, and back.
+      expect(rest.changes.length).toBeLessThanOrEqual(2);
+      expect(rest.late).toBeLessThan(0.02);
+      expect(controller.scale).toBe(0.7);
+    }
+  });
+
+  it('does not climb from one scale that has failed straight on to the next', () => {
+    const controller = make('quality', 60);
+    changesOf(controller, 120, 60, sharing(1, WARM));
+    expect(controller.scale).toBeLessThanOrEqual(0.6);
+    // Long enough, on time but not calm, for every back-off to run out. Then nothing is late any more.
+    let count = 0;
+    changesOf(controller, 300, 60, () => (++count % 12 === 0 ? 25 : 12));
+    const climbed = changesOf(controller, 180, 60, () => 12).changes;
+    for (let i = 1; i < climbed.length; i++) {
+      // Those the warm spell tried and gave up: each step before them has held a while.
+      if (climbed[i]!.scale > 0.6 && climbed[i]!.scale <= 0.8) expect(climbed[i]!.at - climbed[i - 1]!.at).toBeGreaterThan(20);
+    }
+    expect(controller.scale).toBeGreaterThan(0.7);
+  });
+
+  it('tries a scale that has failed ever more rarely', () => {
+    const controller = make('quality', 60);
+    const machine = air(7);
+    changesOf(controller, 60, 60, machine);
+    const tries = changesOf(controller, 900, 60, machine).changes.filter((c) => c.scale > 0.7);
+    // Once a minute at first, then every two, then every four.
+    expect(tries.length).toBeLessThanOrEqual(6);
+    for (let i = 1; i < tries.length; i++) expect(tries[i]!.at - tries[i - 1]!.at).toBeGreaterThan(55);
+  });
+});
 
 describe('the settings', () => {
   it('reads ?scale=, within a quarter and full', () => {
@@ -84,7 +276,7 @@ describe('quality mode: full resolution first, down only below 60 fps', () => {
     expect(controller.scale).toBe(0.9);
     expect(run(controller, 600, 60, pixels(16.9)).changes.length).toBeLessThanOrEqual(20);
     expect(run(controller, 300, 60, pixels(16.9)).changes.length).toBeLessThanOrEqual(6);
-    expect(controller.scale).toBe(0.9);
+    expect(held(controller, 300, 60, pixels(16.9)).scale).toBeCloseTo(0.9, 2);
   });
 
   it('does not swing where a step up holds for a moment and then does not', () => {
@@ -102,11 +294,12 @@ describe('quality mode: full resolution first, down only below 60 fps', () => {
     expect(run(controller, 600, 60, machine).changes.length).toBeLessThanOrEqual(20);
   });
 
-  it('returns to full after a spike of load', () => {
+  it('returns to full within a minute and a half of a spike of load', () => {
     const controller = make('quality', 60);
     run(controller, 10, 60, pixels(40));
     expect(controller.scale).toBeLessThan(0.8);
-    run(controller, 60, 60, pixels(11));
+    // A try up that failed during the spike holds the next back for a minute.
+    run(controller, 90, 60, pixels(11));
     expect(controller.scale).toBe(1);
   });
 
