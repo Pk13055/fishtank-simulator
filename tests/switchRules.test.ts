@@ -4,16 +4,15 @@ import { getQuality } from '../src/renderer/quality';
 
 describe('what a new tank takes over', () => {
   const life = { steps: 1 };
-  const shown = { size: 130, tank: { life } };
+  const shown = { tank: { life } };
 
-  it('the life of a tank of its size', () => {
-    expect(lifeToCarry(shown, 130, false)).toBe(life);
-    expect(lifeToCarry(shown, 60, false)).toBeUndefined();
-    expect(lifeToCarry(null, 130, false)).toBeUndefined();
+  it('the life of the tank shown', () => {
+    expect(lifeToCarry(shown, false)).toBe(life);
+    expect(lifeToCarry(null, false)).toBeUndefined();
   });
 
   it('none for a frozen picture, which runs its own from the start', () => {
-    expect(lifeToCarry(shown, 130, true)).toBeUndefined();
+    expect(lifeToCarry(shown, true)).toBeUndefined();
   });
 });
 

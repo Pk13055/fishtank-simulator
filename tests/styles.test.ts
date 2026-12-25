@@ -1,4 +1,4 @@
-// Every species swims in its own way, and a shoal swims together: the whole cast of the 130 cm tank, three minutes
+// Every species swims in its own way, and a shoal swims together: the whole cast of the tank, three minutes
 // at three seeds, or with `npm run test:long` ten at five. Set STYLES_REPORT=1 to print the signature table.
 import { beforeAll, describe, expect, test } from 'vitest';
 import { SPECIES, type SpeciesName } from '../src/fish/species';

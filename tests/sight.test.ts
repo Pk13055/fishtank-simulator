@@ -4,9 +4,9 @@ import * as THREE from 'three/webgpu';
 import { expect, test } from 'vitest';
 import { FramedCamera } from '../src/scene/framedCamera';
 import { sightAt } from '../src/sim/sight';
-import { cameraDriftX, cameraFrame, tankDims } from '../src/sim/tank';
+import { cameraDriftX, cameraFrame, TANK } from '../src/sim/tank';
 
-const d = tankDims(130);
+const d = TANK;
 
 /** The camera as the tank scene draws it at `time`. */
 function drawn(time: number, aspect: number): FramedCamera {

@@ -4,7 +4,7 @@ import { bedHeight } from './bed';
 import { isInStone } from './footprint';
 import type { Placement } from './layout';
 import { createRng } from './rng';
-import { tankDims, tankScale, type TankDims } from './tank';
+import type { TankDims } from './tank';
 
 /** Number of different pebble and loose stone shapes. */
 export const PEBBLE_SHAPES = 5;
@@ -27,24 +27,17 @@ export type Stone = {
   tone: number;
 };
 
-/** Pebbles and loose stones in the 130 cm tank at full quality. */
+/** Pebbles and loose stones at full quality. */
 const PEBBLES = 3600;
 const STONES = 120;
 const PEBBLE_SEED = 5;
 const STONE_SEED = 7;
-/** Widths, metres in the 130 cm tank. */
+/** Widths, metres. */
 const PEBBLE_WIDTH = [0.0075, 0.0135] as const;
 const STONE_WIDTH = [0.009, 0.0155] as const;
 /** Shares of the loose stones at the foot of a prop and among the stems of a plant; the rest keep to the edges. */
 const AT_PROPS = 0.3;
 const AT_PLANTS = 0.3;
-
-/** Every size of tank shows its stones a little smaller than the next one up, but not in proportion. */
-export function grainScale(d: TankDims): number {
-  return Math.sqrt(tankScale(d));
-}
-
-const floorArea = (d: TankDims) => d.width * d.depth;
 
 /** A stone of the given width lying at (`x`, `z`), bedded `sunk` of its height deep, turned at random. */
 function lie(
@@ -79,8 +72,7 @@ function covered(x: number, z: number, d: TankDims, placements: readonly Placeme
 /** The pebbles of the floor: `share` of the full number, for a lower quality. */
 export function scatterPebbles(d: TankDims, placements: readonly Placement[], share = 1): Stone[] {
   const random = createRng(PEBBLE_SEED);
-  const grain = grainScale(d);
-  const count = Math.round((share * PEBBLES * floorArea(d)) / floorArea(tankDims(130)) / grain ** 2);
+  const count = Math.round(share * PEBBLES);
   const pebbles: Stone[] = [];
   while (pebbles.length < count) {
     const x = (random() - 0.5) * d.width;
@@ -90,7 +82,7 @@ export function scatterPebbles(d: TankDims, placements: readonly Placement[], sh
     const t = Math.min(1, Math.max(0, (near - 0.15) / 0.55));
     const density = near > 0.95 ? 1 : 0.1 + 0.62 * t * t * (3 - 2 * t);
     if (random() > density) continue;
-    const width = (PEBBLE_WIDTH[0] + (PEBBLE_WIDTH[1] - PEBBLE_WIDTH[0]) * random()) * grain;
+    const width = PEBBLE_WIDTH[0] + (PEBBLE_WIDTH[1] - PEBBLE_WIDTH[0]) * random();
     const inside = (v: number, half: number) => Math.min(half - width / 2, Math.max(width / 2 - half, v));
     const at = [inside(x, d.width / 2), inside(z, d.depth / 2), width] as const;
     if (covered(at[0], at[1], d, placements)) continue;
@@ -103,13 +95,11 @@ export function scatterPebbles(d: TankDims, placements: readonly Placement[], sh
 /** The larger stones and rubble. The front middle is left as open, fine gravel. */
 export function scatterStones(d: TankDims, placements: readonly Placement[]): Stone[] {
   const random = createRng(STONE_SEED);
-  const count = Math.round((STONES * Math.sqrt(floorArea(d))) / Math.sqrt(floorArea(tankDims(130))));
   const props = placements.filter((p) => p.id !== 'plant');
   const plants = placements.filter((p) => p.id === 'plant');
-  const grain = grainScale(d);
   const stones: Stone[] = [];
-  while (stones.length < count) {
-    const width = (STONE_WIDTH[0] + (STONE_WIDTH[1] - STONE_WIDTH[0]) * random() ** 2) * grain;
+  while (stones.length < STONES) {
+    const width = STONE_WIDTH[0] + (STONE_WIDTH[1] - STONE_WIDTH[0]) * random() ** 2;
     const halfWidth = d.width / 2 - width / 2;
     const halfDepth = d.depth / 2 - width / 2;
     const gathers = random();

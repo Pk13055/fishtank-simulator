@@ -49,7 +49,7 @@ three.js r188 (`three@0.188.0`), `WebGPURenderer`, TSL shaders, TypeScript, Vite
 src/
   main.ts      bootstrap: loading, settings, URL switches
   renderer/    renderer, pipeline, quality tiers, dynamic resolution, refresh rate, assets
-  scene/       the tank on the page, lamp, sun, window, tree line, size changes
+  scene/       the tank on the page, lamp, sun, window, tree line, rebuilds for a picture mode
   water/       ripples, caustics, shafts, mirrors, water tint, bubbles, specks
   fish/        species, models, instanced material
   flora/       plants and leaf textures

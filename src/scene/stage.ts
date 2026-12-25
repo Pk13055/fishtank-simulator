@@ -1,4 +1,4 @@
-// The tank on the page: builds it at the size asked for, draws it, and fades from one size to the next.
+// The tank on the page: builds it, draws it, and fades to it when it is built anew for another picture mode.
 import * as THREE from 'three/webgpu';
 import { createFishInspector } from '../fish/fishInspector';
 import { SPECIES, type SpeciesName } from '../fish/species';
@@ -17,7 +17,7 @@ import { createRefreshReader } from '../renderer/refreshRate';
 import { createScaleController, type ScaleMode } from '../renderer/dynamicScale';
 import { CYCLE_START } from '../sim/dayCycle';
 import { createLoop } from '../sim/loop';
-import type { Settings, TankSize } from '../sim/settings';
+import type { Settings } from '../sim/settings';
 import type { createMessage } from '../ui/message';
 import type { Pointer } from '../ui/pointer';
 import { LAYER_MIRRORED } from '../water/mirrors';
@@ -48,7 +48,7 @@ const COMPILING_SHARE = 0.9;
 const ASSUMED_REFRESH_HZ = 60;
 /** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
 const MAX_FROZEN_SECONDS = 600;
-/** How long the picture takes to fade out, and in, around a change of size. */
+/** How long the picture takes to fade out, and in, around a rebuild. */
 const FADE_MS = 250;
 /** A new tank that takes longer than this to build behind the faded picture gets the loading message. */
 const SLOW_BUILD_MS = 500;
@@ -56,7 +56,7 @@ const SLOW_BUILD_MS = 500;
 const ULTRA_FAILED = "Couldn't switch to Ultra. Staying in Quality.";
 /** And when a larger screen turns out to be more than the GPU can hold in `ultra`. */
 const ULTRA_TOO_LARGE = 'Ultra is too much for this screen. Staying in Quality.';
-/** How long a failed change of size is reported over the tank that stayed. */
+/** How long a failed rebuild is reported over the tank that stayed. */
 const NOTICE_MS = 6000;
 
 /** What an Ultra tank has fetched for itself; `dispose` frees it where no tank takes it. */
@@ -65,7 +65,6 @@ type Fetched = { textures: readonly LoadedTexture[]; dispose(): void };
 /** A tank ready to be shown, and the way to draw it. */
 type Shown = {
   tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'> & Partial<Pick<TankScene, 'life'>>;
-  size: TankSize;
   /** Whether it is built as the `ultra` mode draws it. */
   ultra: boolean;
   /** The scale it is held at, or null to follow the frame rate. */
@@ -81,7 +80,7 @@ export type Stage = {
   start(): Promise<void>;
   /** Draws a frozen picture anew, after something in it has changed. */
   redraw(): void;
-  /** Clarity and lamp strength show at once; a new size needs a new tank. */
+  /** Clarity and lamp strength show at once. */
   changeSettings(next: Settings): void;
   /** The share of the frame that the scene is rendered at. */
   scale(): number;
@@ -195,7 +194,6 @@ export function createStage(ctx: {
     const inspector = createFishInspector(renderer, models.fish[name], SPECIES[name], params);
     return {
       tank: inspector,
-      size: settings.size,
       ultra: false,
       scalePin: pinnedScale(ctx.scalePin, frozen, ctx.quality(false)),
       picture: {
@@ -219,7 +217,7 @@ export function createStage(ctx: {
   }
 
   /** `extra` are the textures only this tank shows, which are its own from here on. */
-  function createShown(size: TankSize, ultra: boolean, extra: readonly LoadedTexture[]): Shown {
+  function createShown(ultra: boolean, extra: readonly LoadedTexture[]): Shown {
     const quality = ctx.quality(ultra);
     const applied = applyUltraTextures(byFile, extra);
     let tank: TankScene | undefined;
@@ -227,9 +225,9 @@ export function createStage(ctx: {
     try {
       setAnisotropy(modelRoots, leafMaps, quality.anisotropy);
       tank = createTankScene({
-        renderer, quality, settings: { ...settings, size }, sunPin, snailFalls: ctx.snailFalls, models,
+        renderer, quality, settings, sunPin, snailFalls: ctx.snailFalls, models,
         // The same fish where they were, for a tank that is only drawn differently.
-        life: lifeToCarry(switcher.current(), size, frozen),
+        life: lifeToCarry(switcher.current(), frozen),
       });
       picture = createPipeline(renderer, tank, quality, view, () => supersample);
     } catch (error) {
@@ -246,7 +244,6 @@ export function createStage(ctx: {
     const built = tank;
     return {
       tank,
-      size,
       ultra,
       scalePin: pinnedScale(ctx.scalePin, frozen, quality),
       picture,
@@ -262,16 +259,12 @@ export function createStage(ctx: {
     };
   }
 
-  /** Which tank is wanted: its size, and whether as `ultra` draws it. */
-  type Key = `${TankSize}` | `${TankSize} ultra`;
-  const keyOf = (size: TankSize, ultra: boolean): Key => (ultra ? `${size} ultra` : `${size}`);
-
   /**
    * Fetches what only an Ultra tank shows, while the tank shown stays in view. At the start there is none, and the
    * loading message says how far it has got: a remembered Ultra is waited for, as the browser has the files.
    */
-  async function prepare(key: Key, signal: AbortSignal): Promise<Fetched | undefined> {
-    if (!key.endsWith('ultra') || inspect) return undefined;
+  async function prepare(ultra: boolean, signal: AbortSignal): Promise<Fetched | undefined> {
+    if (!ultra || inspect) return undefined;
     const report = (share: number) => {
       if (signal.aborted) return;
       loadingShare = share;
@@ -290,12 +283,10 @@ export function createStage(ctx: {
   }
 
   /**
-   * The tank of `key`, run up to the frozen time if there is one, with its shaders compiled. It sizes the canvas
+   * The tank as `ultra` draws it or not, run up to the frozen time if there is one, with its shaders compiled. It sizes the canvas
    * and filters the textures for itself, which `useShown` puts right if another stays.
    */
-  async function buildTank(key: Key, fetched: Fetched | undefined): Promise<Shown> {
-    const size = Number.parseInt(key, 10) as TankSize;
-    const ultra = key.endsWith('ultra');
+  async function buildTank(ultra: boolean, fetched: Fetched | undefined): Promise<Shown> {
     preparing(0);
     // Building the tank holds the page, so the message goes on screen first.
     if (reporting) await nextFrame();
@@ -308,7 +299,7 @@ export function createStage(ctx: {
     const unwatch = ultra && !frozen ? watchGpu(renderer) : null;
     let built: Shown;
     try {
-      built = inspect ? createInspected(inspect) : createShown(size, ultra, fetched?.textures ?? []);
+      built = inspect ? createInspected(inspect) : createShown(ultra, fetched?.textures ?? []);
     } catch (error) {
       await unwatch?.().catch(() => {});
       throw error;
@@ -464,7 +455,7 @@ export function createStage(ctx: {
 
   canvas.style.transition = `opacity ${FADE_MS}ms`;
   const faded = () => new Promise((done) => setTimeout(done, FADE_MS));
-  /** Pending: the report of a slow build, and the end of the notice that a change of size failed. */
+  /** Pending: the report of a slow build, and the end of the notice that a rebuild failed. */
   let slowReport: number | undefined;
   let noticeEnd: number | undefined;
 
@@ -531,7 +522,7 @@ export function createStage(ctx: {
   });
 
   /** Says over the tank that stayed what could not be changed. */
-  function switchFailed(error: unknown, what = "Couldn't change the tank size."): void {
+  function switchFailed(error: unknown, what: string): void {
     // The GPU may refuse `ultra`, which is no fault of the game's.
     console.warn(error);
     message.show(what);
@@ -554,8 +545,8 @@ export function createStage(ctx: {
       redraw();
     }
     try {
-      // Of the size asked for last, which may still be on its way. This also ends a fetch no longer wanted.
-      await switcher.request(keyOf(Number.parseInt(switcher.wanted()!, 10) as TankSize, ultra));
+      // This also ends a fetch no longer wanted.
+      await switcher.request(ultra);
     } catch (error) {
       // The tank shown stayed, and `useShown` has put the mode back to its own.
       switchFailed(error, switcher.current()!.ultra ? "Couldn't leave Ultra." : ULTRA_FAILED);
@@ -574,20 +565,17 @@ export function createStage(ctx: {
     );
   }
 
-  /** The change of size under way, so that its failure is reported once however many requests join it. */
-  let changing: Promise<void> | null = null;
-
   return {
     async start() {
       void renderer.setAnimationLoop(drawFrame);
       const ultra = chosen === 'ultra';
       try {
-        await switcher.request(keyOf(settings.size, ultra));
+        await switcher.request(ultra);
       } catch (error) {
         if (!ultra) throw error;
         chosen = 'quality';
         scaling.setMode(chosen);
-        await switcher.request(keyOf(settings.size, false));
+        await switcher.request(false);
         switchFailed(error, ULTRA_FAILED);
       }
     },
@@ -597,13 +585,6 @@ export function createStage(ctx: {
       settings = next;
       switcher.current()!.apply();
       redraw();
-      // Against the switcher's and not the last settings', whose size may be one that failed.
-      const key = keyOf(next.size, chosen === 'ultra');
-      if (key === switcher.wanted()) return;
-      const change = switcher.request(key);
-      if (change === changing) return;
-      changing = change;
-      change.catch((error: unknown) => switchFailed(error));
     },
     scale: () => stats.scale,
     mode: () => chosen,

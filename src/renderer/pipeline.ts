@@ -26,7 +26,6 @@ import {
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
-import { tankScale } from '../sim/tank';
 import { LAYER_BED, LAYER_LIGHT_DETAIL, LAYER_MIRRORED } from '../water/mirrors';
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
@@ -44,7 +43,7 @@ const AO_SCALE = 2.2;
  * it nothing looks to touch the gravel.
  */
 const AO_ON_LAMP = 0.65;
-/** Distance from a side pane over which the occlusion fades in, in the 130 cm tank; other tanks scale it. */
+/** Distance from a side pane over which the occlusion fades in. */
 const AO_CLEAR_OF_PANES = AO_RADIUS * 2;
 /** Bloom, very gentle: only the sun, its brightest sky and glints reach the threshold (linear light). */
 const BLOOM_STRENGTH = 0.07;
@@ -141,7 +140,7 @@ export function createPipeline(
     gtao.useTemporalFiltering = true; // the temporal resolve averages its noise
     occlusion = gtao.getTextureNode().sample(screenUV).r;
     // The side panes are mirrors, which shade nothing: without this a dark line runs along the foot of each.
-    const clearOfPanes = smoothstep(0, AO_CLEAR_OF_PANES * tankScale(tank.dims), float(tank.dims.width / 2).sub(abs(positionWorld.x)));
+    const clearOfPanes = smoothstep(0, AO_CLEAR_OF_PANES, float(tank.dims.width / 2).sub(abs(positionWorld.x)));
     const occlusionContext = (read: THREE.Node<'float'>) => {
       const shade = mix(float(1), read, clearOfPanes);
       return builtinAOContext(shade, builtinShadowContext(mix(float(1), shade, AO_ON_LAMP), tank.keyLight));

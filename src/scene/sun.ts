@@ -3,7 +3,7 @@
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../renderer/quality';
 import { ELEVATION_HIGH, ELEVATION_LOW, raysInWater, type SunState } from '../sim/dayCycle';
-import { tankScale, type TankDims } from '../sim/tank';
+import type { TankDims } from '../sim/tank';
 import { windowOnPane } from '../sim/windowGeometry';
 import { LAYER_DIRECT } from '../water/mirrors';
 import { LAYER_SHAFTS, SHAFT_SCATTER } from '../water/shafts';
@@ -19,7 +19,7 @@ const DISTANCE = 5;
 /**
  * The light is aimed where the ray through the middle of the window comes down to `AIM_Y` above the floor; its
  * cone, of radius `CONE_RADIUS` there, holds the window but for this: at a low sun the lower corner on the sun's
- * side falls up to about 2 cm outside it, within the soft edge of clear water. Metres, for the 130 cm tank.
+ * side falls up to about 2 cm outside it, within the soft edge of clear water. Metres.
  */
 const AIM_Y = 0.03;
 const CONE_RADIUS = 0.44;
@@ -70,9 +70,8 @@ export type Sun = {
 };
 
 export function createSun(renderer: THREE.WebGPURenderer, d: TankDims, quality: Quality): Sun {
-  const scale = tankScale(d);
   // No falloff with distance: the sun is as bright at the front of the tank as at the back.
-  const light = new THREE.SpotLight(SUN_NOON_COLOUR, 0, 0, Math.atan((CONE_RADIUS * scale) / DISTANCE), 0.02, 0);
+  const light = new THREE.SpotLight(SUN_NOON_COLOUR, 0, 0, Math.atan(CONE_RADIUS / DISTANCE), 0.02, 0);
   const map = createSunMap(d);
   light.map = map.texture;
   const glass = windowOnPane(d);
@@ -104,7 +103,7 @@ export function createSun(renderer: THREE.WebGPURenderer, d: TankDims, quality: 
     barsAt: map.barsAt,
     update(sun) {
       raysInWater(sun, rays);
-      light.target.position.copy(middle).addScaledVector(rays, (middle.y - AIM_Y * scale) / -rays.y);
+      light.target.position.copy(middle).addScaledVector(rays, (middle.y - AIM_Y) / -rays.y);
       light.position.copy(light.target.position).addScaledVector(rays, -DISTANCE);
       light.color.lerpColors(SUN_NOON_COLOUR, SUN_LOW_COLOUR, sun.warmth);
       light.intensity = INTENSITY * clarityShare * sun.strength * (1 + LOW_SUN_BOOST * sun.warmth);

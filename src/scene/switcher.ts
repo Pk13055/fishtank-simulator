@@ -1,8 +1,8 @@
-// Changes the tank's size, or how it is drawn: fetch what the new tank needs, fade out, build it behind the faded
+// Changes how the tank is drawn: fetch what the new tank needs, fade out, build it behind the faded
 // picture, swap, fade in.
 /**
- * One tank shown at a time, the one asked for last: `K` says which, as its size does. `build` makes a tank ready to show, and `fade` takes
- * the picture out (0) or back in (1).
+ * One tank shown at a time, the one asked for last: `K` says which. `build` makes a tank ready to show, and
+ * `fade` takes the picture out (0) or back in (1).
  *
  * The tank shown is disposed only once its successor is built, so a failed build leaves it in place:
  * `request` then fades back in and rejects. A tank built for a key that is no longer wanted is disposed
@@ -21,8 +21,6 @@ export function createSwitcher<K, T extends { dispose(): void }, R extends { dis
   prepare: (key: K, signal: AbortSignal) => Promise<R | undefined> = async () => undefined,
 ): {
   current(): T | null;
-  /** The key asked for last; once a build of it has failed, that of the tank shown, if there is one. */
-  wanted(): K | undefined;
   request(key: K): Promise<void>;
 } {
   let shown: { key: K; tank: T } | null = null;
@@ -104,7 +102,6 @@ export function createSwitcher<K, T extends { dispose(): void }, R extends { dis
 
   return {
     current: () => shown?.tank ?? null,
-    wanted: () => wanted,
     request(key) {
       wanted = key;
       if (preparing && preparing.key !== key) preparing.end.abort();

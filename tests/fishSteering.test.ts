@@ -7,9 +7,9 @@ import {
   fishObstacles, layoutDecor, layoutReef, layoutRocks, pointsOfInterest, reefObstacles,
 } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { tankDims } from '../src/sim/tank';
+import { TANK } from '../src/sim/tank';
 
-const d = tankDims(130);
+const d = TANK;
 const spec = SPECIES.angelfish.spec;
 
 const fishAt = (x: number, y: number, z: number): FishState => ({
@@ -92,8 +92,8 @@ test('a fish that runs into the glass or a coral at a slant slides along it', ()
 });
 
 test('a forager shut in a pocket between corals rises out of it', () => {
-  const tank = [...fishObstacles(layoutDecor(130)), ...reefObstacles(layoutReef(130), layoutRocks(130), d)];
-  const sim = createFishSim([SPECIES.wrasse.spec], d, tank, createRng(1), pointsOfInterest(130));
+  const tank = [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), d)];
+  const sim = createFishSim([SPECIES.wrasse.spec], d, tank, createRng(1), pointsOfInterest());
   const f = sim.fish[0]!;
   // Found in a sweep: on every level or climbing heading less than a centimetre is free here.
   Object.assign(f, { x: 0.505, y: 0.1, z: -0.054, yaw: -2.5, pitch: 0, speed: 0 });

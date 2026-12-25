@@ -3,10 +3,10 @@ import { createPlantGeometry } from '../src/flora/plants';
 import { IDLE_REACH, STIR_REACH } from '../src/flora/sway';
 import { isInStone } from '../src/sim/footprint';
 import { groundHeight, layoutDecor, propBase } from '../src/sim/layout';
-import { cameraFrame, tankDims, tankScale } from '../src/sim/tank';
+import { cameraFrame, TANK } from '../src/sim/tank';
 
-test.each([60, 95, 130] as const)('every leaf of the %i cm tank stays in a clump’s cylinder, within the triangle cap', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size), clumps = decor.filter((p) => p.id === 'plant');
+test('every leaf stays in a clump’s cylinder, within the triangle cap', () => {
+  const d = TANK, decor = layoutDecor(), clumps = decor.filter((p) => p.id === 'plant');
   // The whole layout, so that the leaves are those drawn, turned from the props.
   const geometry = createPlantGeometry(decor, d);
   expect(geometry.index!.count / 3).toBeLessThanOrEqual(15_000);
@@ -20,8 +20,8 @@ test.each([60, 95, 130] as const)('every leaf of the %i cm tank stays in a clump
 });
 
 test('the same clumps grow the same leaves', () => {
-  const clumps = layoutDecor(130).filter((p) => p.id === 'plant');
-  const positions = () => createPlantGeometry(clumps, tankDims(130)).getAttribute('position').array;
+  const clumps = layoutDecor().filter((p) => p.id === 'plant');
+  const positions = () => createPlantGeometry(clumps, TANK).getAttribute('position').array;
   expect(positions()).toEqual(positions());
 });
 
@@ -40,8 +40,8 @@ function leaves(geometry: ReturnType<typeof createPlantGeometry>): number[][][] 
 }
 
 // Fitting a clump into its cylinder by pressing vertices inward would crush its leaves into flat facets.
-test.each([60, 95, 130] as const)('every leaf of the %i cm tank keeps its segment lengths, unsquashed', (size) => {
-  const geometry = createPlantGeometry(layoutDecor(size), tankDims(size));
+test('every leaf keeps its segment lengths, unsquashed', () => {
+  const geometry = createPlantGeometry(layoutDecor(), TANK);
   const position = geometry.getAttribute('position'), bend = geometry.getAttribute('leafBend');
   let squashed = 0;
   for (const rows of leaves(geometry)) {
@@ -57,15 +57,15 @@ test.each([60, 95, 130] as const)('every leaf of the %i cm tank keeps its segmen
 });
 
 test('a clump grows the same leaves whatever other clumps there are', () => {
-  const clumps = layoutDecor(130).filter((p) => p.id === 'plant');
-  const all = createPlantGeometry(clumps, tankDims(130)).getAttribute('position').array;
-  const last = createPlantGeometry(clumps.slice(-1), tankDims(130)).getAttribute('position').array;
+  const clumps = layoutDecor().filter((p) => p.id === 'plant');
+  const all = createPlantGeometry(clumps, TANK).getAttribute('position').array;
+  const last = createPlantGeometry(clumps.slice(-1), TANK).getAttribute('position').array;
   expect(all.slice(-last.length)).toEqual(last);
 });
 
 // A leaf that finds no way past a prop's stone is left out, without a word.
-test.each([60, 95, 130] as const)('no clump of the %i cm tank loses most of its leaves to the props', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size), props = decor.filter((p) => p.id !== 'plant');
+test('no clump loses most of its leaves to the props', () => {
+  const d = TANK, decor = layoutDecor(), props = decor.filter((p) => p.id !== 'plant');
   for (const clump of decor.filter((p) => p.id === 'plant')) {
     const alone = leaves(createPlantGeometry([clump], d)).length;
     const among = leaves(createPlantGeometry([...props, clump], d)).length;
@@ -74,14 +74,14 @@ test.each([60, 95, 130] as const)('no clump of the %i cm tank loses most of its 
 });
 
 // How far a vertex goes is in `leafMotion`, as `sway.ts` reads it.
-test.each([60, 95, 130] as const)('no leaf of the %i cm tank is in a prop’s stone, at rest or anywhere in its sway', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size), props = decor.filter((p) => p.id !== 'plant');
+test('no leaf is in a prop’s stone, at rest or anywhere in its sway', () => {
+  const d = TANK, decor = layoutDecor(), props = decor.filter((p) => p.id !== 'plant');
   const geometry = createPlantGeometry(decor, d);
   const position = geometry.getAttribute('position'), bend = geometry.getAttribute('leafBend'), motion = geometry.getAttribute('leafMotion');
   let inside = 0;
   for (let i = 0; i < position.count; i++) {
-    const idle = motion.getX(i) * IDLE_REACH * tankScale(d) * bend.getW(i) ** 2;
-    const stir = motion.getX(i) * STIR_REACH * (d.width / tankDims(130).width) * motion.getZ(i) * bend.getW(i) ** 2;
+    const idle = motion.getX(i) * IDLE_REACH * bend.getW(i) ** 2;
+    const stir = motion.getX(i) * STIR_REACH * motion.getZ(i) * bend.getW(i) ** 2;
     const along = idle + stir;
     // The leaf's own sway moves x and z each on its own, so both can be at their ends at once; the stir pushes one way.
     const across = idle + stir * Math.SQRT1_2;
@@ -102,8 +102,8 @@ const IN_VIEW = [
   { id: 'chest', what: 'mouth', from: [-0.35, 0.3, -0.1], to: [0.35, 0.5, 0.2] },
 ] as const;
 
-test.each([60, 95, 130] as const)('no leaf of the %i cm tank stands before the steps, the arch, the face or the chest', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size), camera = cameraFrame(d);
+test('no leaf stands before the steps, the arch, the face or the chest', () => {
+  const d = TANK, decor = layoutDecor(), camera = cameraFrame(d);
   const position = createPlantGeometry(decor, d).getAttribute('position');
   /** Where the camera sees a world point, and how far in front of the camera it is. */
   const seen = (x: number, y: number, z: number) => [x / (camera.z - z), (y - camera.y) / (camera.z - z), camera.z - z] as const;

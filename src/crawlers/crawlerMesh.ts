@@ -5,7 +5,7 @@ import { LIGHT_PART } from '../fish/fishMesh';
 import { bakedGeometry } from '../renderer/modelParts';
 import { SNAIL_LENGTH, STAR_ACROSS, TRAIL_MARKS, type Crawlers, type SnailState, type StarState } from '../sim/crawlers';
 import { PANES, type PaneId } from '../sim/paneGlass';
-import { tankScale, type TankDims } from '../sim/tank';
+import type { TankDims } from '../sim/tank';
 import { rotate } from '../sim/turn';
 import { LAYER_FULL_DETAIL, LAYER_LIGHT_DETAIL } from '../water/mirrors';
 import type { WaterTint } from '../water/waterTint';
@@ -22,7 +22,7 @@ export type CrawlerMesh = {
   dispose(): void;
 };
 
-/** How far the light from above throws each contact shade down a pane, metres in the 130 cm tank. */
+/** How far the light from above throws each contact shade down a pane, metres. */
 const SNAIL_SHADE_DROP = 0.0035;
 const STAR_SHADE_DROP = 0.001;
 
@@ -52,9 +52,8 @@ function extra<T>(parts: THREE.Mesh[], name: string): T {
 
 /** `models` are the loaded scenes, which are left unchanged: see the ownership rule on `Models`. */
 export function createCrawlerMesh(models: CrawlerModels, d: TankDims, water: WaterTint): CrawlerMesh {
-  const scale = tankScale(d);
-  const length = SNAIL_LENGTH * scale;
-  const across = STAR_ACROSS * scale;
+  const length = SNAIL_LENGTH;
+  const across = STAR_ACROSS;
   const snailParts = partsOf(models.snail);
   const starParts = partsOf(models.batstar);
   const shape: SnailShape = {
@@ -117,10 +116,10 @@ export function createCrawlerMesh(models: CrawlerModels, d: TankDims, water: Wat
     const along = inPlane / flat, up = front.y / flat;
     shades.set(
       index,
-      x - nx * (off - SHADE_LIFT), y - drop * scale, z - nz * (off - SHADE_LIFT),
+      x - nx * (off - SHADE_LIFT), y - drop, z - nz * (off - SHADE_LIFT),
       ux * along, up, uz * along, alongHalf,
       -ux * up, along, -uz * up, acrossHalf,
-      strength * Math.max(0, 1 - Math.max(0, off) / (0.012 * scale)), arms,
+      strength * Math.max(0, 1 - Math.max(0, off) / (0.012)), arms,
     );
   }
 

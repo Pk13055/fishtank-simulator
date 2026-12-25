@@ -4,16 +4,15 @@ import { getQuality } from '../src/renderer/quality';
 import { FramedCamera } from '../src/scene/framedCamera';
 import { bubbleSchedule } from '../src/sim/bubbleSchedule';
 import { bubbleSources } from '../src/sim/layout';
-import { cameraDriftX, cameraFrame, DRIFT_PERIOD_SECONDS, NARROWEST_ASPECT, tankDims } from '../src/sim/tank';
+import { cameraDriftX, cameraFrame, DRIFT_PERIOD_SECONDS, NARROWEST_ASPECT, TANK } from '../src/sim/tank';
 import { createMirrors } from '../src/water/mirrors';
 
-const SIZES = [60, 95, 130] as const;
 /** Metres the surface's ripples may dip below the still level: the deepest push of a bubble is about half of it. */
 const RIPPLE_DIP = 0.006;
 
 /** The height on screen (-1 bottom, 1 top) of the lowest the surface's underside comes over the camera's whole drift. */
-function lowestSurfaceOnScreen(size: (typeof SIZES)[number], aspect: number): number {
-  const d = tankDims(size), frame = cameraFrame(d);
+function lowestSurfaceOnScreen(aspect: number): number {
+  const d = TANK, frame = cameraFrame(d);
   const camera = new FramedCamera();
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
@@ -33,23 +32,23 @@ function lowestSurfaceOnScreen(size: (typeof SIZES)[number], aspect: number): nu
   return lowest;
 }
 
-test.each(SIZES)('the surface of the %i cm tank is never in view, at any shape of window', (size) => {
+test('the surface is never in view, at any shape of window', () => {
   for (const aspect of [32 / 9, 2.4, 16 / 9, 1.6, 1.5, 4 / 3, NARROWEST_ASPECT, 1]) {
-    expect(lowestSurfaceOnScreen(size, aspect)).toBeGreaterThan(1);
+    expect(lowestSurfaceOnScreen(aspect)).toBeGreaterThan(1);
   }
   // And the water is no deeper than the tallest picture needs.
-  expect(lowestSurfaceOnScreen(size, NARROWEST_ASPECT)).toBeLessThan(1.1);
+  expect(lowestSurfaceOnScreen(NARROWEST_ASPECT)).toBeLessThan(1.1);
 });
 
-test.each(SIZES)('the bubbles of the %i cm tank burst at the surface, above the picture', (size) => {
-  const d = tankDims(size);
-  for (const { source, bubbles } of bubbleSchedule(d, bubbleSources(size))) {
+test('the bubbles burst at the surface, above the picture', () => {
+  const d = TANK;
+  for (const { source, bubbles } of bubbleSchedule(d, bubbleSources())) {
     for (const b of bubbles) expect(source.y + b.speed * b.duration + b.radius).toBeCloseTo(d.waterHeight);
   }
 });
 
 test('the only mirrors are the side panes: none for the surface, at any tier', () => {
-  const d = tankDims(130), camera = new THREE.PerspectiveCamera();
+  const d = TANK, camera = new THREE.PerspectiveCamera();
   for (const [tier, mirrors] of [['low', 0], ['high', 2], ['ultra', 2]] as const) {
     const { objects, dispose } = createMirrors(d, camera, getQuality(tier));
     expect(objects).toHaveLength(mirrors);

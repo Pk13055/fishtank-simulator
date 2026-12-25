@@ -234,7 +234,7 @@ describe('the options', () => {
     const setMode = vi.fn();
     const { onChange, setSunPin, setVividness } = setUp(
       { sunPin: 300, mode: () => 'performance', setMode },
-      { settings: { size: 130, clarity: 0.1, lamp: 1 } },
+      { settings: { clarity: 0.1, lamp: 1 } },
     );
     slide(byId('fc-colour'), 0.1);
     page.find((element) => element.className === 'fc-reset')!.fire('click');

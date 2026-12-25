@@ -50,7 +50,7 @@ const APPEAR_RADII = 6;
 const BURST_RISE = 0.004;
 /** Metres above its source to which a bubble of the volcano's column still catches the lava's light. */
 const VENT_LIT_RISE = 0.12;
-/** How far the stir takes a bubble at most, in the 130 cm tank. */
+/** How far the stir takes a bubble at most. */
 const STIR_REACH = 0.03;
 /** A bubble takes to the stir over this far above its source, and stops moving up and down this far below the surface. */
 const STIR_FROM_SOURCE = 0.08;

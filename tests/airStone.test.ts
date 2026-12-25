@@ -3,11 +3,11 @@ import { expect, test } from 'vitest';
 import { createAirStones } from '../src/decor/airStone';
 import { bedHeight } from '../src/sim/bed';
 import { bubbleSources, layoutDecor } from '../src/sim/layout';
-import { tankDims } from '../src/sim/tank';
+import { TANK } from '../src/sim/tank';
 
-test.each([95, 130] as const)('the air line of the %i cm tank lies on the gravel as drawn, all the way to the back pane', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size);
-  const stones = bubbleSources(size).filter((source) => source.rhythm === 'lazy');
+test('the air line lies on the gravel as drawn, all the way to the back pane', () => {
+  const d = TANK, decor = layoutDecor();
+  const stones = bubbleSources().filter((source) => source.rhythm === 'lazy');
   const [, lines] = createAirStones(d, decor, stones).children as THREE.Mesh[];
   const position = lines!.geometry.getAttribute('position');
   /** The tube's radius and sides, as `airStone.ts` makes it. */
