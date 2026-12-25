@@ -130,7 +130,7 @@ export const SPECIES = {
       length: 0.11, height: 0.034, cruise: 0.165, maxTurn: 2.4, depthBand: [0.55, 0.8], style: 'cruise',
       burst: { boost: 1.3, beat: [0.6, 1.3], glide: [0.6, 1.4] }, acceleration: 0.13, braking: 0.35,
       fin: { rest: 0.8, perMetre: 4 },
-      cursor: { manner: 'dodge', keep: 0.2, notice: 0.35, startled: 0.3 },
+      cursor: { manner: 'dodge', keep: 0.2, notice: 0.35, startled: 0.32 },
     },
     wave: { amplitude: 0.075, waves: 0.9, beatsPerMetre: 15, glide: 0.92, curve: 0.7, bank: 0.4, swing: 0.012, fan: 0.006 },
     skin: { saturation: 1.4, tint: [1, 1, 1], bluishTint: [0.9, 1, 1.1], iridescence: 0.4 },

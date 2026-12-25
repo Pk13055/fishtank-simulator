@@ -37,6 +37,8 @@ const ENGAGE_SECONDS = 0.8;
 const ENGAGED = 0.25;
 /** A dashing fish gains speed this fast, m/s². */
 const DASH = 0.5;
+/** The farthest, in radians, that a dodging fish bends its way from where it is heading. */
+const SWERVE = 1.3;
 /** Seconds a shy fish stays hidden, at least and at most, and then spends peeking. */
 const HIDDEN = [4, 9] as const;
 const PEEK_SECONDS = 4;
@@ -98,7 +100,7 @@ export function createReactions(
     if (manner.startled > 0 && wait[k]! < 0 && fright[k]! < 0.3) {
       if ((state.speed > SWIPE && distance < SWIPE_RANGE) || (state.tapped && distance < TAP_RANGE)) startle(k);
       // A dodger does not wait to be swiped at.
-      else if (manner.manner === 'dodge' && armed[k] && engaged[k]! > ENGAGED && distance < manner.keep * 0.75) {
+      else if (manner.manner === 'dodge' && armed[k] && engaged[k]! > ENGAGED && distance < manner.keep * 1.1) {
         armed[k] = 0;
         startle(k);
       }
@@ -245,12 +247,15 @@ export function createReactions(
     const away = Math.atan2(-dz, dx) + 2.4 * (own(k, 4) - 0.5);
     const hard = Math.sqrt(fright[k]!);
     const far = Math.hypot(dx, dy, dz) || 1;
+    // A dodger does not turn back, which would cost it its speed: it swerves aside and past.
+    const dodger = manner.manner === 'dodge';
+    const off = Math.atan2(Math.sin(away - f.yaw), Math.cos(away - f.yaw));
     wish.steer = true;
-    wish.yaw = away;
+    wish.yaw = dodger && Math.abs(off) > SWERVE ? f.yaw + (off < 0 ? -SWERVE : SWERVE) : away;
     wish.pitch = clamp(dy / far + 0.5 * (own(k, 5) - 0.5), 0.35);
     wish.speed = Math.max(specs[k]!.cruise, manner.startled * hard);
     wish.turn = 1;
-    wish.slowInTurns = 0.5;
+    wish.slowInTurns = dodger ? 0 : 0.5;
     wish.look = 0.18;
     wish.beat = 1;
     wish.acceleration = DASH;
