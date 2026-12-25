@@ -330,7 +330,51 @@ export function createWater(
     return worst;
   }
 
+  /**
+   * Holds `f`, which has just moved from (`fromX`, `fromY`, `fromZ`), at the surfaces its body would touch: only
+   * the part of the move that goes into one is taken back, so that it slides along it. Where two surfaces leave no
+   * such way, the whole move is.
+   */
+  function slide(k: number, f: FishState, fromX: number, fromY: number, fromZ: number): void {
+    if (past(k, f.x, f.y, f.z) <= 0) return;
+    const half = length[k]! / 2, tall = halfHeight[k]!;
+    const across = Math.max(d.width / 2 - reach[k]! - TOUCH, Math.abs(fromX));
+    const deep = Math.max(d.depth / 2 - reach[k]! - TOUCH, Math.abs(fromZ));
+    f.x = Math.min(across, Math.max(-across, f.x));
+    f.z = Math.min(deep, Math.max(-deep, f.z));
+    // Never lower than both where the surface is and where the fish was, nor higher likewise.
+    const floor = groundHeight(f.x, f.z, d) + tall + TOUCH;
+    if (f.y < floor) f.y = Math.min(floor, Math.max(f.y, fromY));
+    const top = d.framedHeight - tall - TOUCH;
+    if (f.y > top) f.y = Math.max(top, Math.min(f.y, fromY));
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i]!;
+      const over = o.height + tall + TOUCH;
+      if (f.y >= over) continue;
+      const dx = f.x - o.x, dz = f.z - o.z, radius = o.radius + half + TOUCH;
+      const distance = Math.hypot(dx, dz);
+      if (distance >= radius) continue;
+      // Coming down on its top, it stays on the top; coming at its side, as far out as it was.
+      if (fromY >= over) {
+        f.y = over;
+        continue;
+      }
+      const out = Math.min(radius, Math.hypot(fromX - o.x, fromZ - o.z));
+      if (distance < out && distance > 0) {
+        f.x = o.x + (dx / distance) * out;
+        f.z = o.z + (dz / distance) * out;
+      }
+    }
+    const now = past(k, f.x, f.y, f.z);
+    if (now > 0 && now > past(k, fromX, fromY, fromZ) + 1e-9) {
+      f.x = fromX;
+      f.y = fromY;
+      f.z = fromZ;
+    }
+  }
+
   return {
+    slide,
     past,
     d,
     obstacles,

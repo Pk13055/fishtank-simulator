@@ -3,6 +3,9 @@ import { expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { createFishSim, type FishState } from '../src/sim/fishMotion';
 import { createWater } from '../src/sim/fishSteering';
+import {
+  fishObstacles, layoutDecor, layoutReef, layoutRocks, pointsOfInterest, reefObstacles,
+} from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import { tankDims } from '../src/sim/tank';
 
@@ -67,4 +70,38 @@ test('a fish with no room to brake stops at the glass and at decor instead of go
       expect(clear(f)).toBeGreaterThan(0);
     }
   }
+});
+
+test('a fish that runs into the glass or a coral at a slant slides along it', () => {
+  const coral = { id: 'coral' as const, x: 0, z: 0, rotY: 0, height: 0.3, radius: 0.05 };
+  const f = fishAt(0, 0.25, 0);
+  const water = createWater([spec], [1], d, [coral], [f]);
+  // Into the back glass, going along it too.
+  const back = -d.depth / 2 + spec.length / 2 + 0.002;
+  Object.assign(f, { x: 0.303, z: back - 0.02 });
+  water.slide(0, f, 0.3, 0.25, back);
+  expect(f.x).toBeCloseTo(0.303, 9);
+  expect(f.z).toBeCloseTo(back, 2);
+  expect(water.past(0, f.x, f.y, f.z)).toBeLessThanOrEqual(1e-9);
+  // Into the coral, going round it too.
+  const out = coral.radius + spec.length / 2 + 0.0015;
+  Object.assign(f, { x: out - 0.003, z: 0.003 });
+  water.slide(0, f, out, 0.25, 0);
+  expect(Math.hypot(f.x, f.z)).toBeCloseTo(out, 2);
+  expect(f.z).toBeGreaterThan(0.002);
+});
+
+test('a forager shut in a pocket between corals rises out of it', () => {
+  const tank = [...fishObstacles(layoutDecor(130)), ...reefObstacles(layoutReef(130), layoutRocks(130), d)];
+  const sim = createFishSim([SPECIES.wrasse.spec], d, tank, createRng(1), pointsOfInterest(130));
+  const f = sim.fish[0]!;
+  // Found in a sweep: on every level or climbing heading less than a centimetre is free here.
+  Object.assign(f, { x: 0.505, y: 0.1, z: -0.054, yaw: -2.5, pitch: 0, speed: 0 });
+  const from = { x: f.x, z: f.z };
+  let out = 0;
+  for (let i = 0; i < 900; i++) {
+    sim.step(1 / 60);
+    out = Math.max(out, Math.hypot(f.x - from.x, f.z - from.z));
+  }
+  expect(out).toBeGreaterThan(0.08);
 });

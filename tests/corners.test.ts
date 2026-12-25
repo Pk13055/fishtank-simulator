@@ -20,8 +20,23 @@ function led(seed: number, x: number, y: number) {
   const sim = make(seed);
   const margins = createMargins();
   let clicks = 0;
+  /**
+   * The largest change, from one step to the next, of the speed a fish is seen to move at, m/s: of the fusiliers,
+   * which are several times as fast as the rest, and of the others.
+   */
+  let jolt = 0, cruiserJolt = 0;
+  const moved = specs.map(() => -1);
   const step = (sight: Sight | null) => {
     sim.step(DT, sight, clicks);
+    sim.fish.forEach((f, k) => {
+      const p = sim.previous[k]!;
+      const speed = Math.hypot(f.x - p.x, f.y - p.y, f.z - p.z) / DT;
+      if (moved[k]! >= 0) {
+        if (specs[k]!.style === 'cruise') cruiserJolt = Math.max(cruiserJolt, Math.abs(speed - moved[k]!));
+        else jolt = Math.max(jolt, Math.abs(speed - moved[k]!));
+      }
+      moved[k] = speed;
+    });
     measureMargins(sim.fish, margins);
   };
   const middle = () => {
@@ -85,8 +100,11 @@ function led(seed: number, x: number, y: number) {
     resting: median(radius),
     mates: median(nearest),
     after: shape().radius,
-    /** The least any shoal fish moved in the last forty seconds, metres. */
+    jolt,
+    cruiserJolt,
+    /** The least any shoal fish, and either fusilier, moved in the last forty seconds, metres. */
     stirring: Math.min(...shoal.map((k) => path[k]!)),
+    cruising: Math.min(...of('fusilier').map((k) => path[k]!)),
   };
 }
 
@@ -101,5 +119,10 @@ test.each(SEEDS)('seed %i: led into each corner, swiped and tapped there, the fi
     // Back together, and everyone on the move.
     expect(at.after, corner).toBeLessThan(3.2);
     expect(at.stirring, corner).toBeGreaterThan(0.05);
+    expect(at.cruising, corner).toBeGreaterThan(2);
+    // Nobody halts or leaps in one step: against glass, decor and each other the fish slide. A fusilier in a full
+    // dash that runs up on the other drops to its pace, which is some 0.08.
+    expect(at.jolt, corner).toBeLessThan(0.05);
+    expect(at.cruiserJolt, corner).toBeLessThan(0.1);
   }
 });

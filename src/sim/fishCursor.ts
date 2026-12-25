@@ -284,7 +284,7 @@ export function createReactions(
     }
     if (fright[k]! > 0) return flee(k, wish);
     const much = engaged[k]!;
-    // A shoal's curiosity is worked into its own movement: see `shoal` in `fishDrives.ts`.
+    // A shoal's curiosity is worked into its own movement: see `shoal` in `fishShoal.ts`.
     if (much === 0 || spec.style === 'shoal') return;
 
     const f = fish[k]!;
