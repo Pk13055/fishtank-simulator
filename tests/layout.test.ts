@@ -1,7 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { RUBBLE_PER_PATCH, RUBBLE_PER_PIECE } from '../src/decor/reef';
 import { columnReach, SMALL_WOBBLE, SWAY_SHARE } from '../src/sim/bubbleSchedule';
 import { isInStone } from '../src/sim/footprint';
-import { bubbleSources, fishObstacles, groundHeight, layoutDecor, propBase, type PlantSpecies } from '../src/sim/layout';
+import {
+  bubbleSources,
+  fishObstacles,
+  groundHeight,
+  layoutDecor,
+  layoutReef,
+  layoutRocks,
+  layoutRubble,
+  propBase,
+  type DecorId,
+  REEF_SHAPES,
+  reefObstacles,
+  type PlantSpecies,
+} from '../src/sim/layout';
 import type { TankSize } from '../src/sim/settings';
 import { cameraFrame, tankDims } from '../src/sim/tank';
 
@@ -101,6 +116,207 @@ test.each([60, 95, 130] as const)('the chest of the %i cm tank is the last bubbl
   const last = sources.at(-1)!;
   expect([last.x, last.z]).toEqual([chest.x, chest.z]);
   expect(last.rate).toBeLessThan(Math.min(...sources.slice(0, -1).map((s) => s.rate)) / 5);
+});
+
+/** How far apart two cylinders' axes are on the gravel. */
+const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** How the lengths of a tank's decor compare with the 130 cm tank's. */
+const decorScale = (size: TankSize) => tankDims(size).depth / tankDims(130).depth;
+
+test.each([
+  [60, 12, 1],
+  [95, 16, 2],
+  [130, 20, 2],
+] as const)('the %i cm reef has %i pieces or more on %i mounds, none taller than a third of the water', (size, least, mounds) => {
+  const d = tankDims(size), reef = layoutReef(size), rocks = layoutRocks(size);
+  expect(reef.length).toBeGreaterThanOrEqual(least);
+  expect(new Set(rocks.map((r) => r.mound)).size).toBeGreaterThanOrEqual(mounds);
+  for (const r of rocks) expect(r.height).toBeLessThanOrEqual(d.height / 3);
+  for (const p of reef) {
+    expect(p.lift + p.height).toBeLessThanOrEqual(d.height / 3);
+    expect(p.tint).toBeGreaterThanOrEqual(0);
+    expect(p.tint).toBeLessThan(1);
+    expect(Math.abs(p.tilt)).toBeLessThan(0.35);
+  }
+  // Every mound carries corals up on its rock.
+  for (const mound of new Set(rocks.map((r) => r.mound))) {
+    expect(reef.filter((p) => p.mound === mound && p.lift > 0.02 * decorScale(size)).length).toBeGreaterThanOrEqual(2);
+  }
+});
+
+test.each([60, 95, 130] as const)('the reef of the %i cm tank keeps clear of glass, stone, stems and air', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size);
+  // The last bubble source is the chest, which is decor itself.
+  const stones = bubbleSources(size).slice(0, -1);
+  for (const p of [...layoutRocks(size), ...layoutReef(size)]) {
+    const name = `${p.model} at ${p.x}, ${p.z}`;
+    expect(Math.abs(p.x) + p.radius, name).toBeLessThan(d.width / 2);
+    expect(Math.abs(p.z) + p.radius, name).toBeLessThan(d.depth / 2);
+    for (const q of decor) {
+      if (q.id === 'volcano' || q.id === 'ruin') {
+        // Their cylinders are far wider than their stone, and growth creeps right up to the stone.
+        for (let i = 0; i <= 8; i++) {
+          const out = i === 0 ? 0 : p.radius / 2, angle = (i / 8) * Math.PI * 2;
+          const x = p.x + Math.cos(angle) * out, z = p.z + Math.sin(angle) * out;
+          expect(isInStone(q, d, x, groundHeight(x, z, d) + 0.004, z), `${name} in ${q.id}`).toBe(false);
+        }
+      } else if (q.id === 'plant') {
+        // Coral and leaves mingle; only the stems' core needs floor of its own.
+        expect(apart(p, q), `${name} on ${q.plant}`).toBeGreaterThan(0.6 * p.radius + 0.45 * q.radius);
+      } else {
+        expect(apart(p, q), `${name} on ${q.id}`).toBeGreaterThan(p.radius + q.radius);
+      }
+    }
+    for (const s of stones) expect(apart(p, s), name).toBeGreaterThan(p.radius + 0.02 * decorScale(size));
+  }
+});
+
+test.each([60, 95, 130] as const)('corals of the %i cm tank crowd only their own mound', (size) => {
+  const reef = layoutReef(size), all = [...layoutRocks(size), ...reef];
+  for (const a of all) {
+    for (const b of all) {
+      if (a !== b && (a.mound === null || a.mound !== b.mound)) {
+        expect(apart(a, b)).toBeGreaterThan(0.8 * (a.radius + b.radius));
+      }
+    }
+  }
+  // In a mound they overlap as they grow, but no coral swallows another: they are apart or one above the other.
+  for (const a of reef) {
+    for (const b of reef) {
+      if (a === b || a.mound === null || a.mound !== b.mound) continue;
+      const beside = apart(a, b) / (a.radius + b.radius);
+      const above = Math.abs(a.lift - b.lift) / Math.min(a.height, b.height);
+      expect(beside + above).toBeGreaterThan(0.45);
+    }
+  }
+});
+
+/** What the reef must not hide, as points of the props' near sides: offsets from the prop, in shares of its size. */
+const SEEN: Partial<Record<DecorId, { across: number[]; up: number[]; near: number }>> = {
+  // The steps and the arch over them.
+  ruin: { across: [-0.45, 0, 0.45], up: [0.3, 0.55, 0.9], near: 0.6 },
+  // The face.
+  tiki: { across: [-0.35, 0, 0.35], up: [0.55, 0.7, 0.9], near: 0.3 },
+  // The open mouth and the front.
+  chest: { across: [-0.6, 0, 0.6], up: [0.4, 0.8], near: 0.5 },
+};
+
+test.each([60, 95, 130] as const)('nothing of the %i cm reef hides the steps, the arch, the tiki’s face or the chest', (size) => {
+  const d = tankDims(size), camera = cameraFrame(d);
+  const all = [...layoutRocks(size), ...layoutReef(size)];
+  for (const prop of layoutDecor(size)) {
+    const seen = SEEN[prop.id];
+    if (!seen) continue;
+    for (const across of seen.across) {
+      for (const up of seen.up) {
+        const point = {
+          x: prop.x + across * prop.radius,
+          y: propBase(prop, d) + up * prop.height,
+          z: prop.z + seen.near * prop.radius,
+        };
+        // Along the line of sight from the camera to the point.
+        for (let i = 1; i <= 400; i++) {
+          const t = i / 400;
+          const x = point.x * t, y = camera.y + (point.y - camera.y) * t, z = camera.z + (point.z - camera.z) * t;
+          for (const p of all) {
+            const top = groundHeight(p.x, p.z, d) + ('lift' in p ? p.lift : 0) + p.height;
+            // A coral or rock fills less than its cylinder.
+            const inside = y < top && Math.hypot(x - p.x, z - p.z) < 0.8 * p.radius;
+            expect(inside, `${p.model} at ${p.x}, ${p.z} hides the ${prop.id} at ${across}, ${up}`).toBe(false);
+          }
+        }
+      }
+    }
+  }
+});
+
+test.each([60, 95, 130] as const)('the reef of the %i cm tank gathers about the big decor', (size) => {
+  const reef = layoutReef(size);
+  const big = layoutDecor(size).filter((p) => p.id !== 'plant');
+  const within = 0.15 * decorScale(size);
+  const near = reef.filter((p) => big.some((q) => apart(p, q) - p.radius - q.radius <= within));
+  expect(near.length).toBeGreaterThanOrEqual(0.6 * reef.length);
+});
+
+test.each([60, 95, 130] as const)('the front middle and the back corners of the %i cm tank stay open', (size) => {
+  const d = tankDims(size);
+  for (const p of [...layoutRocks(size), ...layoutReef(size)]) {
+    // Open gravel before the chest and the steps.
+    const frontMiddle = p.x + p.radius > -d.width / 16 && p.x - p.radius < d.width / 6 && p.z + p.radius > d.depth / 6;
+    expect(frontMiddle, `${p.model} at ${p.x}, ${p.z}`).toBe(false);
+    const backCorner = Math.abs(p.x) > 0.3 * d.width && p.z < -0.25 * d.depth;
+    expect(backCorner).toBe(false);
+  }
+});
+
+test.each([60, 95, 130] as const)('fish take the whole reef of the %i cm tank, rock and coral', (size) => {
+  const d = tankDims(size), reef = layoutReef(size), rocks = layoutRocks(size);
+  const obstacles = reefObstacles(reef, rocks, d);
+  expect(obstacles).toHaveLength(rocks.length + reef.length);
+  [...rocks, ...reef].forEach((p, i) => {
+    const o = obstacles[i]!;
+    expect([o.x, o.z, o.radius]).toEqual([p.x, p.z, p.radius]);
+    const lift = 'lift' in p ? p.lift : 0;
+    expect(o.height).toBeCloseTo(groundHeight(p.x, p.z, d) + lift + p.height, 9);
+  });
+});
+
+type ReefJson = {
+  nodes: { name: string; mesh?: number; scale?: number[]; translation?: number[] }[];
+  meshes: { primitives: { indices: number; attributes: { POSITION: number } }[] }[];
+  accessors: { count: number; componentType: 5120 | 5121 | 5122 | 5123 | 5126; normalized?: boolean; max: number[] }[];
+};
+
+/** The packed reef's own description of itself. */
+function reefJson(): ReefJson {
+  const file = readFileSync('public/assets/reef.glb');
+  return JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)).toString()) as ReefJson;
+}
+
+/** Triangles of each mesh in the packed reef. */
+function reefTriangles(): Map<string, number> {
+  const gltf = reefJson();
+  return new Map(
+    gltf.nodes
+      .filter((node) => node.mesh !== undefined)
+      .map((node) => [node.name, gltf.accessors[gltf.meshes[node.mesh!]!.primitives[0]!.indices]!.count / 3]),
+  );
+}
+
+test.each([60, 95, 130] as const)('the reef of the %i cm tank is at most 70,000 triangles as drawn', (size) => {
+  const triangles = reefTriangles();
+  const of = (name: string) => triangles.get(name) ?? Number.NaN;
+  const all = [...layoutRocks(size), ...layoutReef(size)];
+  // Every rock, piece, rubble patch and the ruin with as much rubble as they can have.
+  const rubble = ((all.length + 1) * RUBBLE_PER_PIECE + layoutRubble(size).length * RUBBLE_PER_PATCH) * of('rubble');
+  const drawn = all.reduce((sum, p) => sum + of(p.model) + (p.model === 'clam' ? of('clam_mantle') : 0), rubble);
+  expect(drawn).toBeLessThanOrEqual(70_000);
+});
+
+test('the reef is laid out for the shapes its models have', () => {
+  const gltf = reefJson();
+  for (const [name, shape] of Object.entries(REEF_SHAPES)) {
+    const node = gltf.nodes.find((n) => n.name === name)!;
+    const top = gltf.accessors[gltf.meshes[node.mesh!]!.primitives[0]!.attributes.POSITION]!;
+    // Packed positions are whole numbers that the node scales and moves into place; a model reaches 1 from its axis.
+    const whole = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535, 5126: 1 };
+    const unit = top.normalized ? whole[top.componentType] : 1;
+    const height = (top.max[1]! / unit) * (node.scale?.[1] ?? 1) + (node.translation?.[1] ?? 0);
+    expect(height / shape, name).toBeGreaterThan(0.95);
+    expect(height / shape, name).toBeLessThan(1.05);
+  }
+});
+
+test.each([60, 95, 130] as const)('the reef of the %i cm tank is wholly above the bottom of the picture', (size) => {
+  const d = tankDims(size), camera = cameraFrame(d);
+  const bottom = Math.atan2(camera.targetY - camera.y, camera.z) - ((camera.fovDeg / 2) * Math.PI) / 180;
+  for (const p of [...layoutRocks(size), ...layoutReef(size)]) {
+    // Its near edge, barely above its foot.
+    const front = p.z + 0.9 * p.radius;
+    const foot = groundHeight(p.x, front, d) + ('lift' in p ? p.lift : 0) + 0.1 * p.height;
+    expect(Math.atan2(foot - camera.y, camera.z - front)).toBeGreaterThan(bottom);
+  }
 });
 
 test('plant clumps: 8 to 14 in the small tank, at least 20 in the big one, all three species in each', () => {

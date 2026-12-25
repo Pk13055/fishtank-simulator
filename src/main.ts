@@ -49,7 +49,7 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
 const fish = (name: keyof typeof SPECIES) =>
   loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress));
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [angelfish, coralfish, gravel, volcano, chest, ruin, tiki] = await Promise.all([
+const [angelfish, coralfish, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
   fish('angelfish'),
   fish('coralfish'),
   scenery('gravel'),
@@ -57,6 +57,7 @@ const [angelfish, coralfish, gravel, volcano, chest, ruin, tiki] = await Promise
   scenery('chest'),
   scenery('ruin'),
   scenery('tiki'),
+  scenery('reef'),
 ]);
 assets.dispose();
 
@@ -90,7 +91,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { angelfish, coralfish, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki },
+  models: { angelfish, coralfish, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

@@ -37,7 +37,7 @@ export function bedHeight(x: number, z: number, d: TankDims, placements: readonl
   const banked = 0.65 + 0.35 * noise(x * 23 + 11, z * 23 + 2);
   let drift = 0;
   for (const p of placements) {
-    const foot = p.id === 'plant' ? p.radius * 0.35 : p.height * FOOT[p.id];
+    const foot = p.id === 'plant' ? p.radius * 0.35 : p.height * FOOT[p.id as PropId];
     const away = Math.max(0, Math.hypot(x - p.x, z - p.z) - foot) / (DRIFT_WIDTH * scale);
     const height = p.id === 'plant' ? DRIFT_AT_PLANT : DRIFT_AT_PROP;
     if (away < 3) drift = Math.max(drift, height * Math.exp(-away * away));

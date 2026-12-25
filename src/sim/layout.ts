@@ -1,9 +1,9 @@
 import type { TankSize } from './settings';
 import { tankDims, tankScale, type TankDims } from './tank';
 
-export type DecorId = 'volcano' | 'tiki' | 'chest' | 'ruin' | 'plant';
+export type DecorId = 'volcano' | 'tiki' | 'chest' | 'ruin' | 'plant' | 'coral';
 /** A piece of decor that stands as one model. */
-export type PropId = Exclude<DecorId, 'plant'>;
+export type PropId = Exclude<DecorId, 'plant' | 'coral'>;
 
 /** What grows in a clump: a tall ribbon grass, a feathery green *Caulerpa*, or a low, finely branched red alga. */
 export type PlantSpecies = 'eelgrass' | 'feather' | 'red';
@@ -97,6 +97,173 @@ export function layoutDecor(size: TankSize): Placement[] {
     radius: radius * scale,
     plant,
   }));
+}
+
+/**
+ * The reef's models, by their names in `reef.glb`, each with its height over the radius of the circle it
+ * stands in.
+ */
+export const REEF_SHAPES = {
+  brain: 1.76,
+  bush: 1.48,
+  cauliflower: 1.51,
+  clam: 1.22,
+  fan: 3.34,
+  finger: 1.58,
+  leaf: 1.48,
+  lobe: 1.92,
+  staghorn: 2.46,
+  star: 1.2,
+  table: 0.9,
+} as const;
+
+export type ReefModel = keyof typeof REEF_SHAPES;
+
+/** The scanned stones the mounds are built on, by their names in `reef.glb`. */
+export type RockModel = 'rock_a' | 'rock_b' | 'rock_c';
+
+/**
+ * One coral or clam. `tint` (0 to 1) picks its colouring and `tilt` leans it, in radians. Its cylinder holds it
+ * leaning and all, and stands `lift` above the gravel at most, where the piece grows on a rock. Pieces of one
+ * `mound` crowd and overlap each other; null is a piece on its own.
+ */
+export type ReefPiece = Placement & {
+  id: 'coral';
+  model: ReefModel;
+  tint: number;
+  tilt: number;
+  lift: number;
+  mound: number | null;
+};
+
+/** One rock of a mound: its cylinder stands on the gravel. */
+export type ReefRock = Placement & { id: 'coral'; model: RockModel; mound: number };
+
+/** A thing of the reef in the 130 cm tank, placed as in `Spot`. */
+type ReefSpot<Model> = { model: Model; x: number; z: number; rotY: number; radius: number; minSize: TankSize };
+
+/** The mound that leans against the volcano's foot, and the one between the ruin and the tiki. */
+const VOLCANO_MOUND = 0;
+const TIKI_MOUND = 1;
+
+const ROCK_SPOTS: readonly (ReefSpot<RockModel> & { mound: number; height: number })[] = [
+  { model: 'rock_a', mound: VOLCANO_MOUND, x: -0.180, z: 0.086, rotY: 0.6, radius: 0.085, height: 0.1, minSize: 60 },
+  { model: 'rock_b', mound: VOLCANO_MOUND, x: -0.162, z: 0.171, rotY: 2.3, radius: 0.055, height: 0.055, minSize: 60 },
+  { model: 'rock_c', mound: VOLCANO_MOUND, x: -0.323, z: 0.214, rotY: 4.0, radius: 0.055, height: 0.055, minSize: 95 },
+  { model: 'rock_b', mound: TIKI_MOUND, x: 0.469, z: 0.171, rotY: 5.1, radius: 0.075, height: 0.065, minSize: 60 },
+  { model: 'rock_c', mound: TIKI_MOUND, x: 0.403, z: 0.314, rotY: 1.4, radius: 0.045, height: 0.038, minSize: 60 },
+  { model: 'rock_a', mound: TIKI_MOUND, x: 0.682, z: 0.189, rotY: 3.2, radius: 0.076, height: 0.078, minSize: 60 },
+];
+
+/**
+ * The corals of the 130 cm tank: a mound at the volcano's right-front foot and one between the staircase and the
+ * tiki, table and branching corals on the rock, domes and the clam bedded about its foot; low pieces behind the
+ * chest and at the foot of the steps link the two. Nothing hides the steps, the arch, the chest or the tiki's face.
+ */
+const REEF_SPOTS: readonly (ReefSpot<ReefModel> & { mound: number | null; tilt: number; tint: number })[] = [
+  // At the volcano's foot.
+  { model: 'table', mound: VOLCANO_MOUND, x: -0.188, z: 0.086, rotY: -0.3, tilt: 0.14, tint: 0.2, radius: 0.07, minSize: 60 },
+  { model: 'staghorn', mound: VOLCANO_MOUND, x: -0.249, z: 0.166, rotY: 0.2, tilt: -0.06, tint: 0.3, radius: 0.044, minSize: 60 },
+  { model: 'bush', mound: VOLCANO_MOUND, x: -0.126, z: 0.109, rotY: 0.9, tilt: 0.1, tint: 0.55, radius: 0.048, minSize: 60 },
+  { model: 'cauliflower', mound: VOLCANO_MOUND, x: -0.197, z: 0.243, rotY: 3.4, tilt: 0.18, tint: 0.25, radius: 0.04, minSize: 60 },
+  { model: 'brain', mound: VOLCANO_MOUND, x: -0.315, z: 0.286, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.058, minSize: 60 },
+  { model: 'star', mound: VOLCANO_MOUND, x: -0.188, z: 0.329, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.036, minSize: 60 },
+  { model: 'finger', mound: VOLCANO_MOUND, x: -0.249, z: 0.357, rotY: 1.2, tilt: 0.15, tint: 0.15, radius: 0.028, minSize: 60 },
+  { model: 'leaf', mound: VOLCANO_MOUND, x: -0.342, z: 0.251, rotY: -0.5, tilt: -0.12, tint: 0.2, radius: 0.034, minSize: 95 },
+  { model: 'lobe', mound: VOLCANO_MOUND, x: -0.102, z: 0.177, rotY: 1.9, tilt: 0.12, tint: 0.3, radius: 0.027, minSize: 95 },
+  // Between the staircase and the tiki, rising to the right of the tiki.
+  { model: 'table', mound: TIKI_MOUND, x: 0.446, z: 0.186, rotY: -0.1, tilt: 0.14, tint: 0.25, radius: 0.058, minSize: 60 },
+  { model: 'clam', mound: TIKI_MOUND, x: 0.492, z: 0.349, rotY: -0.3, tilt: -0.05, tint: 0.3, radius: 0.05, minSize: 60 },
+  { model: 'star', mound: TIKI_MOUND, x: 0.383, z: 0.366, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.03, minSize: 95 },
+  { model: 'finger', mound: TIKI_MOUND, x: 0.363, z: 0.223, rotY: 2.8, tilt: -0.16, tint: 0.8, radius: 0.026, minSize: 60 },
+  { model: 'cauliflower', mound: TIKI_MOUND, x: 0.572, z: 0.309, rotY: 0.8, tilt: 0.14, tint: 0.7, radius: 0.037, minSize: 60 },
+  { model: 'brain', mound: TIKI_MOUND, x: 0.665, z: 0.357, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.05, minSize: 60 },
+  { model: 'bush', mound: TIKI_MOUND, x: 0.680, z: 0.186, rotY: 2.6, tilt: -0.08, tint: 0.1, radius: 0.046, minSize: 60 },
+  { model: 'staghorn', mound: TIKI_MOUND, x: 0.731, z: 0.143, rotY: 3.3, tilt: 0.1, tint: 0.8, radius: 0.036, minSize: 95 },
+  { model: 'leaf', mound: TIKI_MOUND, x: 0.754, z: 0.314, rotY: 0.25, tilt: 0.14, tint: 0.7, radius: 0.033, minSize: 95 },
+  { model: 'lobe', mound: TIKI_MOUND, x: 0.592, z: 0.114, rotY: 0.3, tilt: -0.1, tint: 0.8, radius: 0.025, minSize: 130 },
+  // The fan behind, and the growth that links the mounds behind the chest and before the steps.
+  { model: 'fan', mound: null, x: -0.108, z: -0.557, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.05, minSize: 60 },
+  { model: 'cauliflower', mound: null, x: -0.111, z: -0.160, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.034, minSize: 60 },
+  { model: 'lobe', mound: null, x: -0.037, z: 0.023, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.028, minSize: 95 },
+  { model: 'star', mound: null, x: 0.308, z: -0.006, rotY: 1.3, tilt: 0.08, tint: 0.45, radius: 0.034, minSize: 60 },
+];
+
+/** Patches where only rubble lies, so that the reef thins out into the gravel between the mounds. */
+const RUBBLE_SPOTS: readonly ReefSpot<'rubble'>[] = [
+  { model: 'rubble', x: -0.054, z: -0.114, rotY: 0, radius: 0.05, minSize: 60 },
+  { model: 'rubble', x: 0.031, z: -0.143, rotY: 0, radius: 0.04, minSize: 60 },
+  { model: 'rubble', x: 0.131, z: -0.080, rotY: 0, radius: 0.045, minSize: 60 },
+  { model: 'rubble', x: 0.254, z: -0.029, rotY: 0, radius: 0.06, minSize: 60 },
+  { model: 'rubble', x: 0.331, z: 0.043, rotY: 0, radius: 0.045, minSize: 60 },
+  { model: 'rubble', x: 0.354, z: 0.171, rotY: 0, radius: 0.035, minSize: 60 },
+  { model: 'rubble', x: -0.069, z: 0.086, rotY: 0, radius: 0.045, minSize: 60 },
+  { model: 'rubble', x: -0.092, z: 0.257, rotY: 0, radius: 0.03, minSize: 60 },
+];
+
+/** A spot of the reef at a tank size: placed and scaled as the decor is. */
+function reefPlace<Model>(spot: ReefSpot<Model>, size: TankSize) {
+  const d = tankDims(size);
+  const scale = d.depth / tankDims(130).depth;
+  return {
+    id: 'coral' as const,
+    model: spot.model,
+    x: (spot.x * d.width) / 2,
+    z: (spot.z * d.depth) / 2,
+    rotY: spot.rotY,
+    radius: spot.radius * scale,
+    scale,
+  };
+}
+
+/** The rocks of the mounds of one tank size. */
+export function layoutRocks(size: TankSize): ReefRock[] {
+  return ROCK_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
+    const { scale, ...place } = reefPlace(spot, size);
+    return { ...place, mound: spot.mound, height: spot.height * scale };
+  });
+}
+
+/** How far up its rock a piece's foot may stand, at the share of the rock's radius it is out from the middle. */
+const ROCK_SHOULDER = 0.9;
+/** The massive corals grow from low on the rock, bedded against it, and not on top like the rest. */
+const BEDDED_SHOULDER = 0.35;
+const BEDDED: readonly ReefModel[] = ['brain', 'star', 'clam'];
+
+/** The corals of one tank size. Those over a rock of their mound stand on it, the higher the nearer its middle. */
+export function layoutReef(size: TankSize): ReefPiece[] {
+  const rocks = layoutRocks(size);
+  return REEF_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
+    const { scale, ...place } = reefPlace(spot, size);
+    const lift = Math.max(
+      0,
+      ...rocks
+        .filter((rock) => rock.mound === spot.mound)
+        .map((rock) => {
+          const out = Math.hypot(place.x - rock.x, place.z - rock.z) / rock.radius;
+          const shoulder = BEDDED.includes(spot.model) ? BEDDED_SHOULDER : ROCK_SHOULDER;
+          return rock.height * shoulder * Math.sqrt(Math.max(0, 1 - out * out));
+        }),
+    );
+    const height = spot.radius * REEF_SHAPES[spot.model] * scale;
+    return { ...place, mound: spot.mound, tilt: spot.tilt, tint: spot.tint, height, lift };
+  });
+}
+
+/** Where rubble lies on its own, besides about the foot of every rock and coral. */
+export function layoutRubble(size: TankSize): Placement[] {
+  return RUBBLE_SPOTS.map((spot) => {
+    const { id, x, z, rotY, radius, scale } = reefPlace(spot, size);
+    return { id, x, z, rotY, radius, height: 0.02 * scale };
+  });
+}
+
+/** The reef as the fish steer round it: every rock and coral, its height taken from the tank floor. */
+export function reefObstacles(pieces: readonly ReefPiece[], rocks: readonly ReefRock[], d: TankDims): Placement[] {
+  return [
+    ...rocks.map((r) => ({ ...r, height: groundHeight(r.x, r.z, d) + r.height })),
+    ...pieces.map((p) => ({ ...p, height: groundHeight(p.x, p.z, d) + p.lift + p.height })),
+  ];
 }
 
 /** Height of the gravel surface above the tank floor at (`x`, `z`): gently uneven and banked up toward the back. */

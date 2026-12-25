@@ -2,6 +2,7 @@ import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
+import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
@@ -12,7 +13,7 @@ import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, fishObstacles, layoutDecor } from '../sim/layout';
+import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -66,6 +67,7 @@ const FISH_SEED = 1;
 export type Models = PropModels & {
   angelfish: THREE.Group;
   coralfish: THREE.Group;
+  reef: THREE.Group;
   leaves: LeafTextures;
   gravel: THREE.Group;
 };
@@ -158,6 +160,20 @@ export function createTankScene(ctx: {
   const gravelParts = readGravelModel(ctx.models.gravel);
   const propParts = readPropModels(ctx.models);
 
+  const leanNodes = createLeanNodes(d);
+  const sway = createSway(d, leanNodes);
+  const decor = layoutDecor(ctx.settings.size);
+  const reefPieces = layoutReef(ctx.settings.size);
+  const reefRocks = layoutRocks(ctx.settings.size);
+  const reef = createReef(ctx.models, reefPieces, d, {
+    water: waterTint,
+    sway,
+    rocks: reefRocks,
+    ruins: decor.filter((p) => p.id === 'ruin'),
+    patches: layoutRubble(ctx.settings.size),
+  });
+  const obstacles = [...fishObstacles(decor), ...reefObstacles(reefPieces, reefRocks, d)];
+
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
   scene.fogNode = waterTint.fogNode;
@@ -171,15 +187,12 @@ export function createTankScene(ctx: {
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const stir = createStir(d);
   const lean = createLean();
-  const leanNodes = createLeanNodes(d);
-  const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
-  const decor = layoutDecor(ctx.settings.size);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   const props = createProps(d, decor, propParts);
-  contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, keyLight);
+  contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
 
-  const fishSim = createFishSim(FISH.map((name) => SPECIES[name].spec), d, fishObstacles(decor), createRng(FISH_SEED));
+  const fishSim = createFishSim(FISH.map((name) => SPECIES[name].spec), d, obstacles, createRng(FISH_SEED));
 
   const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
@@ -245,6 +258,7 @@ export function createTankScene(ctx: {
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
     mirrors.setLamp(settings.lamp * lampShare);
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
+    scene.userData.daylight = sunState.daylight;
     scene.userData.billboardLight =
       (fillLight(settings.lamp) / DEFAULT_FILL) * lampShare +
       SUN_ON_BILLBOARDS * sunState.strength;
@@ -304,6 +318,9 @@ export function createTankScene(ctx: {
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
+      // First, and taken out, so that the sweep below does not free them again.
+      reef.dispose();
+      reef.object.removeFromParent();
       contents.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return;
         geometries.add(object.geometry);

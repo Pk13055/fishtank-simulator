@@ -26,8 +26,9 @@ DECIMATE_TOLERANCE = 0.05
 RAY_VISIBILITY = tuple(f"visible_{ray}" for ray in ("camera", "diffuse", "glossy", "transmission", "volume_scatter", "shadow"))
 
 
-def import_clean(path):
-    """Empties the scene, imports a .gltf or .glb and returns its meshes as one object.
+def import_clean(path, only=None):
+    """Empties the scene, imports a .gltf or .glb and returns its meshes as one object, or with `only` the
+    mesh of that name alone.
 
     Node transforms are applied to the vertices, coincident vertices are welded and the imported
     custom normals are dropped, because neither survives decimation.
@@ -36,7 +37,8 @@ def import_clean(path):
     bpy.data.orphans_purge(do_recursive=True)
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
 
-    meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH" and only in (None, obj.name)]
+    bpy.data.batch_remove([obj for obj in bpy.context.scene.objects if obj.type == "MESH" and obj not in meshes])
     if not meshes:
         raise RuntimeError(f"no meshes in {path}")
 
