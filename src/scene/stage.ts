@@ -237,6 +237,7 @@ export function createStage(ctx: {
     const shown = switcher.current();
     if (!frozen && onAnotherScreen()) {
       ctx.onScreenChange();
+      drawOnce = true;
       meter.clear();
       measuring = MEASURE_FRAMES;
     }
