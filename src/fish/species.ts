@@ -38,20 +38,28 @@ export type Species = {
     tint: Rgb;
     bluishTint: Rgb;
     iridescence: number;
+    /** Strength of the wet coat over the skin; 0.55 if not given, less where its glare would hide the colours. */
+    clearcoat?: number;
   };
-  /**
-   * The colour of the pectorals' fleshy root, how much of it is used and how far out it reaches, how soft the
-   * fin's edge is where it leaves the flank (0 for a clean cut), and how opaque the fan is.
-   */
-  pectoral: {
-    root: Rgb;
-    rootShare: number;
-    rootEnd: number;
-    rootSoftness: number;
-    rays: number;
-    rayOpacity: number;
-    membraneOpacity: number;
-  };
+  pectoral: FinLook;
+  /** The look of median fins and pelvics that are see-through (`_median_fin` materials). */
+  medianFin?: FinLook;
+};
+
+/**
+ * The colour of a clear fin's fleshy root, how much of it is used, how far out it reaches and how opaque it is
+ * (0.95 if not given), how soft the fin's edge is where it leaves the flank (0 for a clean cut), its rays, and how
+ * opaque the fan is.
+ */
+type FinLook = {
+  root: Rgb;
+  rootShare: number;
+  rootEnd: number;
+  rootOpacity?: number;
+  rootSoftness: number;
+  rays: number;
+  rayOpacity: number;
+  membraneOpacity: number;
 };
 
 type Rgb = readonly [number, number, number];
@@ -116,8 +124,17 @@ export const SPECIES = {
     wave: { amplitude: 0.035, waves: 0.8, beatsPerMetre: 55, glide: 0, bank: 0.08, swing: 0.035, fan: 0.018 },
     // The living colours are painted in the texture.
     skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0.25 },
-    // Also the look of its median fins, which are see-through too.
-    pectoral: { root: [0.34, 0.11, 0.07], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.25, rays: 6, rayOpacity: 0.62, membraneOpacity: 0.24 },
+    // Clear, so that the lower stripe shows through it.
+    pectoral: {
+      root: [0.5, 0.29, 0.2], rootShare: 0.3, rootEnd: 0.2, rootOpacity: 0.25, rootSoftness: 0.45, rays: 6,
+      rayOpacity: 0.34, membraneOpacity: 0.05,
+    },
+    // The root is the colour the tail stalk ends in (`STALK_COLOUR` in `cardinalfish.py`), solid where the fin
+    // leaves it.
+    medianFin: {
+      root: [0.62, 0.31, 0.22], rootShare: 0.85, rootEnd: 0.7, rootSoftness: 0, rays: 6, rayOpacity: 0.82,
+      membraneOpacity: 0.32,
+    },
   },
   // Marr's fusilier: two, lapping the open water. Bursts of a strong, narrow tail beat, and glides.
   fusilier: {
@@ -129,7 +146,8 @@ export const SPECIES = {
       fin: { rest: 0.8, perMetre: 4 },
     },
     wave: { amplitude: 0.075, waves: 0.9, beatsPerMetre: 15, glide: 0.92, curve: 0.7, bank: 0.4, swing: 0.012, fan: 0.006 },
-    skin: { saturation: 1.4, tint: [1, 1, 1], bluishTint: [0.9, 1, 1.1], iridescence: 0.4 },
+    // The blue and yellow lines are painted in the texture: more coat or iridescence would whiten them.
+    skin: { saturation: 1.4, tint: [1, 1, 1], bluishTint: [0.95, 1, 1.05], iridescence: 0.08, clearcoat: 0.2 },
     pectoral: { root: [0.55, 0.42, 0.36], rootShare: 0.6, rootEnd: 0.3, rootSoftness: 0.3, rays: 8, rayOpacity: 0.5, membraneOpacity: 0.1 },
   },
   // Valentin's sharpnose puffer: hangs before things and looks. A stiff body, rowed with the fins.

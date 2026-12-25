@@ -1,7 +1,7 @@
 """Rebuilds Marr's Fusilier from its scan (ASSETS.md):
 
     blender -b --factory-startup --python-exit-code 1 -P tools/blender/fusilier.py -- [path/to/scene.gltf]
-    tools/pack-assets.sh --uastc-base-colour assets-src/fusilier/build/fusilier.glb public/assets/fusilier.glb
+    tools/pack-assets.sh assets-src/fusilier/build/fusilier.glb public/assets/fusilier.glb
 
 The scan defaults to `assets-src/fusilier/scene.gltf`. The result is 1 unit long, centred, head toward +x.
 
@@ -24,6 +24,7 @@ from common import bake_to, decimate_to, duplicate, export_glb, import_clean, tr
 from fish import (
     add_eyes,
     clean_scan,
+    close_holes,
     cut_and_fill,
     ellipse_distance,
     eye_image,
@@ -151,6 +152,25 @@ LIGHT_EYE_TRIANGLES = 200
 # Damage on the flanks, as (side, x, z, radius along x, radius along z), and how far back clean skin is taken from.
 SCRATCHES = ((1, 0.172, -0.012, 0.022, 0.048), (-1, 0.082, 0.008, 0.030, 0.052), (1, 0.010, 0.000, 0.022, 0.040), (1, 0.020, -0.018, 0.014, 0.014))
 CLONE_SHIFT = -0.062
+# Side view of a pit in the scan's right flank.
+PIT_CENTRE = (-0.111, -0.052)
+PIT_RADII = (0.014, 0.012)
+
+# The living fish's lines, each as side-view (x, z) points from the head to the tail, its half width and its
+# colour: electric blue above and below the yellow line from the eye to the tail, and a thin yellow one over them.
+BANDS = (
+    (((0.36, 0.047), (0.30, 0.052), (0.19, 0.059), (0.08, 0.055), (0.00, 0.050), (-0.08, 0.041), (-0.16, 0.030),
+      (-0.25, 0.017), (-0.32, 0.013)), 0.017, (0.03, 0.32, 0.82)),
+    (((0.36, 0.006), (0.30, 0.009), (0.19, 0.006), (0.08, 0.001), (-0.03, -0.002), (-0.14, -0.003),
+      (-0.25, -0.004), (-0.32, -0.002)), 0.018, (0.08, 0.50, 0.94)),
+    (((0.39, 0.028), (0.30, 0.034), (0.19, 0.032), (0.08, 0.028), (-0.03, 0.023), (-0.14, 0.017), (-0.24, 0.011),
+      (-0.32, 0.008)), 0.010, (0.93, 0.77, 0.08)),
+    (((0.36, 0.064), (0.30, 0.070), (0.19, 0.081), (0.08, 0.077), (0.00, 0.072), (-0.08, 0.060), (-0.16, 0.044),
+      (-0.25, 0.025), (-0.32, 0.018)), 0.0075, (0.80, 0.66, 0.10)),
+)
+# Above this line the back is a deep, dusky blue.
+BACK_LINE = ((0.36, 0.070), (0.19, 0.088), (0.00, 0.078), (-0.16, 0.050), (-0.32, 0.022))
+BACK_COLOUR = np.array([0.08, 0.22, 0.42])
 
 
 def remove_fins(obj):
@@ -164,6 +184,8 @@ def remove_fins(obj):
     cut |= x < -0.322
     # The pelvics lie against the belly, partly inside its side view.
     cut |= (x > 0.04) & (x < 0.21) & (z < -0.092) & (thickness_of(obj) < 0.016)
+    # A deep pit low on the right flank goes with them.
+    cut |= (ellipse_distance(co, PIT_CENTRE, PIT_RADII) < 1) & (co[:, 1] < 0)
     if cut.sum() < 1000:
         raise RuntimeError(f"found only {cut.sum()} fin vertices")
     cut_and_fill(obj, cut)
@@ -226,6 +248,26 @@ def fin_atlas(sample_scan):
     return image
 
 
+def paint_bands(colour, point, detail):
+    """The living fish's bright lines along both flanks, wide and unbroken enough to show at its size in the
+    tank, over the scan's scales (`detail`)."""
+    x, z = point[..., 0], point[..., 2]
+    # Narrowing into the tail stalk, and beginning behind the eye.
+    taper = 0.55 + 0.45 * smoothstep(-0.31, -0.14, x)
+    begun = 1 - smoothstep(0.34, 0.39, x)
+    wobble = 0.0025 * value_noise(point, 0.012)
+
+    xs, zs = zip(*BACK_LINE[::-1])
+    back = smoothstep(-0.004, 0.006, z - np.interp(x, xs, zs) + wobble) * begun
+    colour = mix(colour, BACK_COLOUR * detail[..., None], 0.7 * back)
+    for line, half, paint in BANDS:
+        xs, zs = zip(*line[::-1])
+        distance = np.abs(z - np.interp(x, xs, zs) + wobble)
+        amount = begun * (1 - smoothstep(half * taper - 0.006, half * taper + 0.005, distance))
+        colour = mix(colour, np.array(paint) * detail[..., None], 0.88 * amount)
+    return colour
+
+
 def repaint(obj, images):
     """Cleans the baked maps: bruises and scratches gone, the belly silvery pink, the flank bluer."""
     base = read_image(images["basecolor"])
@@ -269,10 +311,13 @@ def repaint(obj, images):
     grey = (colour @ LUMINANCE)[..., None]
     colour = mix(colour, mix(grey * np.array([1.08, 0.95, 0.97]), colour, np.full(x.shape, 0.55)), head)
 
-    # The flank: the blue clearer, the yellow lines kept olive.
-    bluish = smoothstep(0.02, 0.10, colour[..., 2] - colour[..., 0])
-    colour = mix(colour, colour * np.array([0.86, 1.0, 1.14]), bluish)
-    colour = mix(colour, colour * np.array([0.92, 0.95, 1.0]), smoothstep(0.55, 0.9, height))
+    scales = smoothed_in_side_view(point, luminance, covered, sigma=3.0)
+    detail = np.clip((luminance + 0.04) / (scales + 0.04), 0.55, 1.45) * (1 + 0.14 * value_noise(point, 0.006))
+    colour = paint_bands(colour, point, detail)
+    # Where the anal fin was cut off, the filled belly is ragged and dark.
+    seam = (1 - smoothstep(0.006, 0.02, np.abs(z - bottom))) * smoothstep(-0.25, -0.22, x) * (1 - smoothstep(-0.05, -0.02, x))
+    colour = mix(colour, np.array([0.80, 0.74, 0.73]) * (1 + 0.06 * grain)[..., None], 0.85 * seam)
+    normal[..., :3] = mix(normal[..., :3], flat, seam)
 
     # The pectoral's black axil, at the top of its root.
     axil = 1 - smoothstep(0.3, 1.3, ellipse_distance(point, (0.271, -0.019), (0.007, 0.011)))
@@ -302,6 +347,14 @@ def repaint(obj, images):
 
 
 # --- new fins --------------------------------------------------------------------------------------
+
+
+def base_colour_image(material):
+    """The scan's photograph on `material`, followed from its output: baking has rewired it to show only its base
+    colour, as emission."""
+    output = next(n for n in material.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output)
+    emission = output.inputs["Surface"].links[0].from_node
+    return emission.inputs["Color"].links[0].from_node.image
 
 
 def median_fin_material(image):
@@ -373,15 +426,12 @@ def main():
     decimate_to(body, WORKING_TRIANGLES)
     remove_fins(body)
     decimate_to(body, BODY_TRIANGLES)
+    close_holes(body)
     # A fixed thread count: with other bakes running, Cycles has deadlocked on this Mac.
     bpy.context.scene.render.threads_mode = "FIXED"
     bpy.context.scene.render.threads = 4
     bake_to(high, body, TEXTURE_SIZE, OUT_DIR)
-    # Baking rewired the scan's materials; its photograph is still in their image nodes.
-    photograph = next(
-        node.image for slot in high.material_slots if slot.material.name != CHART_MATERIAL
-        for node in slot.material.node_tree.nodes if node.type == "TEX_IMAGE"
-    )
+    photograph = base_colour_image(next(s.material for s in high.material_slots if s.material.name != CHART_MATERIAL))
     photograph.scale(4096, 4096)
     atlas = fin_atlas(skin_sampler(high, read_image(photograph)))
     bpy.data.batch_remove([high])
@@ -397,8 +447,7 @@ def main():
     iris = eye_image("fusilier_eye", EYE_STOPS, EYE_COLOURS, size=128)
     eyes = add_eyes(body, "fusilier_eyes", EYES, EYE_RADIUS, EYE_DOME, iris, rings=7, segments=32, socket_cuts=1)
     repaint(body, images)
-    straighten(body)
-    straighten(eyes)
+    straighten(body, eyes)
     taper_stalk(body, *TAPER, TAPER_HEIGHT)
 
     co = positions(body)

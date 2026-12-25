@@ -85,6 +85,8 @@ const PECTORAL_RAYS_GONE = 0.35;
 /** How much of a ray the whole faded fan shows: more than a ray's mean, or the small fin would all but vanish. */
 const PECTORAL_RAY_MEAN = 0.55;
 const PECTORAL_ROOT_OPACITY = 0.95;
+/** Width of the fade along a median fin's edges. */
+const EDGE_FADE_PIXELS = 1.3;
 /** How the pelvic fins of a part named `_pelvic` give way to the water: sweep at the tip, in body lengths. */
 const PELVIC_SWAY = 0.022;
 /**
@@ -333,7 +335,7 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species, water:
     aoMap: source.aoMap,
     roughness: source.roughness,
     side: source.side,
-    clearcoat: 0.55,
+    clearcoat: species.skin.clearcoat ?? 0.55,
     clearcoatRoughness: 0.18,
     iridescence: species.skin.iridescence,
     iridescenceIOR: 1.33,
@@ -368,10 +370,15 @@ export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THR
 }
 
 /**
- * The pectorals, and the median fins of a fish with see-through ones: a clear membrane on soft rays. They are
- * blended, so they write no depth and no motion vectors.
+ * The pectorals, and with `median` the median fins of a fish with see-through ones: a clear membrane on soft rays.
+ * They are blended, so they write no depth and no motion vectors.
  */
-function createPectoral(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+function createClearFin(
+  source: THREE.MeshStandardMaterial,
+  species: Species,
+  water: WaterTint,
+  median: boolean,
+): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
   const material = new THREE.MeshSSSNodeMaterial({
     roughness: 0.6,
@@ -381,9 +388,9 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
     // Each fin is a single sheet, so drawing its back and then its front would only draw it twice.
     forceSinglePass: true,
   });
-  // On a pectoral the red mask runs from the root to the rim, and u runs across the fan.
+  // The red mask runs from the root to the rim, and u runs across the fan.
   const outward = masks.r;
-  const look = species.pectoral;
+  const look = (median && species.medianFin) || species.pectoral;
   const across = uv().x.mul(look.rays);
   // Rays only a few pixels apart would break into dashes, so they fade to the fan's mean as they close up.
   const fine = smoothstep(PECTORAL_RAYS_SHARP, PECTORAL_RAYS_GONE, fwidth(across));
@@ -399,16 +406,20 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   // The membrane clears toward the rim; the rays stay, and end softly.
   const membrane = mix(float(2.5 * look.membraneOpacity), float(look.membraneOpacity), smoothstep(0.1, 0.8, outward));
   const fan = mix(membrane, float(look.rayOpacity), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
-  const solid = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
-  let opacity: THREE.Node<'float'> = solid;
+  let opacity: THREE.Node<'float'> = mix(fan, float(look.rootOpacity ?? PECTORAL_ROOT_OPACITY), root);
   if (look.rootSoftness > 0) {
     // No straight cut where the fin leaves the flank, nor along its outer rays near there.
     const fromSide = min(uv().x, uv().x.oneMinus()).add(outward);
     opacity = opacity.mul(smoothstep(0, look.rootSoftness, outward)).mul(smoothstep(0, look.rootSoftness, fromSide));
   }
-  // A median fin drawn this way (no pectoral mask) is as dense as two of a pectoral's membranes, and its root
-  // is in the body, so it needs no softening.
-  material.opacityNode = mix(solid.oneMinus().pow(2).oneMinus(), opacity, masks.b);
+  if (median) {
+    // Drawn after the temporal resolve, so nothing else smooths its edges: each fades over about a pixel. Alpha is
+    // the distance to the nearer side edge; the rim is where the red mask reaches 1.
+    const overPixel = (distance: THREE.Node<'float'>) =>
+      smoothstep(0, fwidth(distance).mul(EDGE_FADE_PIXELS).max(1e-5), distance);
+    opacity = opacity.mul(overPixel(masks.a)).mul(overPixel(outward.oneMinus()));
+  }
+  material.opacityNode = opacity;
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
@@ -461,7 +472,7 @@ export function createFishMaterial(
     case 'eye':
       return createEye(source, species, water);
     case 'fin':
-      return createPectoral(source, species, water);
+      return createClearFin(source, species, water, source.name.endsWith('_median_fin'));
     case 'pelvic':
     case 'streamer':
       return createLoneFin(source, species, water, kind);
