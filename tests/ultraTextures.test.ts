@@ -141,7 +141,7 @@ describe('the files listed', () => {
   });
 
   it('names only models the game loads', () => {
-    const models = ['gravel', 'volcano', 'chest', 'ruin', 'tiki', 'reef', 'snail', 'batstar', ...Object.values(SPECIES).flatMap((one) => one.asset ?? [])];
+    const models = ['gravel', 'volcano', 'chest', 'ruin', 'tiki', 'reef', 'snail', 'batstar', ...Object.values(SPECIES).map((one) => one.asset)];
     for (const one of ULTRA_TEXTURES) expect(models).toContain(one.model);
   });
 });

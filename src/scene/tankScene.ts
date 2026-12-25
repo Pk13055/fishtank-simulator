@@ -7,7 +7,7 @@ import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
-import { rosterOf, type Species, type SpeciesName } from '../fish/species';
+import { rosterOf, SPECIES, type SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
@@ -81,8 +81,6 @@ const CRAWLER_SEED = 3;
  * only the textures are shared.
  */
 export type Models = PropModels & CrawlerModels & {
-  /** The species in the tank, and each one's model. */
-  cast: Record<SpeciesName, Species>;
   fish: Record<SpeciesName, THREE.Group>;
   reef: THREE.Group;
   leaves: LeafTextures;
@@ -190,10 +188,9 @@ export function createTankScene(ctx: {
   const waterTint = createWaterTint(d);
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
-  const { cast } = ctx.models;
-  const roster = rosterOf(cast);
+  const roster = rosterOf(SPECIES);
   const fish = roster.schools.map(({ name, first }) =>
-    createFishMesh(ctx.models.fish[name], cast[name], cast[name].count, waterTint, first));
+    createFishMesh(ctx.models.fish[name], SPECIES[name], SPECIES[name].count, waterTint, first));
   const fishObjects = fish.map(({ object }) => object);
   const gravelParts = readGravelModel(ctx.models.gravel);
   const propParts = readPropModels(ctx.models);
