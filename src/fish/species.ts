@@ -172,7 +172,7 @@ export const SPECIES = {
   },
   // Red naped wrasse: forages low, rowing, with darts of the tail.
   wrasse: {
-    asset: null,
+    asset: 'wrasse',
     count: 1,
     spec: {
       length: 0.11, height: 0.036, cruise: 0.05, maxTurn: 2.2, depthBand: [0.06, 0.24], style: 'forage',
@@ -181,7 +181,9 @@ export const SPECIES = {
       cursor: { manner: 'hide', keep: 0.24, notice: 0.35, startled: 0.18 },
     },
     wave: { amplitude: 0.07, waves: 0.8, beatsPerMetre: 13, glide: 0.92, curve: 0.45, bank: 0.12, swing: 0.055, fan: 0.024 },
-    ...UNPAINTED,
+    skin: { saturation: 1.05, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0.1 },
+    // Clear, or the fan lies over the scales as an orange patch.
+    pectoral: { root: [0.4, 0.07, 0.015], rootShare: 0.4, rootEnd: 0.14, rootSoftness: 0.45, rays: 10, rayOpacity: 0.42, membraneOpacity: 0.06 },
   },
   // Luna lionfish: hangs, slow and proud, barely moving.
   lionfish: {

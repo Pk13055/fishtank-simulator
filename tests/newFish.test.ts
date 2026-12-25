@@ -7,7 +7,8 @@ const CAPS = {
   cardinalfish: { full: 6000, light: 1500, bytes: 1_500_000 },
   fusilier: { full: 18_000, light: 5000, bytes: 3_000_000 },
   puffer: { full: 14_000, light: 4000, bytes: 2_500_000 },
-} satisfies Record<'cardinalfish' | 'fusilier' | 'puffer', { full: number; light: number; bytes: number }>;
+  wrasse: { full: 18_000, light: 5000, bytes: 2_500_000 },
+} satisfies Record<'cardinalfish' | 'fusilier' | 'puffer' | 'wrasse', { full: number; light: number; bytes: number }>;
 
 type Gltf = {
   nodes: { name: string; mesh?: number }[];
