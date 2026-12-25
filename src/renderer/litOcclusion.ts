@@ -27,7 +27,7 @@ export function litOcclusion(
 ): GTAONode {
   const gtao = ao(depth, normal, camera);
   // `GTAONode` has no hook for this. Its `setup` makes `_ao` and sets the material's shader from it, so both are
-  // changed after it; three.js is pinned, and `a test holds it.
+  // changed after it; three.js is pinned, and a test holds it.
   const inner = gtao as unknown as {
     setup(builder: THREE.NodeBuilder): unknown;
     _ao: () => THREE.Node<'vec4'>;

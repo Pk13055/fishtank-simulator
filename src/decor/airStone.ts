@@ -23,7 +23,6 @@ const PROFILE = [
  * sources at their tops.
  */
 export function createAirStones(d: TankDims, placements: readonly Placement[], stones: readonly BubbleSource[]): THREE.Group {
-  if (stones.length === 0) return new THREE.Group();
   const pucks: THREE.BufferGeometry[] = [];
   const lines: THREE.BufferGeometry[] = [];
   for (const { x, y, z } of stones) {

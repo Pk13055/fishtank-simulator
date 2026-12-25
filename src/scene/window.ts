@@ -71,7 +71,9 @@ const STREAKS_PER_METRE = 9;
  */
 /** To just above the water, which is as high as the pane. */
 const PANE_TOP = TANK.waterHeight + 0.01;
-export const PANE_AREA = { from: [-0.66, -0.01], size: [1.32, PANE_TOP + 0.01], texelsPerUnit: 32 * WAVINESS_PER_METRE } as const;
+/** The pane is baked a little past its edges, by this much on each side. */
+const PANE_MARGIN = 0.01;
+export const PANE_AREA = { from: [-TANK.width / 2 - PANE_MARGIN, -PANE_MARGIN], size: [TANK.width + 2 * PANE_MARGIN, PANE_TOP + PANE_MARGIN], texelsPerUnit: 32 * WAVINESS_PER_METRE } as const;
 const STREAK_AREA = { from: [-30, -16], size: [60, 32], texelsPerUnit: 24 } as const;
 /** Speeds of the two shimmer waves, in radians per second. */
 const SHIMMER_RATES = [0.7, -0.53] as const;

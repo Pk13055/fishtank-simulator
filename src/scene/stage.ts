@@ -283,8 +283,8 @@ export function createStage(ctx: {
   }
 
   /**
-   * The tank as `ultra` draws it or not, run up to the frozen time if there is one, with its shaders compiled. It sizes the canvas
-   * and filters the textures for itself, which `useShown` puts right if another stays.
+   * The tank as `ultra` draws it or not, run up to the frozen time if there is one, with its shaders compiled.
+   * It sizes the canvas and filters the textures for itself, which `useShown` puts right if another stays.
    */
   async function buildTank(ultra: boolean, fetched: Fetched | undefined): Promise<Shown> {
     preparing(0);
