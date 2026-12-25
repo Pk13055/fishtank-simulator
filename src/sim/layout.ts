@@ -1,7 +1,7 @@
 import type { TankSize } from './settings';
 import { tankDims, type TankDims } from './tank';
 
-export type DecorId = 'volcano' | 'tiki' | 'chest' | 'hut' | 'plant';
+export type DecorId = 'volcano' | 'tiki' | 'chest' | 'ruin' | 'plant';
 
 /** What grows in a clump: a tall ribbon grass, a feathery green *Caulerpa*, or a low, finely branched red alga. */
 export type PlantSpecies = 'eelgrass' | 'feather' | 'red';
@@ -28,7 +28,7 @@ const SPOTS: readonly Spot[] = [
   { id: 'volcano', x: -0.42, z: -0.35, rotY: 0, height: 0.33, radius: 0.21, minSize: 60 },
   { id: 'tiki', x: 0.55, z: -0.28, rotY: -0.38, height: 0.19, radius: 0.065, minSize: 60 },
   { id: 'chest', x: 0.1, z: 0.12, rotY: 0.4, height: 0.085, radius: 0.065, minSize: 60 },
-  { id: 'hut', x: 0.16, z: -0.55, rotY: -0.3, height: 0.215, radius: 0.13, minSize: 95 },
+  { id: 'ruin', x: 0.18, z: -0.557, rotY: -0.3, height: 0.24, radius: 0.137, minSize: 95 },
 ];
 
 /**

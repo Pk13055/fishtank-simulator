@@ -14,9 +14,9 @@ test.each([60, 95, 130] as const)('decor stays inside the %i cm tank and never o
   }
 });
 
-test('the hut and extra plants arrive with bigger tanks', () => {
+test('the ruin and extra plants arrive with bigger tanks', () => {
   const ids = (s: TankSize) => layoutDecor(s).map(i => i.id);
-  expect(ids(60)).not.toContain('hut'); expect(ids(130)).toContain('hut');
+  expect(ids(60)).not.toContain('ruin'); expect(ids(130)).toContain('ruin');
   expect(ids(130).filter(i => i === 'plant').length).toBeGreaterThan(ids(60).filter(i => i === 'plant').length);
 });
 
