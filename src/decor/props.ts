@@ -60,11 +60,12 @@ export function createProps(
 
   stand('volcano', () => [scannedMesh(parts.volcano.mesh, volcano.material), volcano.haze]);
   stand('chest', () => {
-    const wood = createScannedMaterial(parts.chest, { brightness: 2.1, algae: 0.25, silt: 0.25 });
-    // The blue of the chest's data map is its iron and brass, which the wood's brightening would turn white.
+    const wood = createScannedMaterial(parts.chest, { brightness: 2.5, algae: 0.25, silt: 0.25 });
+    // The blue of the chest's data map is its iron and brass: brightened a little less than the wood, and only
+    // partly metal, so that it shows under the lamp as worn iron and not as black straps.
     const metal = texture(parts.chest.data).b;
-    wood.metalnessNode = metal.mul(0.35);
-    wood.colorNode = (wood.colorNode as THREE.Node<'vec3'>).mul(mix(float(1), float(0.3), metal));
+    wood.metalnessNode = metal.mul(0.2);
+    wood.colorNode = (wood.colorNode as THREE.Node<'vec3'>).mul(mix(float(1), float(0.75), metal));
     return [scannedMesh(parts.chest.mesh, wood), scannedMesh(parts.gold, createGold())];
   });
   stand('ruin', () => [scannedMesh(parts.ruin.mesh, createScannedMaterial(parts.ruin, { brightness: 2.1, algae: 0.4, silt: 0.6 }))]);

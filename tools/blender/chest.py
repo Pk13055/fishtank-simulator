@@ -28,7 +28,7 @@ LID_OPEN = math.radians(-105)
 SEED = 5
 COINS = 100
 # Coins spilled over the front onto the gravel, in the scan's metres.
-SPILLED = ((-0.3, -0.34), (-0.19, -0.39), (-0.22, -0.31), (0.12, -0.36), (0.2, -0.33), (-0.12, -0.3), (0.34, -0.3))
+SPILLED = ((-0.34, -0.4), (-0.21, -0.47), (-0.24, -0.38), (0.12, -0.44), (0.21, -0.39), (-0.11, -0.37), (0.38, -0.37))
 
 
 def open_chest(source):
@@ -75,7 +75,8 @@ def gold_heap(random):
         bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=random.uniform(0.034, 0.042), depth=0.011)
         coin = bpy.context.object
         tilt = Euler((random.uniform(-0.25, 0.25), random.uniform(-0.25, 0.25), random.uniform(0, 6.3)))
-        coin.data.transform(Matrix.LocRotScale((x, y, random.uniform(0.02, 0.035)), tilt, None))
+        # On the pebbles about the chest's foot, not under them.
+        coin.data.transform(Matrix.LocRotScale((x, y, random.uniform(0.115, 0.13)), tilt, None))
         parts.append(coin)
     gold = scenery.join(parts)
     gold.name = "chest_gold"
