@@ -19,10 +19,11 @@ function hash(i: number, j: number): number {
   return ((Math.imul(h ^ (h >>> 13), 1274126177) >>> 0) / 4294967296) * 2 - 1;
 }
 
+const ease = (t: number) => t * t * (3 - 2 * t);
+
 /** Smooth noise, -1 to 1, with features about 1 across. */
 function noise(x: number, z: number): number {
   const i = Math.floor(x), j = Math.floor(z);
-  const ease = (t: number) => t * t * (3 - 2 * t);
   const u = ease(x - i), v = ease(z - j);
   const low = hash(i, j) + (hash(i + 1, j) - hash(i, j)) * u;
   const high = hash(i, j + 1) + (hash(i + 1, j + 1) - hash(i, j + 1)) * u;
