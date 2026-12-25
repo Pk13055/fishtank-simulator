@@ -159,7 +159,10 @@ test.each([60, 95, 130] as const)('the reef of the %i cm tank keeps clear of gla
         for (let i = 0; i <= 8; i++) {
           const out = i === 0 ? 0 : p.radius / 2, angle = (i / 8) * Math.PI * 2;
           const x = p.x + Math.cos(angle) * out, z = p.z + Math.sin(angle) * out;
-          expect(isInStone(q, d, x, groundHeight(x, z, d) + 0.004, z), `${name} in ${q.id}`).toBe(false);
+          // At the gravel, and at its own foot where it grows up on a rock.
+          for (const lift of [0, 'lift' in p ? p.lift : 0]) {
+            expect(isInStone(q, d, x, groundHeight(x, z, d) + lift + 0.004, z), `${name} in ${q.id}`).toBe(false);
+          }
         }
       } else if (q.id === 'plant') {
         // Coral and leaves mingle; only the stems' core needs floor of its own.
@@ -188,6 +191,20 @@ test.each([60, 95, 130] as const)('corals of the %i cm tank crowd only their own
       const beside = apart(a, b) / (a.radius + b.radius);
       const above = Math.abs(a.lift - b.lift) / Math.min(a.height, b.height);
       expect(beside + above).toBeGreaterThan(0.45);
+    }
+  }
+});
+
+/** The massive corals, round as domes, which would swallow a smaller coral set into them. */
+const DOMES = ['brain', 'star'];
+
+test.each([60, 95, 130] as const)('no dome of the %i cm reef swallows another coral', (size) => {
+  const d = tankDims(size), reef = layoutReef(size);
+  for (const dome of reef.filter((p) => DOMES.includes(p.model))) {
+    for (const p of reef) {
+      if (p === dome) continue;
+      const above = groundHeight(p.x, p.z, d) + p.lift >= groundHeight(dome.x, dome.z, d) + dome.lift + dome.height;
+      expect(above || apart(p, dome) >= dome.radius, `${p.model} at ${p.x}, ${p.z} in the ${dome.model} at ${dome.x}, ${dome.z}`).toBe(true);
     }
   }
 });
@@ -340,7 +357,7 @@ test.each([60, 95, 130] as const)('plants in the %i cm tank leave the window, bu
     const onPane = (camera.z + d.depth / 2) / (camera.z - p.z);
     const left = (p.x - p.radius) * onPane, right = (p.x + p.radius) * onPane;
     const top = camera.y + (p.height - camera.y) * onPane;
-    if (right > -0.22 * d.width && left < -0.02 * d.width) expect(top).toBeLessThan(0.44 * d.height);
+    if (right > -0.15 * d.width && left < 0.06 * d.width) expect(top).toBeLessThan(0.44 * d.height);
     for (const s of columns) {
       expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(p.radius + s.spread * (1 + SWAY_SHARE) + SMALL_WOBBLE);
     }
