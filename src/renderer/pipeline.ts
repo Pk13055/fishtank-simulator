@@ -3,7 +3,6 @@
 // of their own) and the things that move without motion vectors, and a very gentle bloom.
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
-import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import {
@@ -33,6 +32,7 @@ import { tankScale } from '../sim/tank';
 import { LAYER_BED, LAYER_LIGHT_DETAIL, LAYER_MIRRORED } from '../water/mirrors';
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
+import { createLitFlag, litOcclusion } from './litOcclusion';
 import { LAYER_UNRESOLVED, unresolvedPass } from './unresolvedPass';
 
 /** Ambient occlusion: how far (metres) it looks, how deep an occluder may be, and its strength. */
@@ -82,7 +82,8 @@ export function createPipeline(
   const prePass = pass(scene, camera, { type: THREE.UnsignedByteType });
   prePass.name = 'Pre-pass';
   prePass.transparent = false;
-  prePass.setMRT(mrt({ output: packNormalToRGB(normalView), velocity }));
+  // Beside each normal, whether occlusion is wanted there.
+  prePass.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), createLitFlag()), velocity }));
   prePass.setResolutionScale(quality.sceneScale);
   const velocityTexture = prePass.getTexture('velocity');
   velocityTexture.type = THREE.HalfFloatType;
@@ -105,7 +106,7 @@ export function createPipeline(
   let occlusion: THREE.Node<'float'> | null = null;
   if (quality.aoScale > 0) {
     const normalAt = sample((at) => unpackRGBToNormal(normals.sample(at).rgb));
-    const gtao = ao(depth, normalAt, camera);
+    const gtao = litOcclusion(depth, normalAt, camera, normals);
     gtao.resolutionScale = quality.aoScale;
     gtao.samples.value = quality.aoSamples;
     gtao.radius.value = AO_RADIUS;
