@@ -1,7 +1,9 @@
 import type { TankSize } from './settings';
-import { tankDims, type TankDims } from './tank';
+import { tankDims, tankScale, type TankDims } from './tank';
 
-export type DecorId = 'volcano' | 'tiki' | 'chest' | 'hut' | 'plant' | 'coral';
+export type DecorId = 'volcano' | 'tiki' | 'chest' | 'ruin' | 'plant' | 'coral';
+/** A piece of decor that stands as one model. */
+export type PropId = Exclude<DecorId, 'plant' | 'coral'>;
 
 /** What grows in a clump: a tall ribbon grass, a feathery green *Caulerpa*, or a low, finely branched red alga. */
 export type PlantSpecies = 'eelgrass' | 'feather' | 'red';
@@ -28,29 +30,43 @@ const SPOTS: readonly Spot[] = [
   { id: 'volcano', x: -0.42, z: -0.35, rotY: 0, height: 0.33, radius: 0.21, minSize: 60 },
   { id: 'tiki', x: 0.55, z: -0.28, rotY: -0.38, height: 0.19, radius: 0.065, minSize: 60 },
   { id: 'chest', x: 0.1, z: 0.12, rotY: 0.4, height: 0.085, radius: 0.065, minSize: 60 },
-  { id: 'hut', x: 0.16, z: -0.55, rotY: -0.3, height: 0.215, radius: 0.13, minSize: 95 },
+  { id: 'ruin', x: 0.18, z: -0.48, rotY: -0.3, height: 0.24, radius: 0.137, minSize: 95 },
 ];
 
 /**
- * The plant clumps: thickest in the back corners and beside decor, clear of the window's middle, the bubble
- * columns and the open front gravel. A clump's cylinder holds all its leaves at rest.
+ * The plant clumps, in uneven groups among the props, which they may touch and reach over where the stone leaves
+ * room. They keep the steps, the arch, the tiki's face, the chest's mouth, the window's middle, the front middle
+ * and the bubble columns clear, and leave floor by the volcano's right-front foot and between the staircase and
+ * the tiki. A clump's cylinder holds all its leaves at rest.
  */
 const PLANT_SPOTS: readonly Spot[] = [
-  { id: 'plant', plant: 'eelgrass', x: 0.897, z: -0.789, rotY: 0, height: 0.55, radius: 0.064, minSize: 60 },
-  { id: 'plant', plant: 'eelgrass', x: -0.892, z: -0.371, rotY: 0, height: 0.5, radius: 0.066, minSize: 60 },
-  { id: 'plant', plant: 'feather', x: 0.885, z: 0.057, rotY: 0, height: 0.27, radius: 0.07, minSize: 60 },
-  { id: 'plant', plant: 'feather', x: -0.885, z: 0.043, rotY: 0, height: 0.24, radius: 0.068, minSize: 60 },
-  { id: 'plant', plant: 'red', x: -0.854, z: 0.443, rotY: 0, height: 0.11, radius: 0.062, minSize: 60 },
-  { id: 'plant', plant: 'red', x: 0.729, z: -0.463, rotY: 0, height: 0.13, radius: 0.055, minSize: 60 },
-  { id: 'plant', plant: 'feather', x: 0.717, z: -0.831, rotY: 0, height: 0.34, radius: 0.05, minSize: 95 },
-  { id: 'plant', plant: 'eelgrass', x: 0.905, z: -0.337, rotY: 0, height: 0.43, radius: 0.058, minSize: 95 },
-  { id: 'plant', plant: 'eelgrass', x: -0.932, z: -0.880, rotY: 0, height: 0.56, radius: 0.04, minSize: 95 },
-  { id: 'plant', plant: 'red', x: 0.885, z: 0.500, rotY: 0, height: 0.1, radius: 0.06, minSize: 95 },
-  { id: 'plant', plant: 'red', x: -0.054, z: -0.863, rotY: 0, height: 0.1, radius: 0.046, minSize: 95 },
-  { id: 'plant', plant: 'eelgrass', x: 0.569, z: -0.857, rotY: 0, height: 0.45, radius: 0.04, minSize: 130 },
-  { id: 'plant', plant: 'red', x: 0.711, z: -0.029, rotY: 0, height: 0.09, radius: 0.046, minSize: 130 },
-  { id: 'plant', plant: 'red', x: 0.346, z: -0.014, rotY: 0, height: 0.085, radius: 0.048, minSize: 130 },
-  { id: 'plant', plant: 'feather', x: -0.843, z: 0.800, rotY: 0, height: 0.17, radius: 0.055, minSize: 130 },
+  // Behind and beside the staircase, seen past and through its arch.
+  { id: 'plant', plant: 'eelgrass', x: 0.200, z: -0.897, rotY: 0, height: 0.44, radius: 0.032, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: 0.438, z: -0.834, rotY: 0, height: 0.5, radius: 0.05, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: -0.018, z: -0.880, rotY: 0, height: 0.3, radius: 0.038, minSize: 95 },
+  // At its flanks, wall foot and steps.
+  { id: 'plant', plant: 'feather', x: 0.031, z: -0.429, rotY: 0, height: 0.17, radius: 0.045, minSize: 60 },
+  { id: 'plant', plant: 'feather', x: 0.385, z: -0.371, rotY: 0, height: 0.18, radius: 0.042, minSize: 95 },
+  { id: 'plant', plant: 'red', x: 0.018, z: -0.194, rotY: 0, height: 0.07, radius: 0.03, minSize: 95 },
+  { id: 'plant', plant: 'red', x: 0.292, z: -0.234, rotY: 0, height: 0.065, radius: 0.03, minSize: 130 },
+  // Behind the chest.
+  { id: 'plant', plant: 'feather', x: -0.054, z: -0.071, rotY: 0, height: 0.12, radius: 0.035, minSize: 130 },
+  // At the tiki's back and foot.
+  { id: 'plant', plant: 'eelgrass', x: 0.592, z: -0.543, rotY: 0, height: 0.36, radius: 0.04, minSize: 60 },
+  { id: 'plant', plant: 'feather', x: 0.662, z: -0.243, rotY: 0, height: 0.15, radius: 0.038, minSize: 95 },
+  { id: 'plant', plant: 'red', x: 0.623, z: -0.063, rotY: 0, height: 0.075, radius: 0.032, minSize: 60 },
+  // Round the volcano's foot and behind it.
+  { id: 'plant', plant: 'feather', x: -0.785, z: -0.129, rotY: 0, height: 0.2, radius: 0.055, minSize: 60 },
+  { id: 'plant', plant: 'red', x: -0.669, z: 0.100, rotY: 0, height: 0.095, radius: 0.045, minSize: 60 },
+  { id: 'plant', plant: 'red', x: -0.831, z: 0.214, rotY: 0, height: 0.075, radius: 0.038, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: -0.769, z: -0.771, rotY: 0, height: 0.48, radius: 0.055, minSize: 95 },
+  { id: 'plant', plant: 'eelgrass', x: -0.146, z: -0.886, rotY: 0, height: 0.27, radius: 0.035, minSize: 130 },
+  // Thinner than before at the sides and back corners.
+  { id: 'plant', plant: 'eelgrass', x: 0.892, z: -0.300, rotY: 0, height: 0.55, radius: 0.06, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: -0.900, z: -0.371, rotY: 0, height: 0.5, radius: 0.056, minSize: 60 },
+  { id: 'plant', plant: 'feather', x: 0.885, z: 0.057, rotY: 0, height: 0.25, radius: 0.058, minSize: 95 },
+  { id: 'plant', plant: 'feather', x: -0.885, z: 0.429, rotY: 0, height: 0.18, radius: 0.05, minSize: 130 },
+  { id: 'plant', plant: 'red', x: 0.869, z: 0.500, rotY: 0, height: 0.095, radius: 0.05, minSize: 130 },
 ];
 
 /**
@@ -131,46 +147,58 @@ const VOLCANO_MOUND = 0;
 const TIKI_MOUND = 1;
 
 const ROCK_SPOTS: readonly (ReefSpot<RockModel> & { mound: number; height: number })[] = [
-  { model: 'rock_a', mound: VOLCANO_MOUND, x: -0.618, z: 0.251, rotY: 0.6, radius: 0.095, height: 0.15, minSize: 60 },
-  { model: 'rock_b', mound: VOLCANO_MOUND, x: -0.434, z: 0.309, rotY: 2.3, radius: 0.055, height: 0.085, minSize: 60 },
-  { model: 'rock_c', mound: VOLCANO_MOUND, x: -0.685, z: 0.257, rotY: 4.0, radius: 0.05, height: 0.085, minSize: 95 },
-  { model: 'rock_b', mound: TIKI_MOUND, x: 0.523, z: 0.214, rotY: 5.1, radius: 0.075, height: 0.14, minSize: 60 },
-  { model: 'rock_c', mound: TIKI_MOUND, x: 0.415, z: 0.343, rotY: 1.4, radius: 0.05, height: 0.075, minSize: 60 },
-  { model: 'rock_a', mound: TIKI_MOUND, x: 0.665, z: 0.283, rotY: 3.2, radius: 0.065, height: 0.09, minSize: 95 },
+  { model: 'rock_a', mound: VOLCANO_MOUND, x: -0.180, z: 0.086, rotY: 0.6, radius: 0.085, height: 0.1, minSize: 60 },
+  { model: 'rock_b', mound: VOLCANO_MOUND, x: -0.162, z: 0.171, rotY: 2.3, radius: 0.055, height: 0.055, minSize: 60 },
+  { model: 'rock_c', mound: VOLCANO_MOUND, x: -0.323, z: 0.214, rotY: 4.0, radius: 0.055, height: 0.055, minSize: 95 },
+  { model: 'rock_b', mound: TIKI_MOUND, x: 0.469, z: 0.171, rotY: 5.1, radius: 0.075, height: 0.065, minSize: 60 },
+  { model: 'rock_c', mound: TIKI_MOUND, x: 0.403, z: 0.314, rotY: 1.4, radius: 0.045, height: 0.038, minSize: 60 },
+  { model: 'rock_a', mound: TIKI_MOUND, x: 0.682, z: 0.189, rotY: 3.2, radius: 0.076, height: 0.078, minSize: 60 },
 ];
 
 /**
- * The corals of the 130 cm tank: two mounds, the branching and table corals on top of the rock, domes and the
- * clam bedded about its foot, and a few pieces on their own. The back corners, the front middle and the places
- * of the decor, plants and air stones are left free.
+ * The corals of the 130 cm tank: a mound at the volcano's right-front foot and one between the staircase and the
+ * tiki, table and branching corals on the rock, domes and the clam bedded about its foot; low pieces behind the
+ * chest and at the foot of the steps link the two. Nothing hides the steps, the arch, the chest or the tiki's face.
  */
 const REEF_SPOTS: readonly (ReefSpot<ReefModel> & { mound: number | null; tilt: number; tint: number })[] = [
-  // Against the volcano's foot.
-  { model: 'brain', mound: VOLCANO_MOUND, x: -0.658, z: 0.400, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.064, minSize: 60 },
-  { model: 'table', mound: VOLCANO_MOUND, x: -0.612, z: 0.223, rotY: -0.3, tilt: 0.14, tint: 0.2, radius: 0.072, minSize: 60 },
-  { model: 'staghorn', mound: VOLCANO_MOUND, x: -0.534, z: 0.243, rotY: 0.2, tilt: -0.06, tint: 0.3, radius: 0.046, minSize: 60 },
-  { model: 'bush', mound: VOLCANO_MOUND, x: -0.477, z: 0.286, rotY: 0.9, tilt: 0.1, tint: 0.55, radius: 0.05, minSize: 60 },
-  { model: 'cauliflower', mound: VOLCANO_MOUND, x: -0.557, z: 0.386, rotY: 3.4, tilt: 0.18, tint: 0.25, radius: 0.04, minSize: 60 },
-  { model: 'star', mound: VOLCANO_MOUND, x: -0.415, z: 0.414, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.04, minSize: 60 },
-  { model: 'finger', mound: VOLCANO_MOUND, x: -0.508, z: 0.409, rotY: 1.2, tilt: 0.15, tint: 0.15, radius: 0.03, minSize: 60 },
-  { model: 'leaf', mound: VOLCANO_MOUND, x: -0.723, z: 0.257, rotY: -0.5, tilt: -0.12, tint: 0.2, radius: 0.036, minSize: 95 },
-  { model: 'lobe', mound: VOLCANO_MOUND, x: -0.385, z: 0.3, rotY: 1.9, tilt: 0.12, tint: 0.3, radius: 0.028, minSize: 95 },
-  // Between the ruin and the tiki.
-  { model: 'clam', mound: TIKI_MOUND, x: 0.515, z: 0.4, rotY: -0.3, tilt: -0.05, tint: 0.3, radius: 0.056, minSize: 60 },
-  { model: 'brain', mound: TIKI_MOUND, x: 0.692, z: 0.357, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.052, minSize: 60 },
-  { model: 'table', mound: TIKI_MOUND, x: 0.526, z: 0.200, rotY: 2.2, tilt: 0.16, tint: 0.6, radius: 0.068, minSize: 95 },
-  { model: 'bush', mound: TIKI_MOUND, x: 0.608, z: 0.229, rotY: 2.6, tilt: -0.08, tint: 0.1, radius: 0.048, minSize: 95 },
-  { model: 'staghorn', mound: TIKI_MOUND, x: 0.452, z: 0.154, rotY: 3.3, tilt: 0.1, tint: 0.8, radius: 0.04, minSize: 60 },
-  { model: 'cauliflower', mound: TIKI_MOUND, x: 0.6, z: 0.357, rotY: 0.8, tilt: 0.14, tint: 0.7, radius: 0.038, minSize: 60 },
-  { model: 'finger', mound: TIKI_MOUND, x: 0.415, z: 0.243, rotY: 2.8, tilt: -0.16, tint: 0.8, radius: 0.028, minSize: 60 },
-  { model: 'star', mound: TIKI_MOUND, x: 0.385, z: 0.429, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.032, minSize: 95 },
-  { model: 'leaf', mound: TIKI_MOUND, x: 0.738, z: 0.257, rotY: 0.25, tilt: 0.14, tint: 0.7, radius: 0.035, minSize: 95 },
-  { model: 'lobe', mound: TIKI_MOUND, x: 0.638, z: 0.143, rotY: 0.3, tilt: -0.1, tint: 0.8, radius: 0.025, minSize: 130 },
-  // On their own: the fan behind, and small growth about the foot of the ruin.
-  { model: 'fan', mound: null, x: 0.429, z: -0.846, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.05, minSize: 60 },
-  { model: 'staghorn', mound: null, x: 0.505, z: -0.581, rotY: 1.6, tilt: 0.07, tint: 0.3, radius: 0.035, minSize: 95 },
-  { model: 'cauliflower', mound: null, x: -0.067, z: -0.068, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.039, minSize: 60 },
-  { model: 'lobe', mound: null, x: 0.014, z: -0.092, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.027, minSize: 130 },
+  // At the volcano's foot.
+  { model: 'table', mound: VOLCANO_MOUND, x: -0.188, z: 0.086, rotY: -0.3, tilt: 0.14, tint: 0.2, radius: 0.07, minSize: 60 },
+  { model: 'staghorn', mound: VOLCANO_MOUND, x: -0.249, z: 0.166, rotY: 0.2, tilt: -0.06, tint: 0.3, radius: 0.044, minSize: 60 },
+  { model: 'bush', mound: VOLCANO_MOUND, x: -0.126, z: 0.109, rotY: 0.9, tilt: 0.1, tint: 0.55, radius: 0.048, minSize: 60 },
+  { model: 'cauliflower', mound: VOLCANO_MOUND, x: -0.197, z: 0.243, rotY: 3.4, tilt: 0.18, tint: 0.25, radius: 0.04, minSize: 60 },
+  { model: 'brain', mound: VOLCANO_MOUND, x: -0.315, z: 0.286, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.058, minSize: 60 },
+  { model: 'star', mound: VOLCANO_MOUND, x: -0.188, z: 0.329, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.036, minSize: 60 },
+  { model: 'finger', mound: VOLCANO_MOUND, x: -0.249, z: 0.357, rotY: 1.2, tilt: 0.15, tint: 0.15, radius: 0.028, minSize: 60 },
+  { model: 'leaf', mound: VOLCANO_MOUND, x: -0.342, z: 0.251, rotY: -0.5, tilt: -0.12, tint: 0.2, radius: 0.034, minSize: 95 },
+  { model: 'lobe', mound: VOLCANO_MOUND, x: -0.102, z: 0.177, rotY: 1.9, tilt: 0.12, tint: 0.3, radius: 0.027, minSize: 95 },
+  // Between the staircase and the tiki, rising to the right of the tiki.
+  { model: 'table', mound: TIKI_MOUND, x: 0.446, z: 0.186, rotY: -0.1, tilt: 0.14, tint: 0.25, radius: 0.058, minSize: 60 },
+  { model: 'clam', mound: TIKI_MOUND, x: 0.492, z: 0.349, rotY: -0.3, tilt: -0.05, tint: 0.3, radius: 0.05, minSize: 60 },
+  { model: 'star', mound: TIKI_MOUND, x: 0.383, z: 0.366, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.03, minSize: 95 },
+  { model: 'finger', mound: TIKI_MOUND, x: 0.363, z: 0.223, rotY: 2.8, tilt: -0.16, tint: 0.8, radius: 0.026, minSize: 60 },
+  { model: 'cauliflower', mound: TIKI_MOUND, x: 0.572, z: 0.309, rotY: 0.8, tilt: 0.14, tint: 0.7, radius: 0.037, minSize: 60 },
+  { model: 'brain', mound: TIKI_MOUND, x: 0.665, z: 0.357, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.05, minSize: 60 },
+  { model: 'bush', mound: TIKI_MOUND, x: 0.680, z: 0.186, rotY: 2.6, tilt: -0.08, tint: 0.1, radius: 0.046, minSize: 60 },
+  { model: 'staghorn', mound: TIKI_MOUND, x: 0.731, z: 0.143, rotY: 3.3, tilt: 0.1, tint: 0.8, radius: 0.036, minSize: 95 },
+  { model: 'leaf', mound: TIKI_MOUND, x: 0.754, z: 0.314, rotY: 0.25, tilt: 0.14, tint: 0.7, radius: 0.033, minSize: 95 },
+  { model: 'lobe', mound: TIKI_MOUND, x: 0.592, z: 0.114, rotY: 0.3, tilt: -0.1, tint: 0.8, radius: 0.025, minSize: 130 },
+  // The fan behind, and the growth that links the mounds behind the chest and before the steps.
+  { model: 'fan', mound: null, x: -0.108, z: -0.557, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.05, minSize: 60 },
+  { model: 'cauliflower', mound: null, x: -0.111, z: -0.160, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.034, minSize: 60 },
+  { model: 'lobe', mound: null, x: -0.037, z: 0.023, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.028, minSize: 95 },
+  { model: 'star', mound: null, x: 0.308, z: -0.006, rotY: 1.3, tilt: 0.08, tint: 0.45, radius: 0.034, minSize: 60 },
+];
+
+/** Patches where only rubble lies, so that the reef thins out into the gravel between the mounds. */
+const RUBBLE_SPOTS: readonly ReefSpot<'rubble'>[] = [
+  { model: 'rubble', x: -0.054, z: -0.114, rotY: 0, radius: 0.05, minSize: 60 },
+  { model: 'rubble', x: 0.031, z: -0.143, rotY: 0, radius: 0.04, minSize: 60 },
+  { model: 'rubble', x: 0.131, z: -0.080, rotY: 0, radius: 0.045, minSize: 60 },
+  { model: 'rubble', x: 0.254, z: -0.029, rotY: 0, radius: 0.06, minSize: 60 },
+  { model: 'rubble', x: 0.331, z: 0.043, rotY: 0, radius: 0.045, minSize: 60 },
+  { model: 'rubble', x: 0.354, z: 0.171, rotY: 0, radius: 0.035, minSize: 60 },
+  { model: 'rubble', x: -0.069, z: 0.086, rotY: 0, radius: 0.045, minSize: 60 },
+  { model: 'rubble', x: -0.092, z: 0.257, rotY: 0, radius: 0.03, minSize: 60 },
 ];
 
 /** A spot of the reef at a tank size: placed and scaled as the decor is. */
@@ -222,6 +250,14 @@ export function layoutReef(size: TankSize): ReefPiece[] {
   });
 }
 
+/** Where rubble lies on its own, besides about the foot of every rock and coral. */
+export function layoutRubble(size: TankSize): Placement[] {
+  return RUBBLE_SPOTS.map((spot) => {
+    const { id, x, z, rotY, radius, scale } = reefPlace(spot, size);
+    return { id, x, z, rotY, radius, height: 0.02 * scale };
+  });
+}
+
 /** The reef as the fish steer round it: every rock and coral, its height taken from the tank floor. */
 export function reefObstacles(pieces: readonly ReefPiece[], rocks: readonly ReefRock[], d: TankDims): Placement[] {
   return [
@@ -239,53 +275,97 @@ export function groundHeight(x: number, z: number, d: TankDims): number {
   return (d.height / tankDims(130).height) * (0.026 + bumps + bank);
 }
 
-/** How a source gurgles: busily, slowly with long lulls, or a single blip now and then. */
-export type BubbleRhythm = 'lively' | 'lazy' | 'blip';
+/** How deep (metres, in the 130 cm tank) each prop stands in the gravel, so that no base floats on its bumps. */
+const SINK: Record<PropId, number> = { volcano: 0.018, chest: 0.007, ruin: 0.01, tiki: 0.008 };
+
+/** Height of the base of the prop at `p`, which the models stand on. */
+export function propBase(p: Placement, d: TankDims): number {
+  return groundHeight(p.x, p.z, d) - SINK[p.id as PropId] * tankScale(d);
+}
+
+/** How a source gurgles: hard and in surges, slowly with long lulls, or a single blip now and then. */
+export type BubbleRhythm = 'vent' | 'lazy' | 'blip';
 
 /**
- * Where a column of bubbles starts, in metres: the top of an air stone or the chest's opening. `rate` is bubbles
- * per second on average and `spread` the column's radius where it reaches the surface.
+ * Where a column of bubbles starts, in metres: inside the volcano's crater, at the top of an air stone or in the
+ * chest's opening. `rate` is bubbles per second on average, `mouth` the column's radius at the start and `spread`
+ * its radius where it reaches the surface.
  */
-export type BubbleSource = { x: number; y: number; z: number; rate: number; spread: number; rhythm: BubbleRhythm };
+export type BubbleSource = {
+  x: number;
+  y: number;
+  z: number;
+  rate: number;
+  mouth: number;
+  spread: number;
+  rhythm: BubbleRhythm;
+};
 
 /** Height of an air stone, half of which is sunk in the gravel. */
 export const AIR_STONE_HEIGHT = 0.02;
+/**
+ * Where the volcano's bubbles start, inside its crater: in the units of its model (1 high), from the middle of its
+ * foot, before it is turned. The crater leans, as the whole rock does.
+ */
+const VENT = { x: -0.035, y: 0.7, z: 0 };
+const VENT_RATE = 65;
 const CHEST_RATE = 0.6;
-/** Column radius at the surface of the 130 cm tank. */
-const STONE_SPREAD = 0.05;
+/** Column radius at the start and at the surface, in the 130 cm tank. */
+const VENT_MOUTH = 0.008;
+const VENT_SPREAD = 0.05;
+const STONE_MOUTH = 0.01;
+const STONE_SPREAD = 0.04;
+const CHEST_MOUTH = 0.008;
 const CHEST_SPREAD = 0.025;
 /** Height of the chest's opening above the gravel, as a share of the chest's height. */
 const CHEST_MOUTH_SHARE = 0.3;
 
-/**
- * Places of the air stones, as fractions of half the width and half the depth: towards the back, in the gaps
- * between the decor. The first is the only one in the 60 cm tank.
- */
-const STONE_SPOTS: readonly { x: number; z: number; minSize: TankSize; rate: number; rhythm: BubbleRhythm }[] = [
-  { x: 0.42, z: -0.6, minSize: 60, rate: 30, rhythm: 'lively' },
-  { x: -0.73, z: -0.72, minSize: 95, rate: 10, rhythm: 'lazy' },
-];
+/** The quiet second column from 95 cm up, as fractions of half the width and half the depth. */
+const STONE = { x: 0.78, z: -0.66, minSize: 95, rate: 9 } as const;
 
-/** The bubble columns of one tank size: the air stones first, then the chest. */
+/** The bubble columns of one tank size: the volcano first, the air stone where there is one, then the chest. */
 export function bubbleSources(size: TankSize): BubbleSource[] {
   const d = tankDims(size);
-  // Columns narrow with the water they rise through.
+  // Columns narrow with the water they rise through, and their mouths with the tank.
   const spreadScale = Math.sqrt(d.height / tankDims(130).height);
-  const stones = STONE_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
-    const x = (spot.x * d.width) / 2;
-    const z = (spot.z * d.depth) / 2;
-    const y = groundHeight(x, z, d) + AIR_STONE_HEIGHT / 2;
-    return { x, y, z, rate: spot.rate, spread: STONE_SPREAD * spreadScale, rhythm: spot.rhythm };
-  });
-  const chests = layoutDecor(size)
-    .filter((p) => p.id === 'chest')
-    .map(({ x, z, height }) => ({
+  const mouthScale = tankScale(d);
+  const decor = layoutDecor(size);
+  const volcano = decor.find((p) => p.id === 'volcano')!;
+  const chest = decor.find((p) => p.id === 'chest')!;
+  const cos = Math.cos(volcano.rotY);
+  const sin = Math.sin(volcano.rotY);
+  const sources: BubbleSource[] = [
+    {
+      x: volcano.x + (VENT.x * cos + VENT.z * sin) * volcano.height,
+      y: propBase(volcano, d) + VENT.y * volcano.height,
+      z: volcano.z + (VENT.z * cos - VENT.x * sin) * volcano.height,
+      rate: VENT_RATE,
+      mouth: VENT_MOUTH * mouthScale,
+      spread: VENT_SPREAD * spreadScale,
+      rhythm: 'vent',
+    },
+  ];
+  if (size >= STONE.minSize) {
+    const x = (STONE.x * d.width) / 2;
+    const z = (STONE.z * d.depth) / 2;
+    sources.push({
       x,
-      y: groundHeight(x, z, d) + height * CHEST_MOUTH_SHARE,
+      y: groundHeight(x, z, d) + AIR_STONE_HEIGHT / 2,
       z,
-      rate: CHEST_RATE,
-      spread: CHEST_SPREAD * spreadScale,
-      rhythm: 'blip' as const,
-    }));
-  return [...stones, ...chests];
+      rate: STONE.rate,
+      mouth: STONE_MOUTH,
+      spread: STONE_SPREAD * spreadScale,
+      rhythm: 'lazy',
+    });
+  }
+  sources.push({
+    x: chest.x,
+    y: groundHeight(chest.x, chest.z, d) + chest.height * CHEST_MOUTH_SHARE,
+    z: chest.z,
+    rate: CHEST_RATE,
+    mouth: CHEST_MOUTH * mouthScale,
+    spread: CHEST_SPREAD * spreadScale,
+    rhythm: 'blip',
+  });
+  return sources;
 }

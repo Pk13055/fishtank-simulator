@@ -27,7 +27,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
@@ -40,8 +40,8 @@ OUT = os.path.abspath("assets-src/reef")
 # its textures, whether it has growing tips, how many times it is smoothed before it is thinned out, and whether
 # its relief is too deep for the usual bake rays. `turn` (degrees about x, y, z) stands a scan up.
 MODELS = {
-    "bush": dict(scan="seriatopora_hystrix", cut=0.215, triangles=4500, size=512, tips=True, smooth=1),
-    "staghorn": dict(scan="acropora_valenciennesi", cut=0.0, triangles=2700, size=512, tips=True, smooth=2),
+    "bush": dict(scan="seriatopora_hystrix", cut=0.215, triangles=4000, size=512, tips=True, smooth=1),
+    "staghorn": dict(scan="acropora_valenciennesi", cut=0.0, triangles=2400, size=512, tips=True, smooth=2),
     "table": dict(scan="madrepora_cytherea", cut=0.175, triangles=5500, size=1024, tips=True, smooth=2),
     "brain": dict(scan="diploria_labyrinthiformis", cut=0.0, triangles=2200, size=1024, tips=False, smooth=30, deep=True),
     "star": dict(scan="goniastrea_favulus", cut=0.0, triangles=1500, size=512, tips=False, smooth=25, deep=True),
@@ -49,7 +49,7 @@ MODELS = {
     "finger": dict(scan="manopora_digitata", cut=0.29, triangles=1200, size=512, tips=True, smooth=4),
     "leaf": dict(scan="leptoseris_gardineri", cut=0.0, triangles=2000, size=512, tips=True, smooth=2),
     "lobe": dict(scan="porites_lobata", cut=0.0, triangles=1400, size=512, tips=False, smooth=10, deep=True),
-    "rubble": dict(scan="porites_lobata", cut=0.0, triangles=90, size=256, tips=False, smooth=20, deep=True),
+    "rubble": dict(scan="porites_lobata", cut=0.0, triangles=60, size=256, tips=False, smooth=20, deep=True),
 }
 FAN = dict(scan="stylaster_sanguineus", columns=16, rows=26, size=1024)
 CLAM = dict(scan="tridacna_squamosa", smooth=3, triangles=1600, size=512, open_degrees=9)
@@ -68,13 +68,19 @@ BAKE_SIZE = 1024
 # The base rocks: one scanned stone each, roughened into porous live rock before it is baked.
 ROCK_SET = "rock_moss_set_01"
 ROCKS = {
-    "rock_a": dict(stone="rock_moss_set_01_rock04", triangles=1100),
-    "rock_b": dict(stone="rock_moss_set_01_rock01", triangles=900),
-    "rock_c": dict(stone="rock_moss_set_01_rock06", triangles=900),
+    "rock_a": dict(stone="rock_moss_set_01_rock03", triangles=1300),
+    "rock_b": dict(stone="rock_moss_set_01_rock04", triangles=1000),
+    "rock_c": dict(stone="rock_moss_set_01_rock02", triangles=1000),
 }
 ROCK_TEXTURE_SIZE = 512
-# Lumps and pits of live rock, as (size, depth) of two layers of noise, in the normalised stone.
-ROCK_LUMPS, ROCK_PITS = (0.45, 0.22), (0.13, 0.09)
+# The top this share of a stone's height is pressed down to a third, so that no rock ends in a point.
+ROCK_CROWN = 0.25
+# Ledges: how many terraces the height is drawn toward, and how far.
+ROCK_LEDGES, ROCK_LEDGE_DEPTH = 4, 0.45
+# Holes: how many per unit of the normalised stone, the share of the noise that opens one, and how deep.
+ROCK_HOLES, ROCK_HOLE_FROM, ROCK_HOLE_DEPTH = 3.5, 0.2, 0.45
+# Knobs: (size, depth) of a layer of noise over the whole stone.
+ROCK_LUMPS = (0.35, 0.3)
 # Loose pieces with less than this share of the triangles are scan noise or slivers of the block.
 LOOSE_SHARE = 0.01
 
@@ -425,21 +431,39 @@ def prepare_rock(scans, name, config):
     subdivide.subdivision_type = "SIMPLE"
     subdivide.levels = 3
     bpy.ops.object.modifier_apply(modifier=subdivide.name)
-    for (size, depth), kind in ((ROCK_LUMPS, "CLOUDS"), (ROCK_PITS, "VORONOI")):
-        texture = bpy.data.textures.new(kind, kind)
-        texture.noise_scale = size
-        displace = high.modifiers.new(kind, "DISPLACE")
-        displace.texture = texture
-        displace.strength, displace.mid_level = depth, 0.5
-        bpy.ops.object.modifier_apply(modifier=displace.name)
+    texture = bpy.data.textures.new("lumps", "CLOUDS")
+    texture.noise_scale = ROCK_LUMPS[0]
+    displace = high.modifiers.new("lumps", "DISPLACE")
+    displace.texture = texture
+    displace.strength, displace.mid_level = ROCK_LUMPS[1], 0.5
+    bpy.ops.object.modifier_apply(modifier=displace.name)
+    weather_rock(high)
     stand(high)
-    low = low_copy(high, name, dict(smooth=4, triangles=config["triangles"]))
+    low = low_copy(high, name, dict(smooth=2, triangles=config["triangles"]))
     common.BAKE_EXTRUSION, common.BAKE_MAX_RAY_DISTANCE = 0.035, 0.07
     paint, normal = bake_maps(name, high, low, ROCK_TEXTURE_SIZE)
     set_vertex_colour(low, 0.0, 0.0, height_share(low))
     material_for(low, name, paint, normal)
     export_model(name, [low])
     print(f"REEF   {name}: {common.triangle_count(low)} triangles, height {positions(low.data)[:, 2].max():.3f}")
+
+
+def weather_rock(obj):
+    """Presses the crown of a stone flat, draws it into ledges and eats holes into it, as reef rock is."""
+    mesh = obj.data
+    normals = [n.vector.copy() for n in mesh.vertex_normals]
+    top = max(v.co.z for v in mesh.vertices)
+    crown = top * (1 - ROCK_CROWN)
+    for vertex, normal in zip(mesh.vertices, normals):
+        hole = noise.noise(vertex.co * ROCK_HOLES)
+        if hole > ROCK_HOLE_FROM:
+            vertex.co -= normal * min(1, (hole - ROCK_HOLE_FROM) / 0.3) * ROCK_HOLE_DEPTH * 0.6
+        z = min(vertex.co.z, crown) + max(vertex.co.z - crown, 0) / 2
+        step = top / ROCK_LEDGES
+        # The terraces wander, so that they do not ring the stone like contour lines.
+        wander = noise.noise(vertex.co * 1.7) * step
+        terrace = math.floor((z + wander) / step + 0.5) * step - wander
+        vertex.co.z = z + (terrace - z) * ROCK_LEDGE_DEPTH
 
 
 def prepare_fan(scans):

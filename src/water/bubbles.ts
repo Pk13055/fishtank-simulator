@@ -1,9 +1,9 @@
-// The bubbles of the air stones and the chest. Each one's place is a function of the time alone, so any moment
+// The bubbles of the volcano, the air stone and the chest. Each one's place is a function of the time alone, so any moment
 // can be drawn directly. A little stylised in shape and rhythm, but lit like glass. Drawn after the temporal
 // resolve, so they write no motion vectors.
 import { attribute, exp, float, length, max, min, mix, mod, positionGeometry, sin, smoothstep, step, uniformArray, varying, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { bubbleSchedule, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
+import { bubbleSchedule, COLUMN_WIDENING, SMALL_WOBBLE, SWAY_PHASE, SWAY_SHARE, SWAY_X, SWAY_Z } from '../sim/bubbleSchedule';
 import type { BubbleSource } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { billboard, createBillboardGeometry, billboardLightNode } from './billboard';
@@ -11,8 +11,6 @@ import type { Lean } from './lean';
 
 /** Share by which a bubble has grown when it reaches the surface, as the water above it lessens. */
 const GROWTH = 0.08;
-/** Radius of the column where it leaves its source. */
-const MOUTH_RADIUS = 0.01;
 /** Diameters in metres between which a bubble goes from moving like a small one to moving like a big one. */
 const SMALL_DIAMETER = 0.004;
 const BIG_DIAMETER = 0.011;
@@ -65,15 +63,15 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
   const rise = new Float32Array(total * 4);
   /** Where in the column it ends up (x, z within the unit circle), its wobble's phase and its column's number. */
   const path = new Float32Array(total * 4);
-  /** The radius of its column at the surface. */
-  const spread = new Float32Array(total);
+  /** The radius of its column at the surface, and at the source. */
+  const spread = new Float32Array(total * 2);
   let at = 0;
   columns.forEach(({ source, period, bubbles }, number) => {
     for (const b of bubbles) {
       start.set([source.x, source.y, source.z, b.radius], at * 4);
       rise.set([b.speed, b.duration, b.birth, period], at * 4);
       path.set([b.outX, b.outZ, b.phase, number], at * 4);
-      spread[at] = source.spread;
+      spread.set([source.spread, source.mouth], at * 2);
       at++;
     }
   });
@@ -82,7 +80,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
   geometry.setAttribute('bubbleStart', new THREE.InstancedBufferAttribute(start, 4));
   geometry.setAttribute('bubbleRise', new THREE.InstancedBufferAttribute(rise, 4));
   geometry.setAttribute('bubblePath', new THREE.InstancedBufferAttribute(path, 4));
-  geometry.setAttribute('bubbleSpread', new THREE.InstancedBufferAttribute(spread, 1));
+  geometry.setAttribute('bubbleSpread', new THREE.InstancedBufferAttribute(spread, 2));
 
   // The clock of each column, wrapped here in full precision: the shader's 32-bit floats would lose it after
   // hours. x: seconds into the column's period; y and z: the phases of its meander along x and z.
@@ -90,7 +88,8 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
   const startNode = attribute<'vec4'>('bubbleStart', 'vec4');
   const riseNode = attribute<'vec4'>('bubbleRise', 'vec4');
   const pathNode = attribute<'vec4'>('bubblePath', 'vec4');
-  const spreadNode = attribute<'float'>('bubbleSpread', 'float');
+  const columnNode = attribute<'vec2'>('bubbleSpread', 'vec2');
+  const spreadNode = columnNode.x;
   /** 0 for a small bubble, 1 for a big one. */
   const bigness = smoothstep(SMALL_DIAMETER / 2, BIG_DIAMETER / 2, startNode.w);
 
@@ -108,7 +107,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
     const climbed = min(age, riseNode.y).mul(riseNode.x);
     const travel = riseNode.x.mul(riseNode.y);
     const height = startNode.y.add(climbed);
-    const columnRadius = mix(float(MOUTH_RADIUS), spreadNode, share.pow(0.8));
+    const columnRadius = mix(columnNode.y, spreadNode, share.pow(COLUMN_WIDENING));
     // Shared by neighbouring bubbles, so the column snakes as one body of water, not as separate dots.
     const phase = pathNode.w.mul(SWAY_PHASE);
     const sway = vec2(

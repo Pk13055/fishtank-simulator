@@ -11,6 +11,7 @@ import { parseSunPin } from './sim/dayCycle';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
 import { createDebugPanel } from './ui/debugPanel';
+import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
 import { demoPointer, trackPointer } from './ui/pointer';
 
@@ -21,6 +22,7 @@ const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
 
 const message = createMessage();
+showCredit();
 /** Says that the tank could not be loaded, naming the file if one failed, and passes the error on. */
 function fail(error: unknown, file?: string): never {
   message.show(`Couldn't load the tank. Reload to try again.${file ? `\n${file}` : ''}`);
@@ -29,14 +31,24 @@ function fail(error: unknown, file?: string): never {
 message.show('Loading the tank…');
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
 /** How far each model has loaded, 0 to 1; the message shows their mean. */
-const loaded = { angelfish: 0, reef: 0 };
-const progress = (model: keyof typeof loaded) => (fraction: number) => {
-  loaded[model] = fraction;
-  message.show(`Loading the tank… ${Math.round(((loaded.angelfish + loaded.reef) / 2) * 100)}%`);
-};
-const [angelfish, reef] = await Promise.all([
-  loadAngelfish(assets, progress('angelfish')).catch((error: unknown) => fail(error, `assets/${SPECIES.angelfish.asset}.glb`)),
-  assets.load('reef', progress('reef')).then((gltf) => gltf.scene).catch((error: unknown) => fail(error, 'assets/reef.glb')),
+const loaded = new Map<string, number>();
+function loading<T>(asset: string, load: (onProgress: (fraction: number) => void) => Promise<T>): Promise<T> {
+  loaded.set(asset, 0);
+  return load((fraction) => {
+    loaded.set(asset, fraction);
+    const mean = [...loaded.values()].reduce((sum, one) => sum + one, 0) / loaded.size;
+    message.show(`Loading the tank… ${Math.round(mean * 100)}%`);
+  }).catch((error: unknown) => fail(error, `assets/${asset}.glb`));
+}
+const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
+const [angelfish, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
+  loading(SPECIES.angelfish.asset, (onProgress) => loadAngelfish(assets, onProgress)),
+  scenery('gravel'),
+  scenery('volcano'),
+  scenery('chest'),
+  scenery('ruin'),
+  scenery('tiki'),
+  scenery('reef'),
 ]);
 assets.dispose();
 
@@ -69,7 +81,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { angelfish, leaves: createLeafTextures(), reef },
+  models: { angelfish, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

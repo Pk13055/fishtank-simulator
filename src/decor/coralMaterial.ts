@@ -48,7 +48,7 @@ export const CORAL_PALETTES: Record<ReefModel | 'rubble', readonly Palette[]> = 
     { valley: 0x4a3822, flesh: 0x97784a, tip: 0xc4b0e4, glow: 0x6a58b0 },
     { valley: 0x3c4428, flesh: 0x7e8048, tip: 0xeee4bc, glow: 0x58a048 },
   ],
-  table: [{ valley: 0x4c3414, flesh: 0xac8236, tip: 0xead08c, glow: 0x9a8420 }],
+  table: [{ valley: 0x7c5c26, flesh: 0xb48a3c, tip: 0xead08c, glow: 0x9a8420 }],
   cauliflower: [
     { valley: 0x4e2844, flesh: 0x94587e, tip: 0xdcaccc, glow: 0x7a3c88 },
     { valley: 0x44482a, flesh: 0x8a8448, tip: 0xd4cc94, glow: 0x5c9c3c },
@@ -95,7 +95,7 @@ const POLYPS_SHARP = 0.25;
 const POLYPS_GONE = 0.7;
 const POLYP_MEAN = 1.06;
 /** Grains per metre of the growth on the mounds' rock: the crusts, and the freckles in them. */
-const CRUST_FREQUENCY = 34;
+const CRUST_FREQUENCY = 20;
 const FRECKLE_FREQUENCY = 260;
 
 export type CoralContext = {
@@ -173,8 +173,8 @@ export function createCoralMaterial(
 }
 
 /**
- * The dead rock the mounds are built on: grey-brown stone crusted with pink and purple coralline algae, olive
- * turf on what faces up and a little ochre, laid out over the world so that no two rocks match.
+ * The dead rock the mounds are built on: grey-brown stone crusted in patches with dusky pink coralline algae and
+ * with olive turf on what faces up, laid out over the world so that no two rocks match.
  */
 export function createRockMaterial(source: THREE.MeshStandardMaterial, ctx: CoralContext): THREE.MeshStandardNodeMaterial {
   const paint = texture(source.map!);
@@ -184,17 +184,16 @@ export function createRockMaterial(source: THREE.MeshStandardMaterial, ctx: Cora
 
   const crust = positionWorld.mul(CRUST_FREQUENCY);
   const warp = mx_noise_float(crust.mul(2.3));
+  // Broad, soft-edged patches: calm enough for the corals on the rock to stand out from it.
   const patch = (offset: number, from: number) =>
-    smoothstep(from, from + 0.12, mx_noise_float(crust.add(offset)).add(warp.mul(0.25)));
-  const stone = mix(color(0x57503f), color(0x8c8270), mx_noise_float(crust.mul(0.7)).add(0.5).saturate());
-  const coralline = mix(color(0x664454), color(0x99747a), mx_noise_float(crust.mul(1.9).add(3.1)).add(0.5).saturate());
-  const crusted = mix(stone, coralline, patch(11.7, 0.1));
-  const turf = mix(crusted, color(0x545a34), patch(29.3, 0.05).mul(smoothstep(0.1, 0.7, normalWorld.y)));
-  const spotted = mix(turf, color(0x84683e), patch(47.9, 0.34));
-  const freckles = mx_worley_noise_float(positionWorld.mul(FRECKLE_FREQUENCY)).mul(0.5).add(0.72);
-  const colour = saturation(spotted.mul(freckles).mul(paint.r.mul(2).clamp(0.7, 1.4)), vividness).max(0);
+    smoothstep(from, from + 0.3, mx_noise_float(crust.add(offset)).add(warp.mul(0.2)));
+  const stone = mix(color(0x696154), color(0x857c6c), mx_noise_float(crust.mul(0.7)).add(0.5).saturate());
+  const crusted = mix(stone, color(0x80606a), patch(11.7, -0.02).mul(0.85));
+  const turf = mix(crusted, color(0x5e6240), patch(29.3, 0.05).mul(smoothstep(0.2, 0.8, normalWorld.y)).mul(0.8));
+  const freckles = mx_worley_noise_float(positionWorld.mul(FRECKLE_FREQUENCY)).mul(0.25).add(0.86);
+  const colour = saturation(turf.mul(freckles).mul(paint.r.mul(2).clamp(0.82, 1.2)), vividness).max(0);
 
-  const occlusion = paint.g.mul(paint.b).mul(0.6).add(0.4);
+  const occlusion = paint.g.mul(paint.b).mul(0.7).add(0.3);
   material.colorNode = colour;
   material.aoNode = occlusion;
   material.emissiveNode = tankBounce(colour, ctx.water).mul(occlusion);

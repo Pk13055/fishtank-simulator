@@ -25,6 +25,8 @@ const ROCK_SINK_SHARE = 0.18;
 const DOMES: readonly ReefModel[] = ['brain', 'star'];
 /** Stones about each piece's foot, at most this many and this wide (130 cm tank, metres from their axis). */
 export const RUBBLE_PER_PIECE = 2;
+/** Stones in a patch of their own, at most. */
+export const RUBBLE_PER_PATCH = 5;
 const RUBBLE_MIN = 0.008;
 const RUBBLE_MAX = 0.02;
 const RUBBLE_SEED = 7;
@@ -143,12 +145,19 @@ function place(geometry: THREE.BufferGeometry, piece: ReefPiece, foot: number): 
   );
 }
 
-/** Small stones about the foot of everything in `feet`, inside the glass: the same for the same places. */
-function rubbleAbout(feet: readonly Placement[], d: TankDims): Instance[] {
+/**
+ * Small stones about the foot of everything in `feet` and thicker in the `patches` of their own, inside the
+ * glass: the same for the same places.
+ */
+function rubbleAbout(feet: readonly Placement[], patches: readonly Placement[], d: TankDims): Instance[] {
   const random = createRng(RUBBLE_SEED);
   const scale = d.depth / 0.7;
-  return feet.flatMap((foot) =>
-    Array.from({ length: 1 + Math.floor(random() * RUBBLE_PER_PIECE) }, () => {
+  const places = [
+    ...feet.map((foot) => ({ foot, most: RUBBLE_PER_PIECE })),
+    ...patches.map((foot) => ({ foot, most: RUBBLE_PER_PATCH })),
+  ];
+  return places.flatMap(({ foot, most }) =>
+    Array.from({ length: most - Math.floor(random() * 2) }, () => {
       const size = (RUBBLE_MIN + (RUBBLE_MAX - RUBBLE_MIN) * random() ** 2) * scale;
       // Toward the front more often than not, where they are seen.
       const angle = (random() - 0.3) * Math.PI * 1.7;
@@ -189,13 +198,19 @@ function instanceColours(name: ReefModel | 'rubble', instances: readonly Instanc
 
 /**
  * The reef of one tank. `models` holds the loaded `reef.glb`, which is left unchanged; `ctx` is the tank's water
- * and sway, the `rocks` of the mounds, and in `ruins` what else has rubble lying about it.
+ * and sway, the `rocks` of the mounds, in `ruins` what else has rubble lying about it and in `patches` where
+ * rubble lies on its own.
  */
 export function createReef(
   models: { reef: THREE.Group },
   pieces: ReefPiece[],
   d: TankDims,
-  { rocks, ruins, ...ctx }: CoralContext & { rocks: readonly ReefRock[]; ruins: readonly Placement[] },
+  {
+    rocks,
+    ruins,
+    patches,
+    ...ctx
+  }: CoralContext & { rocks: readonly ReefRock[]; ruins: readonly Placement[]; patches: readonly Placement[] },
 ): Reef {
   const meshes = lookUp(models.reef, [...rocks, ...pieces]);
   const geometries = new Map([...meshes].map(([name, mesh]) => [name, bakeGeometry(mesh)]));
@@ -214,7 +229,7 @@ export function createReef(
   for (const piece of pieces) {
     add(piece.model, place(geometries.get(piece.model)!, piece, footHeight(piece, standing, d)), piece.tint);
   }
-  instancesOf.set('rubble', rubbleAbout([...rocks, ...pieces.filter((p) => p.lift === 0), ...ruins], d));
+  instancesOf.set('rubble', rubbleAbout([...rocks, ...pieces.filter((p) => p.lift === 0), ...ruins], patches, d));
   if (instancesOf.has('clam')) instancesOf.set(MANTLE, instancesOf.get('clam')!);
 
   const object = new THREE.Group();

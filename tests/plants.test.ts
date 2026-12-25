@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import { createPlantGeometry } from '../src/flora/plants';
-import { groundHeight, layoutDecor } from '../src/sim/layout';
-import { tankDims } from '../src/sim/tank';
+import { IDLE_REACH, STIR_REACH } from '../src/flora/sway';
+import { isInStone } from '../src/sim/footprint';
+import { groundHeight, layoutDecor, propBase } from '../src/sim/layout';
+import { cameraFrame, tankDims, tankScale } from '../src/sim/tank';
 
 test.each([60, 95, 130] as const)('every leaf of the %i cm tank stays in a clump’s cylinder, within the triangle cap', (size) => {
   const d = tankDims(size), clumps = layoutDecor(size).filter((p) => p.id === 'plant');
@@ -58,4 +60,52 @@ test('a clump grows the same leaves whatever other clumps there are', () => {
   const all = createPlantGeometry(clumps, tankDims(130)).getAttribute('position').array;
   const last = createPlantGeometry(clumps.slice(-1), tankDims(130)).getAttribute('position').array;
   expect(all.slice(-last.length)).toEqual(last);
+});
+
+// How far a vertex goes is in `leafMotion`, as `sway.ts` reads it.
+test.each([60, 95, 130] as const)('no leaf of the %i cm tank is in a prop’s stone, at rest or anywhere in its sway', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size), props = decor.filter((p) => p.id !== 'plant');
+  const geometry = createPlantGeometry(decor, d);
+  const position = geometry.getAttribute('position'), bend = geometry.getAttribute('leafBend'), motion = geometry.getAttribute('leafMotion');
+  let inside = 0;
+  for (let i = 0; i < position.count; i++) {
+    const tip = motion.getX(i) * (IDLE_REACH * tankScale(d) + STIR_REACH * (d.width / tankDims(130).width) * motion.getZ(i));
+    const sway = tip * bend.getW(i) ** 2;
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      if (props.some((p) => isInStone(p, d, position.getX(i) + dx * sway, position.getY(i), position.getZ(i) + dz * sway))) inside++;
+    }
+  }
+  expect(inside).toBe(0);
+});
+
+/** Parts of the props that no leaf may hide, as boxes in the units of each model: [x, y, z] from and to. */
+const IN_VIEW = [
+  { id: 'ruin', what: 'lower steps', from: [-0.08, 0.02, 0.12], to: [0.3, 0.4, 0.45] },
+  { id: 'ruin', what: 'arch opening', from: [-0.11, 0.62, -0.4], to: [-0.01, 0.86, -0.36] },
+  { id: 'tiki', what: 'face', from: [-0.09, 0.56, 0.08], to: [0.09, 0.9, 0.14] },
+  { id: 'chest', what: 'mouth', from: [-0.35, 0.3, -0.1], to: [0.35, 0.5, 0.2] },
+] as const;
+
+test.each([60, 95, 130] as const)('no leaf of the %i cm tank stands before the steps, the arch, the face or the chest', (size) => {
+  const d = tankDims(size), decor = layoutDecor(size), camera = cameraFrame(d);
+  const position = createPlantGeometry(decor, d).getAttribute('position');
+  /** Where the camera sees a world point, and how far in front of the camera it is. */
+  const seen = (x: number, y: number, z: number) => [x / (camera.z - z), (y - camera.y) / (camera.z - z), camera.z - z] as const;
+  for (const { id, what, from, to } of IN_VIEW) {
+    const p = decor.find((q) => q.id === id);
+    if (!p) continue;
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => {
+      const [x, y, z] = [0, 1, 2].map((a) => (c & (1 << a) ? to[a]! : from[a]!) * p.height) as [number, number, number];
+      return seen(p.x + x * Math.cos(p.rotY) + z * Math.sin(p.rotY), propBase(p, d) + y, p.z + z * Math.cos(p.rotY) - x * Math.sin(p.rotY));
+    });
+    const [left, right] = [Math.min(...corners.map((c) => c[0])), Math.max(...corners.map((c) => c[0]))];
+    const [bottom, top] = [Math.min(...corners.map((c) => c[1])), Math.max(...corners.map((c) => c[1]))];
+    const near = Math.min(...corners.map((c) => c[2]));
+    let hiding = 0;
+    for (let i = 0; i < position.count; i++) {
+      const [u, v, away] = seen(position.getX(i), position.getY(i), position.getZ(i));
+      if (away < near && u > left && u < right && v > bottom && v < top) hiding++;
+    }
+    expect(hiding, what).toBe(0);
+  }
 });
