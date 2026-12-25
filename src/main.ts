@@ -60,6 +60,12 @@ const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all
   scenery('reef'),
 ]);
 assets.dispose();
+const made = Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>;
+/** Development only: `?life` adds the species whose models are not made yet, as stand-ins. */
+const fishCast =
+  import.meta.env.DEV && params.has('life')
+    ? (await import('./fish/standIns')).withStandIns(made)
+    : { cast: modelled(SPECIES), fish: made };
 
 /** Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars. */
 function resize(): void {
@@ -91,7 +97,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
+  models: { ...fishCast, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

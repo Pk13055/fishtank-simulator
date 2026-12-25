@@ -6,15 +6,14 @@ import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
-import { modelled, rosterOf, SPECIES } from '../fish/species';
-import type { SpeciesName } from '../fish/species';
+import { rosterOf, type Species, type SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, reefObstacles } from '../sim/layout';
+import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, pointsOfInterest, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -70,6 +69,8 @@ const FISH_SEED = 1;
  * only the textures are shared.
  */
 export type Models = PropModels & {
+  /** The species in the tank, and each one's model. */
+  cast: Record<SpeciesName, Species>;
   fish: Record<SpeciesName, THREE.Group>;
   reef: THREE.Group;
   leaves: LeafTextures;
@@ -156,9 +157,10 @@ export function createTankScene(ctx: {
   const waterTint = createWaterTint(d);
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
-  const roster = rosterOf(modelled(SPECIES));
+  const { cast } = ctx.models;
+  const roster = rosterOf(cast);
   const fish = roster.schools.map(({ name, first }) =>
-    createFishMesh(ctx.models.fish[name], SPECIES[name], SPECIES[name].count, waterTint, first));
+    createFishMesh(ctx.models.fish[name], cast[name], cast[name].count, waterTint, first));
   const fishObjects = fish.map(({ object }) => object);
   const gravelParts = readGravelModel(ctx.models.gravel);
   const propParts = readPropModels(ctx.models);
@@ -195,7 +197,9 @@ export function createTankScene(ctx: {
   const props = createProps(d, decor, propParts);
   contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
 
-  const fishSim = createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED));
+  const fishSim = createFishSim(
+    roster.specs, d, obstacles, createRng(FISH_SEED), pointsOfInterest(ctx.settings.size),
+  );
 
   const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
