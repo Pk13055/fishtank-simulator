@@ -263,6 +263,9 @@ export function createRipples(
       return vec2(slopeX, slopeZ);
     },
     stir(s) {
+      // The first stir a tank is told of may be one carried over from the tank before, not yet died away: the path
+      // starts where the finger is, not in the middle of the tank.
+      if (tapsSeen === undefined) stirTo.value.set(s.x, s.z);
       stirFrom.value.copy(stirTo.value);
       stirTo.value.set(s.x, s.z);
       // The push is proportional to the length of path, so the trail is as deep however far one step goes.

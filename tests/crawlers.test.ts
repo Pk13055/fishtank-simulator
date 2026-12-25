@@ -172,7 +172,22 @@ describe('the snail', () => {
     const crawlers = make();
     run(crawlers, 20, () => {});
     expect(crawlers.trail.filter((mark) => mark.strength > 0).length).toBeGreaterThan(2);
-    for (const mark of crawlers.trail) if (mark.strength > 0) expect(mark.age).toBeLessThan(90);
+    // Through a fall, when it makes no new marks for longer than one lasts. Each is timed from when it was laid:
+    // a mark's own age stops with its fading.
+    const laid = crawlers.trail.map(() => -Infinity);
+    let oldestSeen = 0, oldestGone = 0, fell = false;
+    run(crawlers, 240, (time) => {
+      fell ||= crawlers.snail.mode === 'fall';
+      crawlers.trail.forEach((mark, i) => {
+        if (mark.strength > 0 && mark.age < 1.5 * DT) laid[i] = time;
+        if (laid[i] === -Infinity) return;
+        if (mark.strength > 0) oldestSeen = Math.max(oldestSeen, time - laid[i]!);
+        else oldestGone = Math.max(oldestGone, time - laid[i]!);
+      });
+    });
+    expect(fell).toBe(true);
+    expect(oldestGone).toBeGreaterThan(90);
+    expect(oldestSeen).toBeLessThanOrEqual(75);
   });
 
   test('is the same every time for the same seed', () => {

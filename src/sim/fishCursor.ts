@@ -3,6 +3,7 @@
 // and with no cursor it changes nothing at all.
 import type { CursorState } from './cursor';
 import type { Wish } from './fishDrives';
+import { clamp } from './fishMath';
 import type { FishSpec, FishState } from './fishMotion';
 import type { Water } from './fishSteering';
 import type { Vec3 } from './tank';
@@ -45,10 +46,13 @@ const HIDDEN = [4, 9] as const;
 const PEEK_SECONDS = 4;
 /** Seconds before a shy fish that found nowhere to hide looks again. */
 const SEARCH_AGAIN = 1;
+/** Metres a resting place is kept inside the floor and ceiling, which steering keeps off. */
+const REST_ROOM = 0.012;
+/** Metres a resting place moves to the front at a time, past decor that stands where it would be. */
+const REST_FORWARD = 0.05;
 /** Depth (metres in front of mid-depth) at which a curious fish comes to rest by the cursor. */
 const REST_DEPTH = 0.06;
 
-const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 /** A number in [0, 1) that is fish `k`'s own, for its delay and boldness: no two react in the same instant. */
 const own = (k: number, trait: number) => {
@@ -276,6 +280,48 @@ export function createReactions(
     wish.driftZ = (dz / far) * 0.035 * hard;
   }
 
+  /** Where `restBy` found: written anew each time. */
+  const rest = { x: 0, y: 0, z: 0 };
+
+  /** `height`, brought inside the water fish `k` may use over (`x`, `z`), with a little room to steer in. */
+  const within = (k: number, x: number, height: number, z: number) =>
+    Math.min(water.ceilingAt(k, z) - REST_ROOM, Math.max(water.floorAt(k, x, z) + REST_ROOM, height));
+
+  /**
+   * Sets `rest` to where curious fish `k` comes to rest by the line: beside the pointer and in front of it, where
+   * the hand of the mouse does not cover it, and a little below, to look up at it. Where the water does not reach
+   * there, as near as it does. Where decor stands there, on the other side or farther to the front, and only where
+   * it stands all the way to the glass, over it.
+   */
+  function restBy(k: number): void {
+    const keep = specs[k]!.cursor!.keep;
+    const front = water.halfDepth[k]!;
+    for (let depth = Math.min(REST_DEPTH, front); ; depth = Math.min(front, depth + REST_FORWARD)) {
+      cursor.atDepth(depth, point);
+      if (restSide[k] === 0) restSide[k] = fish[k]!.x < point.x ? -1 : 1;
+      for (let turn = 1; turn >= -1; turn -= 2) {
+        const side = restSide[k]! * turn;
+        const x = point.x + side * keep * 1.15;
+        // Against the glass there is only the other side.
+        if (Math.abs(x) > water.halfWidthAt(k, depth)) continue;
+        const y = within(k, x, point.y - keep * 0.45, depth);
+        if (!water.isOpen(k, x, y, depth)) continue;
+        restSide[k] = side;
+        rest.x = x;
+        rest.y = y;
+        rest.z = depth;
+        return;
+      }
+      if (depth >= front) break;
+    }
+    rest.z = Math.min(REST_DEPTH, front);
+    cursor.atDepth(rest.z, point);
+    rest.x = point.x + restSide[k]! * keep * 1.15;
+    rest.y = within(k, rest.x, point.y - keep * 0.45, rest.z);
+    const top = water.ceilingAt(k, rest.z) - REST_ROOM;
+    while (rest.y < top && !water.isOpen(k, rest.x, rest.y, rest.z)) rest.y += REST_ROOM;
+  }
+
   /** Lays fish `k`'s reaction over what its style wants. */
   function react(k: number, dt: number, wish: Wish): void {
     const spec = specs[k]!, manner = spec.cursor;
@@ -297,18 +343,8 @@ export function createReactions(
           restSide[k] = 0;
           return;
         }
-        // Beside the pointer and in front of it, where the hand of the mouse does not cover it, and a little below,
-        // to look up at it.
-        const depth = Math.min(REST_DEPTH, water.halfDepth[k]!);
-        cursor.atDepth(depth, point);
-        if (restSide[k] === 0) restSide[k] = f.x < point.x ? -1 : 1;
-        // Against the glass there is only the other side.
-        if (Math.abs(point.x + restSide[k]! * manner.keep * 1.15) > water.halfWidthAt(k, depth)) {
-          restSide[k] = point.x < 0 ? 1 : -1;
-        }
-        const tx = point.x + restSide[k]! * manner.keep * 1.15;
-        const ty = point.y - manner.keep * 0.45;
-        const tz = depth;
+        restBy(k);
+        const tx = rest.x, ty = rest.y, tz = rest.z;
         // It faces the pointer itself.
         nearest(k);
         const dx = tx - f.x, dy = ty - f.y, dz = tz - f.z;

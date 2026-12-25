@@ -1,4 +1,5 @@
-const STEP_SECONDS = 1 / 60;
+/** Seconds of one step of the simulation. */
+export const STEP_SECONDS = 1 / 60;
 /** Longer gaps (a hidden tab, a stall) are cut to this, so the simulation does not fast-forward. A negative one is none. */
 const MAX_ELAPSED_SECONDS = 0.1;
 /** Absorbs rounding error, so that frames adding up to exactly one step run it. */

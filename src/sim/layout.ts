@@ -23,9 +23,10 @@ export type Placement = {
   plant?: PlantSpecies;
 };
 
-/** A spot of the tables below is a `Placement` with `x` and `z` as fractions of half the width and half the depth. */
+/** A `Placement` as the two tables below give it: `x` and `z` as fractions of half the width and half the depth. */
+type Spot = Placement;
 
-const SPOTS: readonly Placement[] = [
+const SPOTS: readonly Spot[] = [
   { id: 'volcano', x: -0.42, z: -0.35, rotY: 0, height: 0.33, radius: 0.21 },
   { id: 'tiki', x: 0.55, z: -0.28, rotY: -0.38, height: 0.19, radius: 0.065 },
   { id: 'chest', x: 0.1, z: 0.12, rotY: 0.4, height: 0.085, radius: 0.065 },
@@ -38,7 +39,7 @@ const SPOTS: readonly Placement[] = [
  * and the bubble columns clear, and leave floor by the volcano's right-front foot and between the staircase and
  * the tiki. A clump's cylinder holds all its leaves at rest.
  */
-const PLANT_SPOTS: readonly Placement[] = [
+const PLANT_SPOTS: readonly Spot[] = [
   // Behind and beside the staircase, seen past and through its arch.
   { id: 'plant', plant: 'eelgrass', x: 0.228, z: -0.900, rotY: 0, height: 0.36, radius: 0.028 },
   { id: 'plant', plant: 'eelgrass', x: 0.438, z: -0.834, rotY: 0, height: 0.5, radius: 0.05 },

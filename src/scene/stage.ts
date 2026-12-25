@@ -16,7 +16,7 @@ import { SCALE_STEPS, type Quality } from '../renderer/quality';
 import { createRefreshReader } from '../renderer/refreshRate';
 import { createScaleController, type ScaleMode } from '../renderer/dynamicScale';
 import { CYCLE_START } from '../sim/dayCycle';
-import { createLoop } from '../sim/loop';
+import { createLoop, STEP_SECONDS } from '../sim/loop';
 import type { Settings } from '../sim/settings';
 import type { createMessage } from '../ui/message';
 import type { Pointer } from '../ui/pointer';
@@ -34,7 +34,6 @@ declare global {
   }
 }
 
-const STEP_SECONDS = 1 / 60;
 /**
  * Frames a frozen picture is drawn for before it is ready, for the temporal effects to converge: two rounds of
  * the resolve's 32 jitter places.

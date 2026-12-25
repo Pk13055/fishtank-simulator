@@ -1,10 +1,16 @@
 // The sight line of a simulation step depends on that step's own time, the window's shape and the pointer: never on
 // where the last drawn frame left the camera.
 import * as THREE from 'three/webgpu';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { FramedCamera } from '../src/scene/framedCamera';
 import { sightAt } from '../src/sim/sight';
-import { cameraDriftX, cameraFrame, TANK } from '../src/sim/tank';
+import { cameraDriftX, cameraFrame, pictureWindow, TANK } from '../src/sim/tank';
+
+// Counted, to see that a step does not allocate.
+vi.mock('../src/sim/tank', async (original) => {
+  const actual = await original<typeof import('../src/sim/tank')>();
+  return { ...actual, cameraFrame: vi.fn(actual.cameraFrame), pictureWindow: vi.fn(actual.pictureWindow) };
+});
 
 const d = TANK;
 
@@ -33,4 +39,15 @@ test('a step sees along the line the camera of its own time draws under the poin
       }
     }
   }
+});
+
+test('steps at one window shape work nothing out anew', () => {
+  const sight = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 0 } };
+  sightAt(d, 0, 1.9, 0, 0, sight);
+  vi.mocked(cameraFrame).mockClear();
+  vi.mocked(pictureWindow).mockClear();
+  for (let i = 0; i < 100; i++) sightAt(d, i / 60, 1.9, 0.5, 0.5, sight);
+  // `AGENTS.md` section 10: each of these returns a new object.
+  expect(cameraFrame).not.toHaveBeenCalled();
+  expect(pictureWindow).not.toHaveBeenCalled();
 });

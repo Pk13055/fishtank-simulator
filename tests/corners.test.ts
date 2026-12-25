@@ -13,6 +13,7 @@ const CORNERS = [
   ['top right', 0.62, 0.68],
 ] as const;
 const shoal = of('cardinalfish');
+const OTHERS = ['angelfish', 'coralfish', 'puffer', 'wrasse', 'lionfish'] as const;
 const length = SPECIES.cardinalfish.spec.length;
 const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
@@ -102,9 +103,10 @@ function led(seed: number, x: number, y: number) {
     after: shape().radius,
     jolt,
     halts,
-    /** The least any shoal fish, and either fusilier, moved in the last forty seconds, metres. */
+    /** The least any shoal fish, either fusilier, and each of the others moved in the last forty seconds, metres. */
     stirring: Math.min(...shoal.map((k) => path[k]!)),
     cruising: Math.min(...of('fusilier').map((k) => path[k]!)),
+    others: OTHERS.map((name) => [name, path[of(name)[0]!]!] as const),
   };
 }
 
@@ -120,6 +122,8 @@ test.each(SEEDS)('seed %i: led into each corner, swiped and tapped there, the fi
     expect(at.after, corner).toBeLessThan(3.2);
     expect(at.stirring, corner).toBeGreaterThan(0.05);
     expect(at.cruising, corner).toBeGreaterThan(2);
+    // None of the rest is stuck. Over 8 seeds the lionfish, the slowest, never moved less than 10 cm in that time.
+    for (const [name, path] of at.others) expect(path, `${corner}: ${name}`).toBeGreaterThan(0.05);
     // Nobody halts or leaps in one step: against glass, decor and each other the fish slide. One in a full dash
     // that runs up on another drops to that one's pace.
     expect(at.halts, corner).toBe(0);

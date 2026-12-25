@@ -14,11 +14,11 @@
 | Red Naped Wrasse | 1, 11 cm | **Forager.** Low between the rocks, in and out. Rows with its pectorals, darts with its tail. Stops to peck, nose down, then on. |
 | Blue-striped Angelfish | 1 (there) | **Glider.** Calm, stately, wide turns. As now. |
 | Pennant Coralfish | 1 (there) | Small beats and glides, middle water. As now. |
-| Snail | 1, 3.5 cm | Crawls on the back or side glass at about 1 mm/s with a slow wave through its foot and feelers testing. Every 2 to 5 minutes it loses its grip, draws in, tumbles slowly down, bounces softly on the gravel, rights itself and crawls back to the glass. |
-| Blue Bat Star | 1, 7 cm | On the glass or a rock. Moves about 1 cm a minute, arm tips curling. |
+| Snail | 1, 4 cm | Crawls on the back or side glass at about 1 mm/s with a slow wave through its foot and feelers testing. Every 3 to 4 minutes on average (sometimes after 6 or 7, when it has got far up) it loses its grip, draws in, tumbles slowly down, bounces softly on the gravel, rights itself and crawls back to the glass. |
+| Blue Bat Star | 1, 7 cm | On the back glass. Moves about 1 cm a minute, arm tips curling. |
 | Luna Lionfish | 1, 14 cm, last | Hovers with spread fins, slow and proud. Added only if the model reaches the others' quality. |
 
-Calls made here: sizes, counts and times; snail and star live on the back and side glass, because on the front glass their undersides would fill the picture; nobody eats anybody; the clean trail of the snail is a faint streak that fades.
+Calls made here: sizes, counts and times; the snail lives on the back and side glass and the star on the back glass, because on the front glass their undersides would fill the picture; the fish take no notice of either, and were never seen to meet them; nobody eats anybody; the clean trail of the snail is a faint streak that fades.
 
 ## The cursor
 

@@ -45,8 +45,8 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
 
-**Bubblers (decided, added while building):** air stones on the floor send bubbles up through the water, so it has texture and motion through its whole depth.
-- Call: two, set towards the back so the columns stand behind the decor and fish. Gentle, not a jacuzzi.
+**Bubblers (decided, added while building):** bubbles rise through the water, so it has texture and motion through its whole depth.
+- Decided: the main column comes out of the volcano's crater (the owner moved it there). A quieter one rises from an air stone at the back right, and the chest lets out a few. Gentle, not a jacuzzi.
 - Decided: large and small bubbles together, with an irregular, gurgling flow that differs from stone to stone; slightly cartoonish in shape and rhythm, not a fine steady stream. Call: 2 to 16 mm, big ones flattened and wobbling, still lit like real glassy air. They leave the top of the picture and churn the surface softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
 
 **Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
@@ -66,7 +66,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 - Water clarity affects the beams and the view of the window like everything else.
 
 **Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a ruined stone staircase with an archway (centre back; the owner chose it over the original thatched hut), plants at the sides and back.
-- Call: the chest lid is still, with a slow bubble stream; the volcano has none.
+- Call: the chest lid is still, with a slow bubble stream; the main column rises from the volcano.
 
 **Reef (decided, added while building):** a denser, lifelike tank made from scans. Clusters of scanned corals in living colours grow around the volcano, chest, tiki and ruin, with a giant clam, rubble and plants between them. The front middle stays open gravel, where the light patterns show best.
 

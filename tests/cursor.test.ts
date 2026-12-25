@@ -5,21 +5,25 @@
 import { describe, expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { createCursor } from '../src/sim/cursor';
+import { createFishSim } from '../src/sim/fishMotion';
 import { createRng } from '../src/sim/rng';
 import { cameraFrame } from '../src/sim/tank';
 import {
-  DT, LONG, SEEDS, alone, away, beside, createMargins, d, make, mean, measureMargins, middle, of, off, report, run, shoalOff, shoalRadius, specs, sightThrough as sight, type Sim,
+  DT, LONG, SEEDS, alone, away, beside, createMargins, d, decor, interests, make, mean, measureMargins, middle, of, off, report, run, shoalOff, shoalRadius, specs, sightThrough as sight, type Sim,
 } from './wholeCast';
 
 const camera = cameraFrame(d);
 
-test('a cursor that is away changes nothing at all', () => {
-  const a = make(4), b = make(4);
+test('a cursor that is away changes nothing at all: the cast swims as one that never notices it would', () => {
+  // Each spec once: fish of one spec are one group.
+  const plain = new Map(specs.map((spec) => [spec, { ...spec, cursor: undefined }]));
+  const sim = make(4);
+  const unaware = createFishSim(specs.map((spec) => plain.get(spec)!), d, decor, createRng(4), interests);
   for (let i = 0; i < 3600; i++) {
-    a.step(DT);
-    b.step(DT, null, 0);
+    sim.step(DT, null, 0);
+    unaware.step(DT);
   }
-  expect(b.fish).toEqual(a.fish);
+  expect(sim.fish).toEqual(unaware.fish);
 });
 
 test('same seed, same cursor, same swimming', () => {

@@ -3,12 +3,19 @@
 import type { Sight } from './cursor';
 import { cameraDriftX, cameraFrame, pictureWindow, type TankDims } from './tank';
 
+// Worked out anew only for another tank or another shape of window, so that a step makes nothing to collect.
+let framedTank: TankDims | undefined;
+let camera: ReturnType<typeof cameraFrame>;
+let shape = NaN;
+let picture: ReturnType<typeof pictureWindow>;
+
 /**
  * Sets `target` to the view ray through (`x`, `y`) of the picture, both from -1 to 1 as `Pointer` has them, in a
  * window of `aspect` at `time` seconds.
  */
 export function sightAt(d: TankDims, time: number, aspect: number, x: number, y: number, target: Sight): Sight {
-  const camera = cameraFrame(d), picture = pictureWindow(aspect);
+  if (d !== framedTank) camera = cameraFrame((framedTank = d));
+  if (aspect !== shape) picture = pictureWindow((shape = aspect));
   const cameraX = cameraDriftX(time);
   // The camera looks from (cameraX, y, z) at (0, targetY, 0): forward, right and up are its axes.
   const fy = camera.targetY - camera.y;

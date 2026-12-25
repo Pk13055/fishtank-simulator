@@ -7,7 +7,7 @@ import {
   fishObstacles, layoutDecor, layoutReef, layoutRocks, pointsOfInterest, reefObstacles,
 } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { TANK } from '../src/sim/tank';
+import { cameraFrame, TANK } from '../src/sim/tank';
 
 const d = TANK;
 const spec = SPECIES.angelfish.spec;
@@ -130,4 +130,42 @@ test('a forager tilted to peck does not swing its nose into a coral as it turns'
     }
   }
   expect(nearest).toBeGreaterThan(0);
+});
+
+test('a fish that was rising out of a pocket stops rising once it only wants to look', () => {
+  // A ring of tall corals with the puffer in the middle: less than a millimetre is free on every heading.
+  const ring = Array.from({ length: 8 }, (_, i) => ({
+    id: 'coral' as const, x: 0.1 * Math.cos((i * Math.PI) / 4), z: 0.06 + 0.1 * Math.sin((i * Math.PI) / 4),
+    rotY: 0, height: 0.45, radius: 0.068,
+  }));
+  const spec = SPECIES.puffer.spec;
+  const sim = createFishSim([spec], d, ring, createRng(1));
+  const f = sim.fish[0]!;
+  Object.assign(f, { x: 0, y: 0.15, z: 0.06, speed: 0 });
+  for (let i = 0; i < 180; i++) sim.step(1 / 60);
+  expect(f.y).toBeGreaterThan(0.16);
+  // A cursor whose resting place for it is just where it is: it stops steering, and looks.
+  const camera = cameraFrame(d);
+  const out = 1 - f.z / camera.z;
+  const x = (f.x + spec.cursor!.keep * 1.15) / out;
+  const y = camera.y + (f.y + 0.03 + spec.cursor!.keep * 0.45 - camera.y) / out;
+  const sight = { origin: { x: 0, y: camera.y, z: camera.z }, direction: { x, y: y - camera.y, z: -camera.z } };
+  const from = f.y;
+  for (let i = 0; i < 480; i++) sim.step(1 / 60, sight);
+  expect(f.y - from).toBeLessThan(0.07);
+});
+
+test('a forager nose down where levelling would put its tail in the floor still gets away', () => {
+  const tank = [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), d)];
+  const sim = createFishSim([SPECIES.wrasse.spec], d, tank, createRng(1), pointsOfInterest());
+  const f = sim.fish[0]!;
+  // Found in the corner test: it hung here for good.
+  Object.assign(f, { x: -0.3245, y: 0.0937, z: 0.145, yaw: -11.894, pitch: -0.898, speed: 0 });
+  const from = { x: f.x, z: f.z };
+  let out = 0;
+  for (let i = 0; i < 1800; i++) {
+    sim.step(1 / 60);
+    out = Math.max(out, Math.hypot(f.x - from.x, f.z - from.z));
+  }
+  expect(out).toBeGreaterThan(0.08);
 });

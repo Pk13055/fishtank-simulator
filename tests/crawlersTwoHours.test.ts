@@ -148,6 +148,8 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
     // Clear of the star: nearer than this and the two would overlap.
     expect(nearestStar).toBeGreaterThan((SNAIL_LENGTH + STAR_ACROSS) / 2);
     expect(longestStep).toBeLessThan(0.004);
+    // The snail's and star's share of the millisecond a step of the simulation may take.
+    expect(figures.meanStepMs).toBeLessThan(1);
   });
 
   test('over all the seeds, about two falls in three are seen and they come every 3 to 4 minutes', () => {
