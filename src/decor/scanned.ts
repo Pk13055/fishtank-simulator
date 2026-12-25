@@ -2,8 +2,8 @@
 // its place on the gravel.
 import { float, mix, normalMap, texture, vec2 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { groundHeight, type Placement } from '../sim/layout';
-import { tankScale, type TankDims } from '../sim/tank';
+import { propBase, type Placement } from '../sim/layout';
+import type { TankDims } from '../sim/tank';
 import { bakedGeometry, meshNamed } from './modelParts';
 import { weathered } from './weathering';
 
@@ -45,10 +45,10 @@ export function createScannedMaterial(part: ScannedPart, look: Look): THREE.Mesh
   return material;
 }
 
-/** A group standing at `p`, sunk `sink` metres (in the 130 cm tank) into the gravel, for a model 1 high. */
-export function standOnGravel(p: Placement, d: TankDims, sink: number): THREE.Group {
+/** A group standing at `p`, sunk a little into the gravel, for a model 1 high. */
+export function standOnGravel(p: Placement, d: TankDims): THREE.Group {
   const group = new THREE.Group();
-  group.position.set(p.x, groundHeight(p.x, p.z, d) - sink * tankScale(d), p.z);
+  group.position.set(p.x, propBase(p, d), p.z);
   group.rotation.y = p.rotY;
   group.scale.setScalar(p.height);
   return group;

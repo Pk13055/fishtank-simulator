@@ -5,8 +5,8 @@ import { tankScale, type TankDims } from '../sim/tank';
 import type { Lean } from '../water/lean';
 
 /** Metres a leaf of reach 1 in the 130 cm tank sways by itself at its tip, and how far the stir takes it at most. */
-const IDLE_REACH = 0.012;
-const STIR_REACH = 0.06;
+export const IDLE_REACH = 0.012;
+export const STIR_REACH = 0.06;
 /** Radians per second of the idle sway along x and along z: unlike, so it does not go round in a circle. */
 const IDLE_RATE_X = 0.7;
 const IDLE_RATE_Z = 0.53;
@@ -18,7 +18,7 @@ const GLASS_GAP = 0.003;
 /**
  * The vertex attributes of a swaying leaf. `leafBend` is (the direction toward the tip divided by the leaf's
  * length, the share of the way from root to tip); `leafMotion` is (reach, a factor on how far it goes, which
- * grows with length, and the leaf's own phase in radians).
+ * grows with length; the leaf's own phase in radians; and the share of the stir it takes, less by stone).
  */
 export const LEAF_BEND = 'leafBend';
 export const LEAF_MOTION = 'leafMotion';
@@ -46,7 +46,7 @@ export function createSway(d: TankDims, lean: Lean): Sway {
   return {
     position() {
       const leafBend = attribute(LEAF_BEND, 'vec4');
-      const motion = attribute(LEAF_MOTION, 'vec2');
+      const motion = attribute(LEAF_MOTION, 'vec3');
       const gradient = leafBend.xyz, share = leafBend.w, reach = motion.x;
       // A leaf bends more the further up it is.
       const bend = share.mul(share);
@@ -59,7 +59,7 @@ export function createSway(d: TankDims, lean: Lean): Sway {
           0,
           sin(phases.y.add(at.x.mul(9)).sub(at.z.mul(5)).add(own.mul(1.3))),
         ).mul(IDLE_REACH * scale);
-        return idle.add(vec3(stirred.x, stirred.y.mul(0.3), stirred.z)).mul(reach);
+        return idle.add(vec3(stirred.x, stirred.y.mul(0.3), stirred.z).mul(motion.z)).mul(reach);
       };
       const moved = (offset: THREE.Node<'vec3'>) => {
         const shift = offset.mul(bend);

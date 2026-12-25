@@ -1,5 +1,5 @@
 // The air stones the bubble columns rise from, and their air lines.
-import { bumpMap, color, mix, mx_noise_float, mx_worley_noise_float, positionWorld, smoothstep } from 'three/tsl';
+import { color, mix, mx_noise_float, mx_worley_noise_float, positionWorld, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR_STONE_HEIGHT, groundHeight, type BubbleSource } from '../sim/layout';
@@ -9,8 +9,6 @@ const STONE_RADIUS = 0.015;
 const LINE_RADIUS = 0.0025;
 /** Grains and pores per metre across the stone. */
 const PORE_FREQUENCY = 520;
-/** Depth of the pores as the light sees them, metres. */
-const PORE_DEPTH = 0.0012;
 
 /** Outline of a stone from its foot to the middle of its top, as [radius, height] in its own radius and height. */
 const PROFILE = [
@@ -22,6 +20,7 @@ const PROFILE = [
  * sources at their tops.
  */
 export function createAirStones(d: TankDims, stones: readonly BubbleSource[]): THREE.Group {
+  if (stones.length === 0) return new THREE.Group();
   const pucks: THREE.BufferGeometry[] = [];
   const lines: THREE.BufferGeometry[] = [];
   for (const { x, y, z } of stones) {
@@ -41,7 +40,6 @@ export function createAirStones(d: TankDims, stones: readonly BubbleSource[]): T
   const pores = smoothstep(0.1, 0.55, mx_worley_noise_float(positionWorld.mul(PORE_FREQUENCY)));
   const tone = mx_noise_float(positionWorld.mul(PORE_FREQUENCY * 0.25)).mul(0.25).add(1);
   stone.colorNode = mix(color(0x252c2e), color(0x879390), pores).mul(tone);
-  stone.normalNode = bumpMap(pores.mul(PORE_DEPTH));
 
   // Silicone under water is mostly its glints: pale, smooth, and dark where the light does not catch it.
   const tube = new THREE.MeshStandardNodeMaterial({ color: 0x7f9695, roughness: 0.12 });

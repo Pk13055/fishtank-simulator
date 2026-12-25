@@ -33,7 +33,7 @@ const STIR_REACH = 0.035;
 const SETTLE_SPEED = 0.0015;
 const LIFT_SPEED = 0.045;
 /** The bubbles a second of a source that lifts at `LIFT_SPEED`; a slower source lifts less, in proportion. */
-const LIFT_RATE = 30;
+const LIFT_RATE = 40;
 /** A column lifts the water within about this many times its radius at the surface. */
 const LIFT_REACH = 1.6;
 /** Height of the lowest specks, and the distance over which one fades where it wraps from top to bottom. */

@@ -60,9 +60,9 @@ const FISH_SEED = 1;
  * The loaded models, by name: loaded once, and every tank is built from them.
  *
  * Ownership: a tank owns its geometries and materials, and disposes them with itself; a loaded model owns its
- * textures and source buffers, which live as long as the page, as do
- * the painted leaf textures. So nothing in a tank may share a geometry or a
- * material with a loaded model: it takes a copy (attributes and index too), and only the textures are shared.
+ * textures and source buffers, which live as long as the page, as do the painted leaf textures. So nothing in a
+ * tank may share a geometry or a material with a loaded model: it takes a copy (attributes and index too), and
+ * only the textures are shared.
  */
 export type Models = PropModels & {
   angelfish: THREE.Group;
@@ -181,8 +181,8 @@ export function createTankScene(ctx: {
 
   const bubbles = createBubbles(d, sources, leanNodes);
   const specks = createSpecks(d, sources, leanNodes);
-  // The last source is the chest, which has no stone.
-  contents.add(createAirStones(d, sources.slice(0, -1)));
+  // The volcano and the chest have no stone of their own.
+  contents.add(createAirStones(d, sources.filter((source) => source.rhythm === 'lazy')));
   // Scratch for finding the point under the pointer.
   const ray = new THREE.Vector3();
   const under = new THREE.Vector3();

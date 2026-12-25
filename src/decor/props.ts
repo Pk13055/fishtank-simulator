@@ -1,14 +1,11 @@
 // The volcano, the chest, the ruined staircase and the tiki, each standing where `layoutDecor` puts it.
 import { color, float, mix, mx_noise_float, positionWorld, smoothstep, texture } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import type { DecorId, Placement } from '../sim/layout';
+import type { Placement, PropId } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { meshNamed } from './modelParts';
 import { createScannedMaterial, readScannedPart, scannedMesh, standOnGravel, type ScannedPart } from './scanned';
 import { createVolcanoMaterial } from './volcano';
-
-/** How deep (metres, in the 130 cm tank) each stands in the gravel, so that no base floats on its bumps. */
-const SINK = { volcano: 0.018, chest: 0.007, ruin: 0.01, tiki: 0.008 };
 
 export type PropModels = Record<'volcano' | 'chest' | 'ruin' | 'tiki', THREE.Group>;
 
@@ -47,10 +44,10 @@ export function createProps(
   const object = new THREE.Group();
   const volcano = createVolcanoMaterial(parts.volcano);
   /** Adds the piece of decor `id`, if this tank has it, as these meshes. */
-  const stand = (id: Exclude<DecorId, 'plant'>, meshes: () => THREE.Mesh[]) => {
+  const stand = (id: PropId, meshes: () => THREE.Mesh[]) => {
     const placement = placements.find((p) => p.id === id);
     if (!placement) return;
-    const group = standOnGravel(placement, d, SINK[id]);
+    const group = standOnGravel(placement, d);
     group.add(...meshes());
     object.add(group);
   };
