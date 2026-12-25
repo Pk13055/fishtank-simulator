@@ -12,7 +12,7 @@ import { vividness } from './scene/vividness';
 import { parseSunPin } from './sim/dayCycle';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
-import { createDebugPanel } from './ui/debugPanel';
+import { createControls } from './ui/controls';
 import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
 import { demoPointer, trackPointer } from './ui/pointer';
@@ -94,7 +94,7 @@ const mouse = demo || frozen ? null : trackPointer(canvas);
 /** The pointer for the step `time` seconds into the simulation. */
 const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
-/** Where the mode chosen in the `?debug` panel is remembered. */
+/** Where the mode chosen in the controls is remembered. */
 const MODE_KEY = 'fishtank.mode';
 /** A browser may refuse to keep anything, which costs no more than the memory of the mode. */
 function rememberedMode(): string | null {
@@ -135,24 +135,30 @@ const stage = createStage({
 window.addEventListener('resize', stage.redraw);
 await stage.start().catch((error: unknown) => fail(error));
 
-if (params.has('debug') && !inspect) {
-  createDebugPanel(settings, stage.changeSettings, {
-    size: stage.size,
-    scale: stage.scale,
-    mode: stage.mode,
-    setMode(mode) {
-      stage.setMode(mode);
-      rememberMode(mode);
+// Frozen and inspected pictures stay clean for screenshots, unless `?debug` asks for the controls, open.
+const debug = params.has('debug');
+if (debug || (!frozen && !inspect)) {
+  createControls(
+    settings,
+    stage.changeSettings,
+    {
+      sunSeconds: stage.sunSeconds,
+      sunPin,
+      setSunPin: stage.setSunPin,
+      vividness: vividness.value,
+      setVividness(value) {
+        vividness.value = value;
+        stage.redraw();
+      },
+      mode: stage.mode,
+      setMode(mode) {
+        stage.setMode(mode);
+        rememberMode(mode);
+      },
+      refresh: stage.refresh,
+      scale: stage.scale,
+      canvas,
     },
-    refresh: stage.refresh,
-    canvas,
-    sunSeconds: stage.sunSeconds,
-    sunPin,
-    setSunPin: stage.setSunPin,
-    vividness: vividness.value,
-    setVividness(value) {
-      vividness.value = value;
-      stage.redraw();
-    },
-  });
+    { open: debug },
+  );
 }
