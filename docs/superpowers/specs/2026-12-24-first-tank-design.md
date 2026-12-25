@@ -67,9 +67,11 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 **Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a thatched hut (centre back), plants at the sides and back.
 - Call: the chest lid is still, with a slow bubble stream; the volcano has none.
 
+**Reef (decided, added while building):** a denser, lifelike tank made from scans. Clusters of scanned corals in living colours grow around the volcano, chest, tiki and hut, with a giant clam, rubble and plants between them. The front middle stays open gravel, where the light patterns show best.
+
 **Fish:** two.
 - Hero: blue-striped angelfish, from a public-domain scan, shown about 12 cm long (call).
-- Second: a smaller, contrasting species from the same scan library (left to the builder; the Amboina cardinalfish is a candidate). It must be told apart from the hero at a glance.
+- Second (decided): the Pennant Coralfish, black, white and yellow with a long white streamer, from the same scan library, about 9 cm long.
 - Motion (call): slow wandering at different depths, avoiding glass, gravel, decor and each other. Bodies bend in a travelling wave with fin flutter, and turning is gradual. No abrupt snaps.
 
 ## Approaches

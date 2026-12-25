@@ -429,29 +429,67 @@ test('fish actually explore', () => {
 
 ## Stage 3: everything else in the tank
 
-### Task 11: Tiki, chest and second fish
+Re-planned on 2026-12-25, after the owner approved the angelfish, water, lighting and controls, and asked for a denser, lifelike tank made of scans. Tasks 11, 12, 18 and 19 run in parallel, each owning its own files. All prepare assets with the Task 7 tools and the lessons of Task 8.
 
-**Files:** Create `tools/blender/{tiki,chest,secondfish}.py`, their `public/assets/*.glb`, `src/decor/props.ts`, `src/ui/credit.ts`. Modify `src/fish/species.ts`, `src/scene/tankScene.ts`, `ASSETS.md`.
+**Shared rules for these four tasks**
+- Triangle caps, because everything is drawn about 7 times a frame (pre-pass, beauty, three mirrors, two shadows): coralfish 20,000; all corals and shells together 70,000 as drawn, instances included; volcano, chest, hut, gravel stones and air stones together 50,000; all plants together 15,000. The frame stays under 1.5 million triangles and 300 draw calls.
+- Download caps: coralfish 5 MB, corals 12 MB together, scenery 10 MB together, plants 3 MB. ETC1S base colour unless sharp colour edges need UASTC.
+- Each new model comes in through `models` (see its ownership rule), is looked up before GPU resources are made, and has a line in `ASSETS.md`.
+- Everything stands in the scene's light: caustics, both shadows, AO, water tint, mirrors, evening. Thin parts let the sun through, as the fish's fins do.
+- Every placement keeps `layoutDecor`'s rules: inside its cylinder, no overlap, clear of glass and bubble columns. The fish tests must still pass at every size.
+- Stand-ins are deleted as they are replaced.
 
-**Interfaces, produces:** `createProp(gltf, p: Placement, d: TankDims): Object3D`; `SPECIES.second`
+### Task 11: Pennant Coralfish
 
-- [ ] **Step 1 (owner):** Download tiki `022f006c8ef647818d754195f02cb61f` and chest `9f404add5ee14ad28075becef5b0ab41`. For the fish, first propose one CC0 species from the same author with preview images, about 7 cm long, clearly different from the angelfish. Amboina cardinalfish `3d8aa2c1f7674c84bf0758e17409abcd` is the starting candidate.
-- [ ] **Step 2:** Prepare all three with the Task 7 and 8 methods. Tiki about 25,000 triangles, chest about 20,000 with the lid open. Add algae tint and roughness changes in the material so they look submerged for months.
-- [ ] **Step 3:** Seat props 5 to 10 mm into the gravel. Credit line in the page corner: "Tiki scan by 604scans (CC BY)", linked to the model.
-- [ ] **Step 4:** Rerun the Task 9 tests with the real specs in `SPECIES`. Shots on both backends; commit `feat: tiki, chest and second fish`.
+**Files:** Create `tools/blender/coralfish.py`, `public/assets/coralfish.glb`, `src/fish/coralfishModel.ts`. Modify `src/fish/species.ts`, `src/scene/tankScene.ts`, `src/scene/standIns.ts`, `src/main.ts`, `ASSETS.md`. Share code with the angelfish instead of copying it.
 
-### Task 12: Gravel, volcano, hut and plants
+**Interfaces:** consumes `Species`, `createFishMesh`, `createFishSim`. Produces `SPECIES.coralfish` (about 9 cm long; its own cruise, turn and depth band, so the two fish behave differently) and `?inspect=coralfish`.
 
-**Files:** Create `src/decor/gravel.ts`, `src/decor/volcano.ts`, `src/decor/hut.ts`, `src/flora/plants.ts`, `tools/blender/{volcano,hut,pebbles}.py`, assets. Modify `src/scene/tankScene.ts`, `ASSETS.md`.
+- [ ] **Step 1:** Look at the raw scan (`assets-src/pennant/`, 815,931 triangles) from all sides before editing. Head toward +x, 1 unit long, the same masks as the angelfish.
+- [ ] **Step 2:** Prepare: crisp black, white and yellow bands (UASTC base colour), living eyes, clean fins, and the long white dorsal streamer rebuilt as a smooth ribbon that trails with the swim.
+- [ ] **Step 3:** Swim: same motion function; the streamer lags behind the body with its own slow wave.
+- [ ] **Step 4:** Remove the stand-in fish. Pass real length and height; the fish tests pass with both real species.
+- [ ] **Step 5:** Shots at 130 and 60 cm on both backends, day and night, both fish in view. Commit `feat: pennant coralfish`.
 
-**Interfaces, produces:** `createGravel(d, assets)`, `createVolcano(p, assets)`, `createHut(p, assets)`, `createPlants(ps, assets)`, each returning `{ object: Object3D; dispose(): void }`
+### Task 12: The reef
 
-- [ ] **Step 1:** Gravel: scanned CC0 ground texture on the base surface plus instanced pebbles (4 to 6 shapes, seeded), denser near the front, so the bed has real relief and contact shadows.
-- [ ] **Step 2:** Volcano: cone sculpted in Blender from the public-domain lava scan `cbbe1e1ae71b4e44acc6bf1b5245f1bb` (**owner downloads it first**), about 40,000 triangles, baked. Emissive only in the crater and a few cracks, pulsing slowly and dimly.
-- [ ] **Step 3:** Hut: modelled posts and platform with scanned wood; roof of layered thatch cards with ragged edges, not a cone.
-- [ ] **Step 4:** Plants: at least two species. Check for a usable CC0 or CC BY model first; otherwise build curved, tapered leaves with photo leaf textures, light passing through, and per-leaf variation. Instanced; sway in the vertex shader with `positionPrevious`.
-- [ ] **Step 5:** Check budgets: at most 1.5 million triangles and 300 draw calls, mirrors included. If over, give mirrors simplified models.
-- [ ] **Step 6:** Shots of 60, 95 and 130 cm on both backends, beside the reference. Commit `feat: gravel, volcano, hut and plants`.
+**Files:** Create `tools/blender/corals.py`, `public/assets/reef.glb` (or a few files), `src/decor/reef.ts`, `src/decor/coralMaterial.ts`. Modify `src/sim/layout.ts`, `src/scene/tankScene.ts`, `src/main.ts`, `ASSETS.md`. Test `tests/layout.test.ts`.
+
+**Interfaces, produces:**
+- `ReefPiece = Placement & { model: string; tint: number; tilt: number }`; `layoutReef(size: TankSize): ReefPiece[]` in `src/sim/layout.ts`
+- `createReef(models, pieces: ReefPiece[], d: TankDims): { object: Object3D; dispose(): void }`
+
+- [ ] **Step 1: Failing tests:** at every size, reef pieces stay inside the glass, clear of the big decor, the air stones and each other (pieces of one cluster may touch by up to 20% of their radii); at least 6 pieces at 60 cm, 12 at 95 and 18 at 130; at least 60% of them within 15 cm of the volcano, chest, tiki or hut, scaled with the tank; the front middle stays open gravel; no piece is taller than a third of the water.
+- [ ] **Step 2:** Prepare 8 to 10 of the 16 scans in `assets-src/corals/`, the ones that read best: at least one branching, table, brain, leaf and finger coral, the red fan (*Stylaster*), and the giant clam. Cut away the museum stands and sit each on its natural base.
+- [ ] **Step 3:** Living colour: the scans are bleached skeletons. Colour them as living corals, in the shader or baked, with natural variation: polyps lighter at growing tips, darker in the valleys, soft translucency, faint fluorescence in blue evening light. Muted browns, greens, creams and ochres lead; a few pieces in purple, pink or orange. Never candy colours.
+- [ ] **Step 4:** Place clusters as a reef grows: big shapes low and behind, branching ones above, small ones at the edges, sunk into the gravel with rubble around their feet.
+- [ ] **Step 5:** Soft parts (fan, leaf edges) sway very slightly; stony ones don't. Shots as in Task 11. Commit `feat: reef of scanned corals`.
+
+### Task 18: Volcano, chest, hut and gravel
+
+**Files:** Create `tools/blender/{volcano,chest,hut}.py`, `public/assets/{volcano,chest,hut}.glb`, gravel textures, `src/decor/{props,volcano,gravel}.ts`. Modify `src/decor/airStone.ts`, `src/scene/tankScene.ts`, `src/scene/standIns.ts`, `src/main.ts`, `ASSETS.md`.
+
+- [ ] **Step 1:** Gravel: `coral_gravel` and `coral_ground_02` (Poly Haven) blended over the bed with real relief, plus instanced small stones and rubble, denser toward the front and around decor. No visible tiling at any size. Keep the pale, cool floor and the light net the owner likes.
+- [ ] **Step 2:** Volcano: a believable volcanic rock for an aquarium, built from the scanned rock (`namaqualand_boulder_03`, `moon_rock_05`) and `rock_boulder_cracked`: craggy, ridged, algae in the damp hollows. The crater glows dimly from within, with a few thin cracks, stronger in the evening. No red paint on the rim.
+- [ ] **Step 3:** Chest: `treasure_chest` (Poly Haven, 103,330 triangles), lid open, a little gold inside, aged by water: silt in corners, algae on the lid. The bubble source still leaves from inside it.
+- [ ] **Step 4:** Hut: modelled posts, beams and platform in scanned wood; a roof of layered thatch cards from `thatch_roof_angled` with ragged, drooping edges.
+- [ ] **Step 5:** Air stones get a porous stone look and a clear air line. The tiki stays a stand-in until the owner downloads its scan. Shots as in Task 11. Commit `feat: scanned volcano, chest, hut and gravel`.
+
+### Task 19: Plants
+
+**Files:** Create `src/flora/plants.ts`, `src/flora/leafMaterial.ts`, `tools/blender/plants.py` if needed, assets. Modify `src/sim/layout.ts`, `src/scene/tankScene.ts`, `src/scene/standIns.ts`, `ASSETS.md`. Test `tests/layout.test.ts`.
+
+- [ ] **Step 1:** At least three species that suit a warm marine tank and read as different at a glance: a tall ribbon grass (eelgrass), a feathery or bubbled green alga (*Caulerpa*), and a low red or brown one. Built as curved, tapered, slightly twisted blades and fronds with veined, varied leaf textures, not flat ribbons.
+- [ ] **Step 2:** Clumps of uneven height and lean, thicker toward the back corners and beside decor, 5 to 6 at 60 cm and at least 14 at 130 cm, never hiding the window's middle or the front gravel.
+- [ ] **Step 3:** Sway through `src/flora/sway.ts` (idle, mouse and `positionPrevious` included), with real normals and light from behind shining through the blades.
+- [ ] **Step 4:** Shots as in Task 11, plus `stir=demo`. Commit `feat: living plants`.
+
+### Task 20: Landscape window
+
+Asked for by the owner, to be done after the models are in. Runs after Tasks 11, 12, 18 and 19 are merged.
+
+- [ ] **Step 1:** Make the window landscape, wider than tall, and let the sun sweep a wide arc across the whole of it during the day. This replaces the narrower sun path (azimuth -0.95 to +0.35) chosen during Task 16. Beams still start at the window, and noon must not fog the view or point straight at the lens.
+- [ ] **Step 2:** Rebalance beams, the patch on the gravel and the reflections for the new shape, with the real models in place. Commit `feat: landscape window with a sweeping sun`.
 
 ---
 
