@@ -1,18 +1,24 @@
 // Just enough of a DOM, without layout or a browser's own behaviour, to run `src/ui/controls.ts`: a tree,
 // attributes, listeners that events bubble through, and focus.
 
-export type FakeEvent = { type: string; target: FakeElement | null; key?: string; preventDefault(): void };
+export type FakeEvent = {
+  type: string;
+  target: FakeElement | null;
+  key?: string;
+  preventDefault(): void;
+  stopPropagation(): void;
+};
 type Listener = (event: FakeEvent) => void;
 
 class Listening {
-  private listeners: { type: string; listener: Listener }[] = [];
-  addEventListener(type: string, listener: Listener, options?: { signal?: AbortSignal }): void {
-    const entry = { type, listener };
+  private listeners: { type: string; listener: Listener; capture: boolean }[] = [];
+  addEventListener(type: string, listener: Listener, options?: { signal?: AbortSignal; capture?: boolean }): void {
+    const entry = { type, listener, capture: options?.capture ?? false };
     this.listeners.push(entry);
     options?.signal?.addEventListener('abort', () => (this.listeners = this.listeners.filter((one) => one !== entry)));
   }
-  heard(event: FakeEvent): void {
-    for (const { type, listener } of this.listeners) if (type === event.type) listener(event);
+  heard(event: FakeEvent, capture: boolean): void {
+    for (const one of this.listeners) if (one.type === event.type && one.capture === capture) one.listener(event);
   }
 }
 
@@ -68,6 +74,9 @@ export class FakeElement extends Listening {
   removeAttribute(name: string): void {
     this.attributes.delete(name);
   }
+  get tagName(): string {
+    return this.tag.toUpperCase();
+  }
   contains(other: FakeElement | null): boolean {
     for (let at = other; at; at = at.parent) if (at === this) return true;
     return false;
@@ -79,12 +88,19 @@ export class FakeElement extends Listening {
   all(): FakeElement[] {
     return [this, ...this.children.flatMap((child) => child.all())];
   }
-  /** Fires `type` here, then on everything above, then on the document. */
+  /** Fires `type` down from the document to here and back up, until a listener stops it. */
   fire(type: string, init: { key?: string } = {}): void {
-    const event: FakeEvent = { type, target: this, preventDefault() {}, ...init };
-    this.heard(event);
-    for (let at = this.parent; at; at = at.parent) at.heard(event);
-    this.page.heard(event);
+    let stopped = false;
+    const event: FakeEvent = { type, target: this, preventDefault() {}, stopPropagation: () => (stopped = true), ...init };
+    const path: Listening[] = [this];
+    for (let at = this.parent; at; at = at.parent) path.push(at);
+    path.push(this.page);
+    for (const capture of [true, false]) {
+      for (const one of capture ? [...path].reverse() : path) {
+        if (stopped) return;
+        one.heard(event, capture);
+      }
+    }
   }
 }
 

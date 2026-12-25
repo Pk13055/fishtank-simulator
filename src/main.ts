@@ -80,6 +80,8 @@ const fishCast =
 /** Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars. */
 function resize(): void {
   const { width, height } = fitFrame(window.innerWidth, window.innerHeight);
+  // A window can be of no size for a moment; a canvas of that size fails on the GPU.
+  if (width < 1 || height < 1) return;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(width, height);
 }

@@ -121,7 +121,7 @@ Performance (call, unmeasured): on the owner's Apple M3 at 1920 x 1080, at least
 
 ## Settings
 
-Tank size (60, 95 or 130 cm, default 130), water clarity (0 to 1, default 0.75) and lamp strength (0 to 1, default 0.7) live in one plain configuration object with no rendering code in it. Under `?debug` a small panel changes them live. Without it, the page is only the tank and the credit.
+Tank size (60, 95 or 130 cm, default 130), water clarity (0 to 1, default 0.75) and lamp strength (0 to 1, default 0.7) live in one plain configuration object with no rendering code in it. A glass bubble in the top right corner opens a panel that changes clarity and lamp live, with the time of day, the colour and the picture mode; it offers no tank size, which only `?size=` sets. `?debug` opens the panel and its Details at the start. Frozen (`?t=`) and inspected (`?inspect=`) pictures show no bubble without `?debug`.
 
 ## Order of work
 

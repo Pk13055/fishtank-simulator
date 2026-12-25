@@ -61,8 +61,6 @@ export type Stage = {
   redraw(): void;
   /** Clarity and lamp strength show at once; a new size needs a new tank. */
   changeSettings(next: Settings): void;
-  /** The tank size last asked for, which goes back to that of the tank shown when a change of size fails. */
-  size(): TankSize;
   /** The share of the frame that the scene is rendered at. */
   scale(): number;
   /** What comes first, resolution or the screen's rate, and that rate as measured, Hz. */
@@ -394,7 +392,6 @@ export function createStage(ctx: {
       changing = change;
       change.catch(switchFailed);
     },
-    size: () => switcher.wanted() ?? settings.size,
     scale: () => stats.scale,
     mode: () => scaling.mode,
     setMode: (mode) => scaling.setMode(mode),
