@@ -1,6 +1,6 @@
 // The decor made from scans: a part of a loaded model with its colour, normal and data maps, its material, and
 // its place on the gravel.
-import { float, mix, normalMap, texture, vec2 } from 'three/tsl';
+import { normalMap, texture, vec2 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { propBase, type Placement } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
@@ -36,8 +36,7 @@ export type Look = { brightness: number; algae: number; silt: number };
 export function createScannedMaterial(part: ScannedPart, look: Look): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial();
   const data = texture(part.data);
-  // The grooves are darkened in the colour too: occlusion alone dims only the fill, not the lamp.
-  material.colorNode = weathered(texture(part.colour).rgb.mul(look.brightness), look).mul(mix(float(1), data.r, 0.3));
+  material.colorNode = weathered(texture(part.colour).rgb.mul(look.brightness), look);
   material.normalNode = normalMap(texture(part.normal), vec2(part.normalScale.x, part.normalScale.y));
   material.aoNode = data.r;
   // Wet: smoother than dry stone and wood.

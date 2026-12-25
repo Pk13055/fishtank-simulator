@@ -5,8 +5,8 @@ pitted, then baked onto a light mesh.
     tools/pack-assets.sh assets-src/volcano/build/volcano.glb public/assets/volcano.glb
 
 The model is 1 high, stands on the origin and reaches at most `RADIUS` from its axis. The front, toward the
-game's +z, is Blender's -y. Its data map holds occlusion (red), roughness (green) and the glow of the lava
-(blue): the floor of the crater and a few hairline cracks.
+game's +z, is Blender's -y. Its data map holds occlusion (red) and roughness (green); where the lava is and
+what it lights is in the vertex attribute `_GLOW`.
 """
 
 import math
@@ -16,10 +16,10 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
-import scenery  # noqa: E402
 import textures  # noqa: E402
 
 # Reach from the axis over height, as `layoutDecor` has the volcano: 0.21 m by 0.33 m.
@@ -31,11 +31,13 @@ DATA_SIZE = 512
 VOXEL = 0.0052
 SEED = 11
 # The crater: radius at its mouth and height of its floor, and where its rim is broken, as a direction.
-CRATER_RADIUS = 0.17
-CRATER_FLOOR = 0.56
-NOTCH_ANGLE = math.radians(-68)  # front, a little to the right
+CRATER_RADIUS = 0.15
+CRATER_FLOOR = 0.7
+# Front, a little to the right: toward the viewer of the tank.
+NOTCH_ANGLE = math.radians(-76)
+LEAN = 0.08
 # Outline of the core, from the foot to the rim: [radius, height] as fractions of `RADIUS` and of 1.
-PROFILE = ((0.9, -0.04), (0.74, 0.1), (0.53, 0.3), (0.45, 0.5), (0.36, 0.68), (0.31, 0.85), (0.3, 0.9))
+PROFILE = ((0.9, -0.04), (0.74, 0.1), (0.53, 0.3), (0.43, 0.5), (0.32, 0.68), (0.26, 0.85), (0.235, 0.9))
 
 
 def angle_between(a, b):
@@ -43,12 +45,14 @@ def angle_between(a, b):
 
 
 def rim_height(angle):
-    """The broken rim's height at `angle`: jagged, and notched open toward the front."""
-    jag = 0.045 * noise.noise(Vector((math.cos(angle) * 2.3, math.sin(angle) * 2.3, 3.1)))
-    notch = max(0.0, 1 - angle_between(angle, NOTCH_ANGLE) / 0.45)
-    # Higher at the back left than at the front right.
-    tilt = 0.055 * math.cos(angle - math.radians(160))
-    return 0.9 + jag + tilt - 0.24 * notch
+    """The broken rim's height at `angle`: jagged, higher at the back left, and notched open to the crater's
+    floor toward the front.
+    """
+    jag = 0.075 * noise.noise(Vector((math.cos(angle) * 2.6, math.sin(angle) * 2.6, 3.1)))
+    tilt = 0.06 * math.cos(angle - math.radians(160))
+    rim = 0.9 + jag + tilt
+    notch = min(1.0, 1.6 * max(0.0, 1 - angle_between(angle, NOTCH_ANGLE) / 0.75))
+    return rim + (CRATER_FLOOR - 0.01 - rim) * notch
 
 
 def core():
@@ -56,7 +60,7 @@ def core():
     segments = 72
     outline = [(r * RADIUS, h) for r, h in PROFILE]
     # Over the rim and down into the crater.
-    outline += [(CRATER_RADIUS * 1.15, 0.9), (CRATER_RADIUS * 0.8, 0.74), (CRATER_RADIUS * 0.45, CRATER_FLOOR)]
+    outline += [(CRATER_RADIUS * 1.2, 0.9), (CRATER_RADIUS, 0.8), (CRATER_RADIUS * 0.85, CRATER_FLOOR)]
     vertices, faces = [], []
     for i in range(segments):
         angle = i / segments * 2 * math.pi
@@ -128,11 +132,11 @@ def pile(rocks, random):
             Euler((random.uniform(-tip, tip), random.uniform(-tip, tip), angle + random.uniform(-0.7, 0.7))),
         )
 
-    for height, count, size in ((0.04, 9, 0.34), (0.2, 7, 0.34), (0.37, 6, 0.3), (0.52, 6, 0.27), (0.66, 5, 0.25), (0.77, 5, 0.2)):
+    for height, count, size in ((0.04, 9, 0.34), (0.2, 7, 0.34), (0.37, 6, 0.3), (0.52, 6, 0.27), (0.64, 5, 0.22), (0.76, 5, 0.16)):
         start = random.uniform(0, 2 * math.pi)
         for i in range(count):
             angle = start + (i + random.uniform(-0.3, 0.3)) / count * 2 * math.pi
-            if height > 0.45 and angle_between(angle, NOTCH_ANGLE) < 0.62:
+            if height > 0.45 and angle_between(angle, NOTCH_ANGLE) < 0.55:
                 continue
             around(height + random.uniform(-0.05, 0.05), angle, random.uniform(0.75, 0.98), size, random.uniform(0.55, 0.95), 0.5)
     # A shoulder low on one side, so that the outline is nothing like a cone's.
@@ -141,7 +145,7 @@ def pile(rocks, random):
     # Teeth of the rim.
     for i in range(11):
         angle = i / 11 * 2 * math.pi + random.uniform(-0.2, 0.2)
-        if angle_between(angle, NOTCH_ANGLE) < 0.65:
+        if angle_between(angle, NOTCH_ANGLE) < 0.6:
             continue
         reach = CRATER_RADIUS * 1.55
         height = rim_height(angle) - 0.05
@@ -181,12 +185,21 @@ def positions_and_normals(mesh):
 
 
 def clear_crater(positions):
-    """Pushes whatever the boulders left in the crater's throat back out to its walls."""
+    """Pushes whatever the boulders left in the crater's throat back out to its walls, levels its floor, and
+    cuts the notch through the front of the rim down to it.
+    """
     height = positions[:, 2]
     reach = np.hypot(positions[:, 0], positions[:, 1])
-    throat = CRATER_RADIUS * np.clip((height - CRATER_FLOOR) / (0.9 - CRATER_FLOOR), 0, 1) ** 0.6
-    inside = (height > CRATER_FLOOR) & (reach < throat) & (reach > 1e-4)
+    angle = np.arctan2(positions[:, 1], positions[:, 0])
+    off = np.abs((angle - NOTCH_ANGLE + math.pi) % (2 * math.pi) - math.pi)
+    throat = CRATER_RADIUS * (0.85 + 0.25 * np.clip((height - CRATER_FLOOR) / (0.9 - CRATER_FLOOR), 0, 1))
+    inside = (height > CRATER_FLOOR + 0.015) & (reach < throat) & (reach > 1e-4)
     positions[inside, :2] *= (throat[inside] / reach[inside])[:, None]
+    floor = (np.abs(height - CRATER_FLOOR) <= 0.025) & (reach < CRATER_RADIUS)
+    positions[floor, 2] = CRATER_FLOOR
+    # The notch narrows downward, so that its sides are lit from below and seen.
+    channel = (off < 0.3 + 1.6 * (height - CRATER_FLOOR)) & (height > CRATER_FLOOR) & (reach < 0.36)
+    positions[channel, 2] = CRATER_FLOOR - 0.012 * np.clip((reach[channel] - CRATER_RADIUS) / 0.1, 0, 1)
 
 
 def erode(obj):
@@ -209,7 +222,7 @@ def erode(obj):
         moved[i] += np.array(flat * ledge + Vector(normal.tolist()) * (crevice + lumps + pit), np.float32)
     clear_crater(moved)
     # The whole leans, as a heap built by one-sided flows does.
-    moved[:, 0] -= 0.11 * np.clip(moved[:, 2], 0, 1) ** 1.6
+    moved[:, 0] -= LEAN * np.clip(moved[:, 2], 0, 1) ** 1.6
     obj.data.vertices.foreach_set("co", moved.ravel())
     obj.data.update()
 
@@ -230,58 +243,44 @@ def fit(obj):
     obj.data.update()
 
 
-def cracks(random):
-    """Paths of hairline cracks down the flanks, as point lists: they start at the rim, most at the notch."""
-    result = []
-    for angle, drop in ((NOTCH_ANGLE, 0.34), (NOTCH_ANGLE - 0.25, 0.2), (NOTCH_ANGLE + 1.0, 0.24), (NOTCH_ANGLE - 1.3, 0.16)):
-        points = []
-        height = rim_height(angle) - 0.015
-        while height > rim_height(angle) - drop:
-            points.append((angle, height))
-            height -= 0.016
-            angle += random.uniform(-0.09, 0.09)
-        result.append(points)
-        # A short branch.
-        branch_angle, branch_height = points[len(points) // 2]
-        side = random.choice((-1, 1))
-        result.append([(branch_angle + side * 0.06 * i, branch_height - 0.012 * i) for i in range(5)])
-    return result
-
-
-def paint_glow(obj, random):
-    """A vertex attribute `glow`: 1 on the lava in the crater's floor, fading up its walls, and in the cracks."""
+def paint_glow(obj):
+    """A vertex attribute `_GLOW`: the heat of the lava itself, on the crater's floor and fading up its walls (x),
+    and the light the lava throws on the rock that faces it (y). The mesh's front is the notch's.
+    """
     positions, normals = positions_and_normals(obj.data)
-    height = positions[:, 2].copy()
-    # Measured from the leaning axis.
-    centred = positions[:, 0] + 0.11 * np.clip(height, 0, 1) ** 1.6
+    height = positions[:, 2]
+    # From the leaning axis.
+    centred = positions[:, 0] + LEAN * np.clip(height, 0, 1) ** 1.6
     reach = np.hypot(centred, positions[:, 1])
     angle = np.arctan2(positions[:, 1], centred)
-    inward = -(normals[:, 0] * np.cos(angle) + normals[:, 1] * np.sin(angle))
-    depth = np.clip((0.82 - height) / (0.82 - CRATER_FLOOR), 0, 1)
-    crater = (reach < CRATER_RADIUS * 1.05) & (height > CRATER_FLOOR - 0.08) & ((inward > 0.35) | (normals[:, 2] > 0.6))
-    glow = np.where(crater, depth**1.8, 0).astype(np.float32)
+    in_crater = (reach < CRATER_RADIUS * 1.15) & (height > CRATER_FLOOR - 0.06)
+    heat = np.where(in_crater, np.clip(1 - (height - CRATER_FLOOR - 0.005) / 0.13, 0, 1), 0)
+    # The lip of the notch, where the pool spills a little.
+    off = np.abs((angle - NOTCH_ANGLE + math.pi) % (2 * math.pi) - math.pi)
+    spill = (off < 0.3) & (np.abs(height - CRATER_FLOOR + 0.006) < 0.03) & (reach < 0.3)
+    heat = np.maximum(heat, np.where(spill, np.clip(1 - (reach - CRATER_RADIUS) / 0.15, 0, 1), 0))
 
-    # Each crack is followed over the surface: the outermost vertex near each of its points.
-    tree_points = []
-    for path in cracks(random):
-        surface = []
-        for a, h in path:
-            near = (np.abs(height - h) < 0.012) & (np.abs((angle - a + np.pi) % (2 * np.pi) - np.pi) < 0.035)
-            if near.any():
-                at = np.flatnonzero(near)[reach[near].argmax()]
-                surface.append(positions[at])
-        for start, end in zip(surface, surface[1:]):
-            if np.linalg.norm(end - start) < 0.09:
-                tree_points.append((start, end, 1 - len(tree_points) % 7 * 0.08))
-    for start, end, strength in tree_points:
-        along = end - start
-        t = np.clip((positions - start) @ along / max(float(along @ along), 1e-9), 0, 1)
-        distance = np.linalg.norm(positions - start - t[:, None] * along, axis=1)
-        glow = np.maximum(glow, np.clip(1.5 - distance / 0.0045, 0, 1) * 0.5 * strength)
-    attribute = obj.data.color_attributes.new("glow", "FLOAT_COLOR", "POINT")
-    colours = np.ones((len(glow), 4), np.float32)
-    colours[:, :3] = glow[:, None]
-    attribute.data.foreach_set("color", colours.ravel())
+    tree = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
+    lean = LEAN * CRATER_FLOOR**1.6
+    pool = [Vector((-lean, 0, CRATER_FLOOR + 0.04))]
+    pool += [Vector((-lean + 0.08 * math.cos(a), 0.08 * math.sin(a), CRATER_FLOOR + 0.03)) for a in (0.4, 2.5, 4.6)]
+    bounce = np.zeros(len(positions), np.float32)
+    for i, (position, normal) in enumerate(zip(positions, normals)):
+        p, n = Vector(position.tolist()), Vector(normal.tolist())
+        for source in pool:
+            toward = source - p
+            distance = toward.length
+            facing = n.dot(toward.normalized())
+            if facing <= 0 or distance > 0.4:
+                continue
+            if tree.ray_cast(p + n * 0.006, toward.normalized(), max(distance - 0.012, 0.001))[0] is None:
+                bounce[i] += facing / (1 + (distance / 0.09) ** 2) / len(pool)
+    if heat.max() < 0.9 or bounce.max() < 0.1:
+        raise RuntimeError(f"no lava in the crater: heat {heat.max():.2f}, bounce {bounce.max():.2f}")
+    values = np.zeros((len(positions), 3), np.float32)
+    values[:, 0] = heat
+    values[:, 1] = np.clip(bounce * 1.6, 0, 1)
+    obj.data.attributes.new("_GLOW", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", values.ravel())
 
 
 def rock_material(folder):
@@ -352,15 +351,13 @@ def rock_material(folder):
     link(box("diff", 2.3, "sRGB"), grain.inputs["Color"])
     # The boulder's linear brightness runs from about 0.1 in its cracks to 0.45.
     tone = ramp(grain.outputs["Val"], 0.08, 0.5)
-    colour = mix(tone, (0.012, 0.011, 0.012), (0.17, 0.14, 0.12))
-    colour = mix(times(ramp(noise_of(4.5), 0.48, 0.66), 0.85), colour, mix(tone, (0.05, 0.02, 0.012), (0.23, 0.105, 0.055)))
-    colour = mix(times(ramp(noise_of(7.5), 0.55, 0.72), 0.7), colour, mix(tone, (0.05, 0.052, 0.056), (0.21, 0.21, 0.2)))
+    colour = mix(tone, (0.02, 0.018, 0.018), (0.25, 0.2, 0.17))
+    colour = mix(times(ramp(noise_of(4.5), 0.48, 0.66), 0.85), colour, mix(tone, (0.075, 0.03, 0.018), (0.33, 0.15, 0.078)))
+    colour = mix(times(ramp(noise_of(7.5), 0.55, 0.72), 0.7), colour, mix(tone, (0.075, 0.078, 0.084), (0.29, 0.29, 0.28)))
 
     occlusion = nodes.new("ShaderNodeAmbientOcclusion")
     occlusion.inputs["Distance"].default_value = 0.05
     occlusion.samples = 16
-    hollow = ramp(occlusion.outputs["AO"], 0.85, 0.45)
-    colour = mix(times(hollow, 0.55), colour, (0.006, 0.005, 0.004))
     # Algae in the damp hollows and here and there on the lower ledges.
     damp = times(ramp(occlusion.outputs["AO"], 0.95, 0.6), ramp(noise_of(6.0), 0.46, 0.62))
     colour = mix(damp, colour, mix(noise_of(60.0), (0.018, 0.03, 0.006), (0.09, 0.12, 0.025)))
@@ -378,24 +375,8 @@ def rock_material(folder):
     return material
 
 
-def bake_glow(high, low, out_dir):
-    """Bakes the `glow` attribute of `high` onto `low`'s unwrap."""
-    material = bpy.data.materials.new("glow")
-    tree = material.node_tree
-    emission = tree.nodes.new("ShaderNodeEmission")
-    attribute = tree.nodes.new("ShaderNodeAttribute")
-    attribute.attribute_name = "glow"
-    tree.links.new(attribute.outputs["Color"], emission.inputs["Color"])
-    output = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
-    tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
-    high.data.materials.clear()
-    high.data.materials.append(material)
-
-    scenery.bake_emission(high, low, SIZE, os.path.join(out_dir, "glow.png"))
-
-
 def sculpt(source):
-    """The volcano in full detail, with its `glow` painted on."""
+    """The volcano in full detail."""
     random = np.random.default_rng(SEED)
     bpy.data.batch_remove(list(bpy.data.objects))
     boulder = scan(os.path.join(source, "namaqualand_boulder_03", "namaqualand_boulder_03_4k.gltf"))
@@ -409,7 +390,6 @@ def sculpt(source):
     high.data.shade_smooth()
     high.name = "high"
     print("high triangles", common.triangle_count(high))
-    paint_glow(high, random)
     return high
 
 
@@ -423,25 +403,20 @@ def main():
     high.data.materials.append(rock_material(os.path.join(source, "rock_boulder_cracked")))
     out = "assets-src/volcano/build"
     common.bake_to(high, low, SIZE, out)
-    bake_glow(high, low, out)
 
     base = textures.load(os.path.join(out, "basecolor.png"), colour=True)
     normal = textures.renormalise(textures.load(os.path.join(out, "normal.png"), NORMAL_SIZE))
     occlusion = textures.load(os.path.join(out, "ao.png"), DATA_SIZE)[..., 0]
-    glow = textures.load(os.path.join(out, "glow.png"), DATA_SIZE)[..., 0]
-    if not 0.002 < glow.mean() < 0.2:
-        raise RuntimeError(f"glow covers an unlikely share of the atlas: {glow.mean():.4f}")
     roughness = np.full_like(occlusion, 0.75)
     images = (
         textures.image("volcano_basecolor", base, colour=True),
         textures.image("volcano_normal", normal),
-        textures.image("volcano_data", np.stack((occlusion, roughness, glow), axis=-1)),
+        textures.image("volcano_data", np.stack((occlusion, roughness, np.zeros_like(occlusion)), axis=-1)),
     )
     low.data.materials.clear()
     low.data.materials.append(textures.material("volcano", *images))
-    for attribute in [a for a in low.data.color_attributes]:
-        low.data.color_attributes.remove(attribute)
-    common.export_glb([low], f"{out}/volcano.glb", export_image_format="AUTO")
+    paint_glow(low)
+    common.export_glb([low], f"{out}/volcano.glb", export_image_format="AUTO", export_attributes=True)
     positions, _ = positions_and_normals(low.data)
     print(
         "low triangles", common.triangle_count(low),

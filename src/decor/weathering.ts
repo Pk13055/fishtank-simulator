@@ -1,10 +1,8 @@
-// What long weeks under water leave on stone and wood: a dark wet surface, algae where the lamp falls and
-// a film of pale silt on what faces up.
+// What long weeks under water leave on stone and wood: algae where the lamp falls and a film of pale silt on
+// what faces up. The darkening of wet surfaces is baked into the textures.
 import { color, mix, mx_noise_float, normalWorldGeometry, positionWorld, smoothstep } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 
-/** Factor on a scanned dry surface's colour once it is soaked. */
-const WET_ALBEDO = 0.82;
 /** Patches per metre of the algae and of the silt, and grains per metre in both. */
 const ALGAE_PATCHES = 38;
 const SILT_PATCHES = 60;
@@ -25,5 +23,5 @@ export function weathered(surface: Node<'vec3'>, { algae, silt }: { algae: numbe
     .mul(silt);
   const growth = mix(color(0x233012), color(0x5a6426), grain);
   const dust = mix(color(0x6f6a5a), color(0xa8a494), grain);
-  return mix(mix(surface.mul(WET_ALBEDO), growth, algaeCover), dust, siltCover);
+  return mix(mix(surface, growth, algaeCover), dust, siltCover);
 }

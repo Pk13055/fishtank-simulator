@@ -140,7 +140,7 @@ export const AIR_STONE_HEIGHT = 0.02;
  * Where the volcano's bubbles start, inside its crater: in the units of its model (1 high), from the middle of its
  * foot, before it is turned. The crater leans, as the whole rock does.
  */
-const VENT = { x: -0.035, y: 0.7, z: 0 };
+const VENT = { x: -0.035, y: 0.73, z: 0.01 };
 const VENT_RATE = 65;
 const CHEST_RATE = 0.6;
 /** Column radius at the start and at the surface, in the 130 cm tank. */

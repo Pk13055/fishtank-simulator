@@ -24,9 +24,11 @@ import textures  # noqa: E402
 
 SIZE = 1024
 TRIANGLES = 5200
-LID_OPEN = math.radians(-72)
+LID_OPEN = math.radians(-105)
 SEED = 5
-COINS = 80
+COINS = 100
+# Coins spilled over the front onto the gravel, in the scan's metres.
+SPILLED = ((-0.3, -0.34), (-0.19, -0.39), (-0.22, -0.31), (0.12, -0.36), (0.2, -0.33), (-0.12, -0.3), (0.34, -0.3))
 
 
 def open_chest(source):
@@ -57,17 +59,23 @@ def gold_heap(random):
     parts = []
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1)
     mound = bpy.context.object
-    mound.data.transform(Matrix.LocRotScale((0, 0.0, 0.23), None, (0.42, 0.22, 0.16)))
+    mound.data.transform(Matrix.LocRotScale((0, 0.0, 0.3), None, (0.42, 0.22, 0.16)))
     parts.append(mound)
     for i in range(COINS):
         x = random.uniform(-0.39, 0.39)
         y = random.uniform(-0.19, 0.19)
         lift = max(0.0, 1 - (x / 0.4) ** 2 - (y / 0.22) ** 2)
-        z = 0.23 + 0.16 * math.sqrt(lift) + random.uniform(-0.005, 0.02)
+        z = 0.3 + 0.16 * math.sqrt(lift) + random.uniform(-0.005, 0.02)
         bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=random.uniform(0.032, 0.042), depth=0.009)
         coin = bpy.context.object
         tilt = Euler((random.uniform(-0.6, 0.6), random.uniform(-0.6, 0.6), random.uniform(0, 6.3)))
         coin.data.transform(Matrix.LocRotScale((x, y, z), tilt, None))
+        parts.append(coin)
+    for x, y in SPILLED:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=random.uniform(0.034, 0.042), depth=0.011)
+        coin = bpy.context.object
+        tilt = Euler((random.uniform(-0.25, 0.25), random.uniform(-0.25, 0.25), random.uniform(0, 6.3)))
+        coin.data.transform(Matrix.LocRotScale((x, y, random.uniform(0.02, 0.035)), tilt, None))
         parts.append(coin)
     gold = scenery.join(parts)
     gold.name = "chest_gold"
@@ -89,7 +97,7 @@ def main():
 
     materials = [slot.material for slot in high.material_slots]
     for material in materials:
-        scenery.age(material, dark=0.8, algae=0.95, silt=0.85)
+        scenery.age(material, dark=0.95, algae=0.45, silt=0.35)
     out = "assets-src/chest/build"
     gold.hide_render = True
     common.AO_SAMPLES = scenery.AO_SAMPLES

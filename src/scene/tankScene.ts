@@ -179,7 +179,7 @@ export function createTankScene(ctx: {
   const second = createSecondFishStandIn();
   contents.add(second);
 
-  const bubbles = createBubbles(d, sources, leanNodes);
+  const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
   // The volcano and the chest have no stone of their own.
   contents.add(createAirStones(d, sources.filter((source) => source.rhythm === 'lazy')));
@@ -216,7 +216,7 @@ export function createTankScene(ctx: {
   ], ripples);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
-  const unresolved = [bubbles.object, specks.object];
+  const unresolved = [bubbles.object, specks.object, ...props.blended];
   angelfish.object.traverse((object) => {
     if (object instanceof THREE.Mesh && (object.material as THREE.Material).transparent) unresolved.push(object);
   });
@@ -281,6 +281,7 @@ export function createTankScene(ctx: {
       keyLight.shadow.needsUpdate = true;
       setTimeOfDay(time);
       caustics.update(settings, time);
+      props.update(time);
       shafts.update(time);
       const age = (stepped + alpha) * stepSeconds;
       bubbles.update(age);

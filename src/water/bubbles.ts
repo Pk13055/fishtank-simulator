@@ -38,6 +38,8 @@ const BORN_SIZE = 0.4;
 const APPEAR_RADII = 6;
 /** Metres over which a bubble vanishes below the surface. */
 const BURST_RISE = 0.004;
+/** Metres above its source to which a bubble of the volcano's column still catches the lava's light. */
+const VENT_LIT_RISE = 0.12;
 /** How far the stir takes a bubble at most, in the 130 cm tank. */
 const STIR_REACH = 0.03;
 /** A bubble takes to the stir over this far above its source, and stops moving up and down this far below the surface. */
@@ -53,7 +55,8 @@ export type Bubbles = {
   dispose(): void;
 };
 
-export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean): Bubbles {
+/** `ventGlow` is the light in the first source's mouth, the volcano's lava. */
+export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, ventGlow: THREE.Node<'vec3'>): Bubbles {
   const columns = bubbleSchedule(d, sources);
   const total = columns.reduce((sum, column) => sum + column.bubbles.length, 0);
 
@@ -136,6 +139,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
       stretch: vec2(flat.add(1), flat.oneMinus()).mul(alive),
       tilt: sin(age.mul(SQUASH_RATE * 0.37).add(pathNode.z.mul(1.7))).mul(ROCK).mul(bigness),
       share,
+      climbed,
       shows: appeared.mul(smoothstep(0, BURST_RISE, travel.sub(climbed))).mul(alive),
     };
   }
@@ -168,7 +172,13 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean):
   material.colorNode = mix(body, rimColour, rim)
     .add(vec3(0.7, 1.1, 1.2).mul(crescent))
     .add(vec3(5, 4.8, 4.2).mul(glint))
-    .mul(lit);
+    .mul(lit)
+    // The lowest bubbles of the first column catch the lava's light, mostly on their undersides.
+    .add(
+      ventGlow
+        .mul(varying(smoothstep(VENT_LIT_RISE, 0, current.climbed).mul(step(pathNode.w, 0.5))))
+        .mul(mix(float(0.9), float(0.25), upper)),
+    );
   const coverage = varying(quad.coverage.pow(0.7).mul(current.shows));
   const glassy = mix(mix(float(0.1), float(0.55), band), mix(float(0.6), float(0.95), upper), rim);
   material.opacityNode = max(max(glassy, glint), crescent.mul(0.65)).mul(edge).mul(coverage);

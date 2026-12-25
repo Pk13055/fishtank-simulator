@@ -28,7 +28,7 @@ def main():
     low = common.duplicate(high, "tiki")
     common.decimate_to(low, TRIANGLES)
     for slot in high.material_slots:
-        scenery.age(slot.material, dark=0.72, algae=0.85, silt=0.6, paint_wear=0.75)
+        scenery.age(slot.material, dark=0.95, algae=0.4, silt=0.45, paint_wear=0.3)
     out = "assets-src/tiki/build"
     scenery.bake(high, low, "tiki", out, SIZE, SIZE // 2, SIZE // 2, roughness=0.6)
     common.export_glb([low], f"{out}/tiki.glb", export_image_format="AUTO")

@@ -5,7 +5,7 @@ import type { Placement, PropId } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
 import { meshNamed } from './modelParts';
 import { createScannedMaterial, readScannedPart, scannedMesh, standOnGravel, type ScannedPart } from './scanned';
-import { createVolcanoMaterial } from './volcano';
+import { createVolcano } from './volcano';
 
 export type PropModels = Record<'volcano' | 'chest' | 'ruin' | 'tiki', THREE.Group>;
 
@@ -26,7 +26,7 @@ export function readPropModels(models: PropModels): PropParts {
 function createGold(): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({ metalness: 0.6 });
   const tarnish = smoothstep(-0.1, 0.5, mx_noise_float(positionWorld.mul(260)));
-  material.colorNode = mix(color(0xffd873), color(0x9a8334), tarnish);
+  material.colorNode = mix(color(0xf0c25a), color(0x8a7230), tarnish);
   material.roughnessNode = mix(0.28, 0.6, tarnish);
   return material;
 }
@@ -38,11 +38,17 @@ export function createProps(
   parts: PropParts,
 ): {
   object: THREE.Group;
+  /** What of it is blended, to draw with what writes no motion vectors. */
+  blended: THREE.Object3D[];
+  /** The lava's light: see `Volcano`. */
+  lavaGlow: THREE.Node<'vec3'>;
   /** Sets how light it is outside the tank, 0 to 1. */
   setDaylight(daylight: number): void;
+  /** Draws what moves as at `time` seconds. */
+  update(time: number): void;
 } {
   const object = new THREE.Group();
-  const volcano = createVolcanoMaterial(parts.volcano);
+  const volcano = createVolcano(parts.volcano);
   /** Adds the piece of decor `id`, if this tank has it, as these meshes. */
   const stand = (id: PropId, meshes: () => THREE.Mesh[]) => {
     const placement = placements.find((p) => p.id === id);
@@ -52,17 +58,17 @@ export function createProps(
     object.add(group);
   };
 
-  stand('volcano', () => [scannedMesh(parts.volcano.mesh, volcano.material)]);
+  stand('volcano', () => [scannedMesh(parts.volcano.mesh, volcano.material), volcano.haze]);
   stand('chest', () => {
-    const wood = createScannedMaterial(parts.chest, { brightness: 4, algae: 0.5, silt: 0.5 });
+    const wood = createScannedMaterial(parts.chest, { brightness: 2.1, algae: 0.25, silt: 0.25 });
     // The blue of the chest's data map is its iron and brass, which the wood's brightening would turn white.
     const metal = texture(parts.chest.data).b;
-    wood.metalnessNode = metal.mul(0.4);
-    wood.colorNode = (wood.colorNode as THREE.Node<'vec3'>).mul(mix(float(1), float(0.4), metal));
+    wood.metalnessNode = metal.mul(0.35);
+    wood.colorNode = (wood.colorNode as THREE.Node<'vec3'>).mul(mix(float(1), float(0.3), metal));
     return [scannedMesh(parts.chest.mesh, wood), scannedMesh(parts.gold, createGold())];
   });
-  stand('ruin', () => [scannedMesh(parts.ruin.mesh, createScannedMaterial(parts.ruin, { brightness: 2.2, algae: 0.4, silt: 0.6 }))]);
-  stand('tiki', () => [scannedMesh(parts.tiki.mesh, createScannedMaterial(parts.tiki, { brightness: 2.2, algae: 0.25, silt: 0.3 }))]);
+  stand('ruin', () => [scannedMesh(parts.ruin.mesh, createScannedMaterial(parts.ruin, { brightness: 2.1, algae: 0.4, silt: 0.6 }))]);
+  stand('tiki', () => [scannedMesh(parts.tiki.mesh, createScannedMaterial(parts.tiki, { brightness: 1.9, algae: 0.2, silt: 0.25 }))]);
 
-  return { object, setDaylight: volcano.setDaylight };
+  return { object, blended: [volcano.haze], lavaGlow: volcano.glow, setDaylight: volcano.setDaylight, update: volcano.update };
 }
