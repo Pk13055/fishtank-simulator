@@ -25,7 +25,8 @@ const LATE: Record<Exclude<ScaleMode, 'ultra'>, number> = { quality: 1.15, perfo
 const WINDOW_MS = 500;
 const DOWN_SHARE = 0.1;
 const OVERLOAD_SHARE = 0.5;
-const SUSTAINED = 4;
+/** The last windows that must have too many late frames together: as long as the check of a step down. */
+const SUSTAINED = 10;
 /**
  * Late frames come from elsewhere too: other programs, the browser's own work. No scale helps with those, so a
  * step down short of overload is tried: the frames of the next `CHECK_MS` must be late less often than
@@ -33,27 +34,32 @@ const SUSTAINED = 4;
  * then taken for the background's, which the way back up is judged against.
  */
 const CHECK_MS = 5000;
-const HELPED = 0.6;
+const HELPED = 0.8;
 /** After one that did not help, the next waits this long, and twice as long after each further one, to a most. */
 const HOLD_MS = 60_000;
 const MAX_HOLD_MS = 240_000;
 const HISTORY = 16;
 /** Up to this share late, as a stray hitch makes, a window still counts as on time. */
 const CALM_SHARE = 0.04;
-/**
- * How long all must be on time before a step up is tried, at first and at most. Each scale has its own wait, which
- * a failed step up to it doubles.
- */
+/** However much the background is taken to be, frames late more often than this are never calm. */
+const MOST_CALM_SHARE = 0.15;
+/** How long all must be on time before a step up is tried. */
 const UP_WAIT_MS = 2000;
-const MAX_UP_WAIT_MS = 120_000;
+/**
+ * After a step up that failed, no step up at all is tried for the first of these, and none to the scale that failed
+ * for as long as it has made: the first, then twice as long after each further failure, to the second at most.
+ */
+const RETRY_MS = 60_000;
+const MAX_RETRY_MS = 240_000;
 /** A step up that has to be taken back within this long failed too, though it passed its try. */
 const HELD_MS = 20_000;
 /**
  * A try lasts this long, and where frames were on time it fails at once when the late ones come to more than this
- * share of all that it will have at the target rate.
+ * share of all that it will have at the target rate. Far less than it takes to step down: a scale a little too
+ * much would otherwise be kept and left again, time after time.
  */
 const TRIAL_MS = 1500;
-const TRIAL_LATE_SHARE = DOWN_SHARE;
+const TRIAL_LATE_SHARE = 0.05;
 /**
  * Where no scale holds the target: a step up holds if frames take no longer than before by this factor, and a
  * step down is taken if they come to take longer by that one.
@@ -75,7 +81,7 @@ const PAUSE_MS = 250;
 const SLOW_IN_A_ROW = 3;
 const AWAY_MS = 5000;
 /** Time not counted after a change of scale, whose targets are made anew, and after an interruption. */
-const SETTLE_MS = 250;
+const SETTLE_MS = 500;
 const RESUME_MS = 1000;
 /** This many frames in a row quicker than the screen is thought to give, and it is thought faster. */
 const FASTER_FRAMES = 60;
@@ -131,8 +137,11 @@ export function createScaleController(
   let mode = startMode;
   let index = mode === 'ultra' ? 0 : Math.max(0, steps.findIndex((step) => step <= limits.start));
   let refresh = startRefresh;
-  /** For each step, how long frames must be on time before it is tried. */
-  const waits = new Float64Array(steps.length).fill(UP_WAIT_MS);
+  /** For each step, how long after its last failed try it is to be left alone, ms, and how much of that is over. */
+  const retry = new Float64Array(steps.length);
+  const left = new Float64Array(steps.length);
+  /** How much longer no step up at all is tried. */
+  let noTry = 0;
   let onTime = 0;
   /** How long ago the last step up passed its try. */
   let sinceUp = Infinity;
@@ -169,7 +178,7 @@ export function createScaleController(
     for (let i = from; i < history.length; i++) sum += history[i]!;
     return sum / (history.length - from);
   }
-  const calmShare = () => Math.max(CALM_SHARE, 1.6 * background);
+  const calmShare = () => Math.min(MOST_CALM_SHARE, Math.max(CALM_SHARE, 1.6 * background));
 
   const target = () => 1000 / (mode === 'quality' ? Math.min(QUALITY_HZ, refresh) : refresh);
 
@@ -216,7 +225,9 @@ export function createScaleController(
     background = 0;
     held = 0;
     hold = HOLD_MS;
-    waits.fill(UP_WAIT_MS);
+    retry.fill(0);
+    left.fill(0);
+    noTry = 0;
     sinceUp = Infinity;
     unstick();
   }
@@ -226,21 +237,23 @@ export function createScaleController(
     lookWait = LOOK_MS;
   }
 
-  /** The step up to the present scale did not work: the next try of it waits longer. */
-  function lengthenWait(): void {
-    waits[index] = Math.min(MAX_UP_WAIT_MS, waits[index]! * 2);
+  /** The step up to `to` did not work: nothing is tried for a while, and that one for longer each time. */
+  function backOff(to: number): void {
+    retry[to] = Math.min(MAX_RETRY_MS, retry[to]! * 2 || RETRY_MS);
+    left[to] = retry[to]!;
+    noTry = RETRY_MS;
   }
 
   function failTrial(): void {
     tried = -1;
     onTime = 0;
-    lengthenWait();
+    backOff(index);
     change(index + 1);
   }
 
-  /** Down one step; one taken back soon after it was reached waits longer for the next try. */
+  /** Down one step; one taken back soon after it was reached has failed. */
   function stepDown(): void {
-    if (sinceUp < HELD_MS) lengthenWait();
+    if (sinceUp < HELD_MS) backOff(index);
     sinceUp = Infinity;
     onTime = 0;
     change(index + 1);
@@ -252,7 +265,7 @@ export function createScaleController(
     if (isLate) triedLate++;
     const mean = tried / triedFrames;
     if (stuck === 0) {
-      if (triedLate > (Math.max(TRIAL_LATE_SHARE, 2 * background) * TRIAL_MS) / target()) return failTrial();
+      if (triedLate > (Math.min(MOST_CALM_SHARE, Math.max(TRIAL_LATE_SHARE, 2 * background)) * TRIAL_MS) / target()) return failTrial();
     } else if (tried >= WINDOW_MS && mean > stuck * WORSE) {
       return failTrial();
     }
@@ -261,7 +274,7 @@ export function createScaleController(
     tried = -1;
     sinceUp = 0;
     // Where only the frames' length is compared, the next try follows at once.
-    onTime = stuck > 0 && index > 0 ? waits[index - 1]! : 0;
+    onTime = stuck > 0 ? UP_WAIT_MS : 0;
     newWindow();
   }
 
@@ -282,8 +295,8 @@ export function createScaleController(
     check = null;
     const now = lateOnes / all;
     if (now <= HELPED * share) {
-      // It helped. One taken back soon after it was reached waits longer for the next try up.
-      if (sinceUp < HELD_MS) waits[from] = Math.min(MAX_UP_WAIT_MS, waits[from]! * 2);
+      // It helped: the scale left is more than the machine holds, whenever it was reached.
+      backOff(from);
       sinceUp = Infinity;
       hold = HOLD_MS;
       return false;
@@ -307,10 +320,16 @@ export function createScaleController(
     history.push(share);
     if (history.length > HISTORY) history.shift();
     held -= length;
+    noTry -= length;
+    for (let i = 0; i < left.length; i++) left[i]! -= length;
     const usual = recent(HISTORY);
     // Long quiet shows the background to be less than was thought.
     if (history.length === HISTORY) background = Math.min(background, 1.2 * usual);
-    const twice = poor && share > DOWN_SHARE && recent(SUSTAINED) > DOWN_SHARE;
+    // Late frames that have lasted: in each half of the last `SUSTAINED` windows, so that what a step down is judged
+    // against is not watered by the calm before them.
+    const newer = recent(SUSTAINED / 2);
+    const older = 2 * recent(SUSTAINED) - newer;
+    const twice = poor && share > DOWN_SHARE && history.length >= SUSTAINED && newer > DOWN_SHARE && older > DOWN_SHARE;
     poor = share > DOWN_SHARE;
     const overloaded = share > OVERLOAD_SHARE;
     if (check) {
@@ -323,7 +342,7 @@ export function createScaleController(
       if (check) return;
     }
     sinceUp += length;
-    if (sinceUp >= HELD_MS && sinceUp - length < HELD_MS) waits[index] = UP_WAIT_MS;
+    if (sinceUp >= HELD_MS && sinceUp - length < HELD_MS) retry[index] = 0;
     // Frames have become shorter than when no scale held the target: what made them long is passing.
     if (stuck > 0 && (mean < stuck / WORSE || share <= calmShare())) {
       unstick();
@@ -347,7 +366,7 @@ export function createScaleController(
       if (index < least) {
         if (overloaded) stepDown();
         else {
-          check = { from: index, share: usual, time: 0, frames: 0, late: 0 };
+          check = { from: index, share: recent(SUSTAINED), time: 0, frames: 0, late: 0 };
           change(index + 1);
         }
         return;
@@ -355,13 +374,15 @@ export function createScaleController(
       // The floor does not hold it either. More pixels may cost no frames: see, from here up; but at once only
       // where the step above has not failed before.
       stuck = mean;
-      onTime = index > 0 && waits[index - 1] === UP_WAIT_MS ? MAX_UP_WAIT_MS : 0;
+      onTime = index > 0 && retry[index - 1] === 0 ? UP_WAIT_MS : 0;
     } else if (share > calmShare()) {
       // A few late frames, as ordinary hitches make, only hold the wait up.
       return;
     }
     onTime += length;
-    if (index === 0 || onTime < waits[index - 1]!) return;
+    if (index === 0 || onTime < UP_WAIT_MS || noTry > 0 || left[index - 1]! > 0) return;
+    // Not from one scale that has failed straight on to the next: the last step up has to have held.
+    if (retry[index - 1]! > 0 && sinceUp < HELD_MS) return;
     onTime = 0;
     tried = triedFrames = triedLate = 0;
     change(index - 1);
