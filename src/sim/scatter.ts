@@ -13,7 +13,7 @@ export const STONE_SHAPES = 3;
 export type Stone = { shape: number; x: number; y: number; z: number; width: number; yaw: number; tip: number; tone: number };
 
 /** Stones in the 130 cm tank; a smaller tank, seen from closer, has more of them for its floor. */
-const STONES = 140;
+const STONES = 130;
 const SEED = 7;
 /** Shares of the stones that gather at the foot of a piece of decor, and about the stems of a plant. */
 const AT_DECOR = 0.22;

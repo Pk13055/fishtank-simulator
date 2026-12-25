@@ -139,7 +139,7 @@ export function createTankScene(ctx: {
   keyLight.shadow.mapSize.setScalar(ctx.quality.shadowMap);
   keyLight.shadow.camera.near = LAMP_ABOVE_SURFACE - 0.05;
   keyLight.shadow.camera.far = lampHeight + 0.05;
-  // Without it the volcano and thatch, lit at a grazing angle, shade themselves in stripes.
+  // Without it the volcano and the ruin, lit at a grazing angle, shade themselves in stripes.
   keyLight.shadow.normalBias = 0.003;
   // Rendered once per frame and shared with the mirror cameras, which would otherwise each render it again.
   // `update` asks for it, so anything that renders without calling `tank.update` gets the previous shadow.

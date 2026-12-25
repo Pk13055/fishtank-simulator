@@ -26,7 +26,7 @@ export function createAirStones(d: TankDims, stones: readonly BubbleSource[]): T
   const lines: THREE.BufferGeometry[] = [];
   for (const { x, y, z } of stones) {
     const outline = PROFILE.map(([r, h]) => new THREE.Vector2(r * STONE_RADIUS, h * AIR_STONE_HEIGHT));
-    pucks.push(new THREE.LatheGeometry(outline, 28).translate(x, y - AIR_STONE_HEIGHT, z));
+    pucks.push(new THREE.LatheGeometry(outline, 20).translate(x, y - AIR_STONE_HEIGHT, z));
 
     // Along the gravel to the back pane, half buried, wandering a little as a soft tube lies.
     const points = [0, 0.3, 0.65, 1].map((t, i) => {
@@ -34,7 +34,7 @@ export function createAirStones(d: TankDims, stones: readonly BubbleSource[]): T
       const atX = x + [0, 0.007, -0.003, 0.004][i]!;
       return new THREE.Vector3(atX, groundHeight(atX, atZ, d) + (i === 0 ? y - groundHeight(x, z, d) - 0.005 : 0.001), atZ);
     });
-    lines.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, LINE_RADIUS, 8));
+    lines.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, LINE_RADIUS, 6));
   }
 
   const stone = new THREE.MeshStandardNodeMaterial({ roughness: 0.7 });

@@ -31,7 +31,7 @@ test('the stones are the same every time, and fewer in a smaller tank', () => {
   const large = scatterStones(tankDims(130), layoutDecor(130));
   expect(scatterStones(tankDims(130), layoutDecor(130))).toEqual(large);
   expect(scatterStones(tankDims(60), layoutDecor(60)).length).toBeLessThan(large.length);
-  expect(large.length).toBeLessThanOrEqual(140);
+  expect(large.length).toBeLessThanOrEqual(130);
 });
 
 test.each(SIZES)('some stones gather at the feet of the plants of the %i cm tank', (size) => {

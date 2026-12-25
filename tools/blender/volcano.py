@@ -19,6 +19,7 @@ from mathutils import Euler, Matrix, Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
+import scenery  # noqa: E402
 import textures  # noqa: E402
 
 # Reach from the axis over height, as `layoutDecor` has the volcano: 0.21 m by 0.33 m.
@@ -390,29 +391,7 @@ def bake_glow(high, low, out_dir):
     high.data.materials.clear()
     high.data.materials.append(material)
 
-    image = bpy.data.images.new("glow", SIZE, SIZE, alpha=False)
-    image.colorspace_settings.name = "Non-Color"
-    node = low.data.materials[0].node_tree.nodes.new("ShaderNodeTexImage")
-    node.image = image
-    low.data.materials[0].node_tree.nodes.active = node
-    bpy.ops.object.select_all(action="DESELECT")
-    high.select_set(True)
-    low.select_set(True)
-    bpy.context.view_layer.objects.active = low
-    for visibility in common.RAY_VISIBILITY:
-        setattr(low, visibility, False)
-    reach = max(high.dimensions)
-    bpy.context.scene.cycles.samples = 4
-    bpy.ops.object.bake(
-        type="EMIT",
-        use_selected_to_active=True,
-        cage_extrusion=reach * common.BAKE_EXTRUSION,
-        max_ray_distance=reach * common.BAKE_MAX_RAY_DISTANCE,
-        margin=SIZE // 64,
-    )
-    image.filepath_raw = os.path.join(os.path.abspath(out_dir), "glow.png")
-    image.file_format = "PNG"
-    image.save()
+    scenery.bake_emission(high, low, SIZE, os.path.join(out_dir, "glow.png"))
 
 
 def sculpt(source):
