@@ -1,8 +1,8 @@
 // three.js's temporal upscale, kept steady while the scene's resolution changes: its history is at the frame's
-// size, and lasts.
-import { taau } from 'three/addons/tsl/display/TAAUNode.js';
+// size, and lasts. It is our copy of the node, which clips that history always.
 import type TAAUNode from 'three/addons/tsl/display/TAAUNode.js';
 import type * as THREE from 'three/webgpu';
+import { taau } from './clippedTaauNode.js';
 
 /** The private member of `TAAUNode` that is changed here; three.js is pinned, and a test watches for a change. */
 type Reprojection = {
