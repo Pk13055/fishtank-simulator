@@ -1,12 +1,12 @@
-import type * as THREE from 'three/webgpu';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
-import { SPECIES, type SpeciesName } from './fish/species';
+import { LOOKS, type LookName, SPECIES } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { parseView } from './renderer/pipeline';
 import { getQuality, pickTier } from './renderer/quality';
 import { createStage } from './scene/stage';
+import type { Models } from './scene/tankScene';
 import { vividness } from './scene/vividness';
 import { parseSunPin } from './sim/dayCycle';
 import { parseSettings } from './sim/settings';
@@ -47,11 +47,16 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
     return fail(error, `assets/${asset}.glb`);
   });
 }
-const fish = async (name: SpeciesName) =>
-  [name, await loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
+const fish = async (name: LookName) =>
+  [name, await loading(LOOKS[name].asset, (onProgress) => loadFishModel(assets, LOOKS[name], onProgress))] as const;
+/** `?inspect=<name>` shows that model alone, in place of the tank. */
+const inspected = params.get('inspect');
+const inspect = inspected !== null && Object.hasOwn(LOOKS, inspected) ? (inspected as LookName) : null;
+/** The tank's species, and an inspected one that is not among them. */
+const fishNames = new Set([...(Object.keys(SPECIES) as LookName[]), ...(inspect ? [inspect] : [])]);
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
 const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
-  Promise.all((Object.keys(SPECIES) as SpeciesName[]).map(fish)),
+  Promise.all([...fishNames].map(fish)),
   scenery('gravel'),
   scenery('volcano'),
   scenery('chest'),
@@ -83,15 +88,12 @@ const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
-/** `?inspect=<species>` shows that model alone, in place of the tank. */
-const inspected = params.get('inspect');
-const inspect = inspected !== null && Object.hasOwn(SPECIES, inspected) ? inspected : null;
 const stage = createStage({
   canvas,
   renderer,
   isWebGPU,
   message,
-  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
+  models: { fish: Object.fromEntries(fishModels) as Models['fish'], leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

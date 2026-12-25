@@ -24,17 +24,19 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from common import bake_to, decimate_to, duplicate, export_glb, import_clean, triangle_count
 from fish import (
     add_eyes,
-    blur,
     clean_scan,
     cut_and_fill,
     eye_image,
+    facing,
+    fin_grain,
     fin_material,
+    join_sheets,
     light_version,
     median5,
     mix,
-    new_object,
     normalise,
     outside_distance,
+    part_object,
     positions,
     read_image,
     remove_side_fins,
@@ -42,10 +44,13 @@ from fish import (
     separate_fin_sheets,
     set_masks,
     set_positions,
+    sheet,
     smooth,
+    smoothed_in_side_view,
     smoothstep,
     surface_y,
     texel_vertex_weights,
+    texture,
     thickness_of,
     to_fish_axes,
     value_noise,
@@ -64,9 +69,6 @@ AO_SIZE = 1024
 NORMAL_SIZE = 1024
 # The scan's bumps are partly noise, above all on the black bands.
 NORMAL_STRENGTH = 0.45
-# The blur that evens out the band edges: its grid in scan units, and its width in grid cells.
-SMOOTHING_CELL = 0.002
-SMOOTHING = 2.5
 
 # Side-view (x, z) eye centres of the two sides (+1 = the fish's left, +y).
 EYES = {1: (0.349, -0.009), -1: (0.349, -0.009)}
@@ -256,29 +258,6 @@ def remove_pelvics_and_pennant(obj):
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
 
-def smoothed_in_side_view(point, values, covered):
-    """`values` of the texels blurred over the fish's surface as seen from the side, each flank by itself. A blur
-    over the texture instead would run from one of its islands into the next."""
-    size = (int(1.2 / SMOOTHING_CELL), int(1.2 / SMOOTHING_CELL))
-    column = (point[..., 0] + 0.6) / SMOOTHING_CELL
-    row = (point[..., 2] + 0.6) / SMOOTHING_CELL
-    result = values.copy()
-    for side in (point[..., 1] >= 0, point[..., 1] < 0):
-        where = covered & side
-        at = (row[where].astype(int), column[where].astype(int))
-        total, count = np.zeros(size), np.zeros(size)
-        np.add.at(total, at, values[where])
-        np.add.at(count, at, 1)
-        mean = blur(total, SMOOTHING) / np.maximum(blur(count, SMOOTHING), 1e-9)
-        # Read between the cells, or the edges would step.
-        i, j = column[where] - 0.5, row[where] - 0.5
-        i0, j0 = i.astype(int), j.astype(int)
-        fi, fj = i - i0, j - j0
-        result[where] = (mean[j0, i0] * (1 - fi) + mean[j0, i0 + 1] * fi) * (1 - fj) \
-            + (mean[j0 + 1, i0] * (1 - fi) + mean[j0 + 1, i0 + 1] * fi) * fj
-    return result
-
-
 def repaint(obj, images):
     """Cleans the baked maps: white whiter, black blacker, the yellow of a live fish, no fin scars."""
     base = read_image(images["basecolor"])
@@ -381,69 +360,6 @@ def paint_masks(obj, thickness):
 
 
 # --- new fins --------------------------------------------------------------------------------------
-
-
-def sheet(across, along, point, masks_at):
-    """A single sheet of triangles: `point(u, v)` with `across` steps of u and `along` steps of v. Returns the
-    points, faces, (u, v) of each point and its masks."""
-    co, uvs, masks, faces = [], [], [], []
-    for j in range(along + 1):
-        for i in range(across + 1):
-            u, v = i / across, j / along
-            co.append(point(u, v))
-            uvs.append((u, v))
-            masks.append(masks_at(u, v))
-    row = across + 1
-    for j in range(along):
-        for i in range(across):
-            a = j * row + i
-            faces.append((a, a + 1, a + row + 1, a + row))
-    return co, faces, uvs, masks
-
-
-def join_sheets(sheets):
-    co, faces, uvs, masks = [], [], [], []
-    for sheet_co, sheet_faces, sheet_uvs, sheet_masks in sheets:
-        faces.extend(tuple(index + len(co) for index in face) for face in sheet_faces)
-        co.extend(sheet_co)
-        uvs.extend(sheet_uvs)
-        masks.extend(sheet_masks)
-    return co, faces, uvs, masks
-
-
-def facing(part, side):
-    """`part` with its faces wound so that they look toward `side` along y."""
-    co, faces, uvs, masks = part
-    normal = sum(((co[f[1]] - co[f[0]]).cross(co[f[3]] - co[f[0]]) for f in faces), Vector())
-    if normal.y * side < 0:
-        faces = [face[::-1] for face in faces]
-    return co, faces, uvs, masks
-
-
-def part_object(name, part, material):
-    co, faces, uvs, masks = part
-    obj = new_object(name, co, faces, uvs, material)
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bmesh.ops.triangulate(bm, faces=bm.faces)
-    bm.to_mesh(obj.data)
-    bm.free()
-    set_masks(obj, masks)
-    return obj
-
-
-def texture(name, width, height, paint):
-    """A packed image painted by `paint(u, v)`, which returns (height, width, 4) values."""
-    v, u = (np.mgrid[0:height, 0:width] + 0.5) / np.array([height, width])[:, None, None]
-    image = bpy.data.images.new(name, width, height, alpha=True)
-    image.pixels.foreach_set(np.clip(paint(u, v), 0, 1).astype(np.float32).ravel())
-    image.pack()
-    return image
-
-
-def fin_grain(u, v, rays):
-    """Fine streaks running along a fin's rays, in -1..1."""
-    return value_noise(np.stack([u * rays, v * 3, u * 0], -1), 1.0)
 
 
 def opaque_fin_material(name, image, roughness):

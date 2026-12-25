@@ -44,6 +44,9 @@ export type Species = {
 
 type Rgb = readonly [number, number, number];
 
+/** What the model, its material and `?inspect=` need of a species; a `Species` adds how it moves. */
+export type FishLook = Pick<Species, 'asset' | 'wave' | 'skin' | 'pectoral'> & { spec: Pick<FishSpec, 'length'> };
+
 /** The fish of the tank: to add a species or a school, add its entry here. */
 export const SPECIES = {
   angelfish: {
@@ -98,3 +101,25 @@ export function rosterOf<Name extends string>(
   });
   return { specs, schools };
 }
+
+/**
+ * Species built but not yet in the tank: their look alone, shown by `?inspect=<name>`. `length` is in metres. An
+ * entry moves into `SPECIES` with its count and the rest of its spec.
+ */
+export const NEW_LOOKS = {
+  // Ten swim as a shoal, 4.5 to 5.5 cm long.
+  cardinalfish: {
+    asset: 'cardinalfish',
+    spec: { length: 0.05 },
+    wave: { amplitude: 0.06, waves: 0.85, beatsPerMetre: 22, glide: 0.4 },
+    // The living colours are painted in the texture.
+    skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0.25 },
+    // Also the look of its median fins, which are see-through too.
+    pectoral: { root: [0.34, 0.11, 0.07], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.25, rays: 6, rayOpacity: 0.62, membraneOpacity: 0.24 },
+  },
+} satisfies Record<string, FishLook>;
+
+/** Every species that has a model. */
+export const LOOKS = { ...SPECIES, ...NEW_LOOKS };
+
+export type LookName = keyof typeof LOOKS;

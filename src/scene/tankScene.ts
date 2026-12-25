@@ -7,7 +7,7 @@ import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
 import { rosterOf, SPECIES } from '../fish/species';
-import type { SpeciesName } from '../fish/species';
+import type { LookName, SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
@@ -69,7 +69,8 @@ const FISH_SEED = 1;
  * only the textures are shared.
  */
 export type Models = PropModels & {
-  fish: Record<SpeciesName, THREE.Group>;
+  /** The tank's species, and beside them one that is only being inspected. */
+  fish: Record<SpeciesName, THREE.Group> & Partial<Record<LookName, THREE.Group>>;
   reef: THREE.Group;
   leaves: LeafTextures;
   gravel: THREE.Group;

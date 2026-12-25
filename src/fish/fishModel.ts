@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { createAssetLoader } from '../renderer/assets';
-import type { Species } from './species';
+import type { FishLook } from './species';
 
 /**
  * Loads a fish built by its script in `tools/blender/`: from nose to tail tip 1 unit long, centred, head toward
@@ -14,7 +14,7 @@ import type { Species } from './species';
  */
 export async function loadFishModel(
   assets: ReturnType<typeof createAssetLoader>,
-  species: Species,
+  species: Pick<FishLook, 'asset'>,
   onProgress?: (fraction: number) => void,
 ): Promise<THREE.Group> {
   const gltf = await assets.load(species.asset, onProgress);

@@ -34,7 +34,7 @@ import * as THREE from 'three/webgpu';
 import { DEFAULT_FILL } from '../scene/lamp';
 import { vividness } from '../scene/vividness';
 import type { WaterTint } from '../water/waterTint';
-import type { Species } from './species';
+import type { FishLook } from './species';
 
 /**
  * Per-instance attributes of one frame: `fishPose` is (x, y, z, yaw) and `fishShape` (pitch, swim phase, bend,
@@ -117,7 +117,7 @@ type Masks = THREE.Node<'vec4'>;
  * wave, the curve into a turn, the streamer's sway and trail, and the small strokes of the fins. `rearmost` is the
  * model's least x.
  */
-export const swimReach = (wave: Species['wave'], rearmost: number) =>
+export const swimReach = (wave: FishLook['wave'], rearmost: number) =>
   wave.amplitude +
   BEND_CURVE * (BEND_PIVOT - rearmost) ** 2 +
   STREAMER_SWAY + STREAMER_TRAIL + PELVIC_SWAY * 1.8 + FIN_RIPPLE + PECTORAL_SWING * (1 + PECTORAL_STAND_OFF) + PECTORAL_FAN;
@@ -143,7 +143,7 @@ type Part = 'body' | 'pelvic' | 'streamer';
  * The vertex and its normal in one frame's pose: a travelling wave that grows toward the tail, a curve into
  * turns, fin flutter, then bank, pitch, yaw and place. `masks` is the model's `color` attribute.
  */
-function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
+function swim(wave: FishLook['wave'], part: Part, masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
   const pitch = shape.x, bend = shape.z, scale = shape.w;
   const phase = shape.y;
   const finEdge = masks.r, pectoral = masks.b;
@@ -239,7 +239,7 @@ const writesMotion = (builder: THREE.NodeBuilder) =>
   (builder as THREE.NodeBuilder & { needsPreviousData(): boolean }).needsPreviousData();
 
 /** `positionNode` for a fish part, which also moves the normal and, for motion vectors, `positionPrevious`. */
-function swimPosition(species: Species, masks: Masks, part: Part = 'body'): THREE.Node<'vec3'> {
+function swimPosition(species: FishLook, masks: Masks, part: Part = 'body'): THREE.Node<'vec3'> {
   const [pose, shape, posePrevious, shapePrevious] = FISH_INSTANCE_ATTRIBUTES.map((name) => attribute(name, 'vec4'));
   return Fn((_inputs: unknown, builder: THREE.NodeBuilder) => {
     const now = swim(species.wave, part, masks, pose!, shape!);
@@ -256,7 +256,7 @@ function swimPosition(species: Species, masks: Masks, part: Part = 'body'): THRE
  * The living colours the preserved specimen has lost, as its species gives them. What is bluish in it, such as
  * the angelfish's lines and dark fin edges, is told from the rest by how much blue it holds.
  */
-function livingColour(scan: THREE.Node<'vec3'>, look: Species['skin']): THREE.Node<'vec3'> {
+function livingColour(scan: THREE.Node<'vec3'>, look: FishLook['skin']): THREE.Node<'vec3'> {
   const bluish = smoothstep(0.45, 0.85, scan.b.div(max(scan.r, 0.01)));
   const skin = saturation(scan, look.saturation).mul(vec3(...look.tint));
   const lines = scan.mul(vec3(...look.bluishTint));
@@ -289,7 +289,7 @@ export function tankBounce(colour: THREE.Node<'vec3'>, water: WaterTint): THREE.
 }
 
 /** Wet, slightly iridescent skin that lets light through where it is thin (the green mask) and along its outline. */
-function createSkin(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+function createSkin(source: THREE.MeshStandardMaterial, species: FishLook, water: WaterTint): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
   const material = new THREE.MeshSSSNodeMaterial({
     map: source.map,
@@ -332,10 +332,10 @@ export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THR
 }
 
 /**
- * The pectorals: a clear membrane on a few soft rays. They are blended, so they write no depth and no motion
- * vectors.
+ * The pectorals, and the median fins of a fish with see-through ones: a clear membrane on soft rays. They are
+ * blended, so they write no depth and no motion vectors.
  */
-function createPectoral(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+function createPectoral(source: THREE.MeshStandardMaterial, species: FishLook, water: WaterTint): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
   const material = new THREE.MeshSSSNodeMaterial({
     roughness: 0.6,
@@ -363,19 +363,22 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   // The membrane clears toward the rim; the rays stay, and end softly.
   const membrane = mix(float(2.5 * look.membraneOpacity), float(look.membraneOpacity), smoothstep(0.1, 0.8, outward));
   const fan = mix(membrane, float(look.rayOpacity), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
-  let opacity: THREE.Node<'float'> = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  const solid = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  let opacity: THREE.Node<'float'> = solid;
   if (look.rootSoftness > 0) {
     // No straight cut where the fin leaves the flank, nor along its outer rays near there.
     const fromSide = min(uv().x, uv().x.oneMinus()).add(outward);
     opacity = opacity.mul(smoothstep(0, look.rootSoftness, outward)).mul(smoothstep(0, look.rootSoftness, fromSide));
   }
-  material.opacityNode = opacity;
+  // A median fin drawn this way (no pectoral mask) is as dense as two of a pectoral's membranes, and its root
+  // is in the body, so it needs no softening.
+  material.opacityNode = mix(solid.oneMinus().pow(2).oneMinus(), opacity, masks.b);
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
 }
 
-function createEye(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshPhysicalNodeMaterial {
+function createEye(source: THREE.MeshStandardMaterial, species: FishLook, water: WaterTint): THREE.MeshPhysicalNodeMaterial {
   const material = new THREE.MeshPhysicalNodeMaterial({
     map: source.map,
     roughness: source.roughness,
@@ -394,7 +397,7 @@ function createEye(source: THREE.MeshStandardMaterial, species: Species, water: 
 /** A thin, opaque fin of its own, black pelvic or white streamer, lit through from behind like the other fins. */
 function createLoneFin(
   source: THREE.MeshStandardMaterial,
-  species: Species,
+  species: FishLook,
   water: WaterTint,
   part: Part,
 ): THREE.MeshSSSNodeMaterial {
@@ -412,7 +415,7 @@ function createLoneFin(
 /** The node material that stands in for one of the model's loaded materials, told by the end of its name. */
 export function createFishMaterial(
   source: THREE.MeshStandardMaterial,
-  species: Species,
+  species: FishLook,
   water: WaterTint,
 ): THREE.MeshPhysicalNodeMaterial {
   const kind = source.name.slice(source.name.lastIndexOf('_') + 1);

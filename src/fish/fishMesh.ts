@@ -5,7 +5,7 @@ import { type FishState, LENGTHS_PER_BEAT } from '../sim/fishMotion';
 import type { WaterTint } from '../water/waterTint';
 import { createFishMaterial, FISH_INSTANCE_ATTRIBUTES, SWIM_PHASE_PERIOD, swimReach } from './fishMaterial';
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
-import type { Species } from './species';
+import type { FishLook } from './species';
 
 /** Numbers per instance: this frame's pose and shape, then the last frame's. */
 const FRAME_STRIDE = 8;
@@ -28,7 +28,7 @@ export type FishMesh = {
  */
 export function createFishMesh(
   gltf: THREE.Group,
-  species: Species,
+  species: FishLook,
   count: number,
   water: WaterTint,
   first = 0,

@@ -2,7 +2,7 @@ import { color, mix, positionLocal, smoothstep, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
 import { LIGHT_PART } from './fishMesh';
-import type { Species } from './species';
+import type { FishLook } from './species';
 
 /** Width of the picture at `zoom` 1, in fish lengths, if the model's height does not need more. */
 const FRAMED_LENGTHS = 1.25;
@@ -36,7 +36,7 @@ function createStudioEnvironment(renderer: THREE.WebGPURenderer): THREE.RenderTa
 export function createFishInspector(
   renderer: THREE.WebGPURenderer,
   model: THREE.Group,
-  species: Species,
+  species: FishLook,
   params: URLSearchParams,
 ): Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'> {
   const number = (name: string, fallback: number) => Number(params.get(name) ?? fallback);
