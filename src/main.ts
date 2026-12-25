@@ -3,7 +3,7 @@ import { keepMasksOffColour } from './crawlers/crawlerMesh';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
 import { modelled, SPECIES, type SpeciesName } from './fish/species';
-import { createAssetLoader } from './renderer/assets';
+import { createAssetLoader, createTextureLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { limitQuality, maxTextureSize, pictureSizes } from './renderer/deviceLimits';
 import { parseMode, parseScale, type ScaleMode } from './renderer/dynamicScale';
@@ -131,6 +131,8 @@ const stage = createStage({
   scalePin: parseScale(params.get('scale')),
   mode,
   sizeCanvas,
+  textureLoader: () => createTextureLoader(renderer),
+  maxTexture,
   onLeftUltra: () => memory.remember('quality'),
   pointerAt,
 });

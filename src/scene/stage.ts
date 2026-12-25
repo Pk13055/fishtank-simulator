@@ -5,6 +5,13 @@ import { SPECIES, type SpeciesName } from '../fish/species';
 import { setAnisotropy } from '../renderer/anisotropy';
 import { watchGpu } from '../renderer/deviceLimits';
 import { createPipeline, type Pipeline, type View } from '../renderer/pipeline';
+import {
+  applyUltraTextures,
+  loadUltraTextures,
+  ULTRA_TEXTURES,
+  type LoadedTexture,
+  type TextureLoader,
+} from '../renderer/ultraTextures';
 import { SCALE_STEPS, type Quality } from '../renderer/quality';
 import { createRefreshReader } from '../renderer/refreshRate';
 import { createScaleController, type ScaleMode } from '../renderer/dynamicScale';
@@ -117,13 +124,22 @@ export function createStage(ctx: {
    * null where the window is of no size.
    */
   sizeCanvas(mode: ScaleMode, asked: number): number | null;
+  /** For the textures that only `ultra` loads, and the largest side of a texture the device makes. */
+  textureLoader(): TextureLoader;
+  maxTexture: number;
   /** Called when the stage has left `ultra` of its own accord. */
   onLeftUltra(): void;
   /** The pointer for the step `time` seconds into the simulation, or null for none. */
   pointerAt(time: number): Pointer | null;
 }): Stage {
   const { canvas, renderer, message, models, view, inspect, frozenAt, pointerAt } = ctx;
-  const modelRoots = [...Object.values(models.fish), ...[models.reef, models.gravel, models.volcano, models.chest, models.ruin, models.tiki, models.snail, models.batstar]];
+  /** The loaded models by the names of their files. */
+  const byFile: Record<string, THREE.Object3D> = {
+    reef: models.reef, gravel: models.gravel, volcano: models.volcano, chest: models.chest, ruin: models.ruin,
+    tiki: models.tiki, snail: models.snail, batstar: models.batstar,
+  };
+  for (const [name, model] of Object.entries(models.fish)) byFile[models.cast[name as SpeciesName]?.asset ?? name] = model;
+  const modelRoots = Object.values(byFile);
   const leafMaps = models.leaves ? [models.leaves.colour, models.leaves.normal] : [];
 
   /** The mode the canvas is sized for, what its tank asks of supersampling and what it gets. */
@@ -159,8 +175,8 @@ export function createStage(ctx: {
   let reporting = true;
   let prepared = '';
   /** Says how far the preparing of shaders has got, 0 to 1. */
-  function preparing(share: number): void {
-    prepared = `Preparing the tank… ${Math.round(share * 100)}%`;
+  function preparing(share: number, what = 'Preparing the tank…'): void {
+    prepared = `${what} ${Math.round(share * 100)}%`;
     if (reporting) message.show(prepared, true);
   }
 
@@ -194,8 +210,10 @@ export function createStage(ctx: {
     camera.updateProjectionMatrix();
   }
 
-  function createShown(size: TankSize, ultra: boolean): Shown {
+  /** `extra` are the textures only this tank shows, which are its own from here on. */
+  function createShown(size: TankSize, ultra: boolean, extra: readonly LoadedTexture[]): Shown {
     const quality = ctx.quality(ultra);
+    const applied = applyUltraTextures(byFile, extra);
     let tank: TankScene | undefined;
     let picture: Pipeline;
     try {
@@ -208,7 +226,11 @@ export function createStage(ctx: {
       picture = createPipeline(renderer, tank, quality, view, () => supersample);
     } catch (error) {
       tank?.dispose();
+      applied.dispose();
       throw error;
+    } finally {
+      // The tank's materials hold what they read; the models get their own textures back.
+      applied.restore();
     }
     tank.scene.onBeforeRender = (_renderer, _scene, camera) => {
       if (camera.layers.isEnabled(LAYER_MIRRORED)) stats.mirrorRenders++;
@@ -227,6 +249,7 @@ export function createStage(ctx: {
       dispose() {
         picture.dispose();
         built.dispose();
+        applied.dispose();
       },
     };
   }
@@ -245,12 +268,17 @@ export function createStage(ctx: {
     preparing(0);
     // Building the tank holds the page, so the message goes on screen first.
     if (reporting) await nextFrame();
+    if (ultra && !inspect) preparing(0, 'Loading Ultra textures…');
+    const extra = ultra && !inspect
+      ? await loadUltraTextures(ULTRA_TEXTURES, ctx.textureLoader, ctx.maxTexture, (share) => preparing(share, 'Loading Ultra textures…'))
+      : [];
+    if (lost) throw new Error('the graphics device is gone');
     sized = { ultra, asked: ctx.quality(ultra).supersample };
     resize();
     const unwatch = ultra && !frozen ? watchGpu(renderer) : null;
     let built: Shown;
     try {
-      built = inspect ? createInspected(inspect) : createShown(size, ultra);
+      built = inspect ? createInspected(inspect) : createShown(size, ultra, extra);
     } catch (error) {
       await unwatch?.().catch(() => {});
       throw error;
