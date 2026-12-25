@@ -20,7 +20,7 @@ export async function loadFishModel(
   species: Pick<Species, 'asset'>,
   onProgress?: (fraction: number) => void,
 ): Promise<THREE.Group> {
-  const gltf = await assets.load(species.asset!, onProgress);
+  const gltf = await assets.load(species.asset, onProgress);
   gltf.scene.traverse((object) => {
     // GLTFLoader multiplies a `color` attribute into the base colour, which would paint the masks on.
     if (object instanceof THREE.Mesh) (object.material as THREE.MeshStandardMaterial).vertexColors = false;

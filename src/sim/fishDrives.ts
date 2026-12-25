@@ -50,6 +50,9 @@ export type Intent = {
   yawAtWaypoint: number;
   /** Seconds spent barely moving without meaning to. */
   heldSeconds: number;
+  /** Seconds with no way ahead or to any side, and whether it is rising out of that. */
+  shutSeconds: number;
+  lifting: boolean;
   /** Seconds left of this run of tail beats or of this glide. */
   burstSeconds: number;
   beating: boolean;
@@ -115,7 +118,7 @@ export type Group = {
 
 export const createIntent = (): Intent => ({
   targetX: 0, targetY: 0, targetZ: 0, targetSeconds: 0, hoverSeconds: 0, pace: 1,
-  yawRate: 0, pitchRate: 0, side: 0, yawAtWaypoint: 0, heldSeconds: 0,
+  yawRate: 0, pitchRate: 0, side: 0, yawAtWaypoint: 0, heldSeconds: 0, shutSeconds: 0, lifting: false,
   burstSeconds: 0, beating: true, mode: 'go', thing: 0, setOff: true, glance: 0, glanceSeconds: 0,
   driftX: 0, driftY: 0, driftZ: 0, urgeX: 0, urgeY: 0, urgeZ: 0, quirk: 0,
 });

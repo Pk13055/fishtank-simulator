@@ -17,6 +17,8 @@ const LEVEL = 0.02;
  * and no closer than their mean height plus the clearance, which is more for tall, short fish.
  */
 const FISH_GAP = 1.1;
+/** Fish never close to less than this share of their gap, whatever carries them. */
+export const HARD_GAP = 0.95;
 /** The steepest a fish swims; a fish that stops to look may tilt further (`FishSpec.maxTilt`). */
 export const MAX_PITCH = 0.4;
 /** Room a fish likes to leave around things when picking its way, in body lengths. */
@@ -122,10 +124,37 @@ export function createWater(
   }
 
   function gap(k: number, i: number): number {
-    return Math.max(
+    const apart = Math.max(
       (FISH_GAP * (length[k]! + length[i]!)) / 2,
       halfHeight[k]! + halfHeight[i]! + CLEARANCE,
     );
+    const fins = specs[k]!.finReach, others = specs[i]!.finReach;
+    if (fins === undefined && others === undefined) return apart;
+    // Long fins stay clear even where the fish are as close as they ever get.
+    return Math.max(apart, ((fins ?? length[k]! / 2) + (others ?? length[i]! / 2) + CLEARANCE) / HARD_GAP);
+  }
+
+  /**
+   * Metres by which the nose or tail of fish `k`, posed so, is past where it would touch the gravel or decor; 0 or
+   * less while both are clear. Into a plant's leaves they may brush.
+   */
+  function tips(k: number, x: number, y: number, z: number, yaw: number, pitch: number): number {
+    const half = length[k]! / 2;
+    const ahead = Math.cos(pitch) * half, up = Math.sin(pitch) * half;
+    let worst = -1;
+    for (let end = -1; end <= 1; end += 2) {
+      const px = x + Math.cos(yaw) * ahead * end, py = y + up * end, pz = z - Math.sin(yaw) * ahead * end;
+      worst = Math.max(worst, groundHeight(px, pz, d) + TOUCH - py);
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i]!;
+        const below = o.height + TOUCH - py;
+        if (below <= worst || o.id === 'plant') continue;
+        const dx = px - o.x, dz = pz - o.z, radius = o.radius + TOUCH;
+        const squared = dx * dx + dz * dz;
+        if (squared < radius * radius) worst = Math.max(worst, Math.min(radius - Math.sqrt(squared), below));
+      }
+    }
+    return worst;
   }
 
   /** Notes what is near fish `k`, for `freeDistance` to look at. Call it before steering that fish. */
@@ -330,7 +359,52 @@ export function createWater(
     return worst;
   }
 
+  /**
+   * Holds `f`, which has just moved from (`fromX`, `fromY`, `fromZ`), at the surfaces its body would touch: only
+   * the part of the move that goes into one is taken back, so that it slides along it. Where two surfaces leave no
+   * such way, the whole move is.
+   */
+  function slide(k: number, f: FishState, fromX: number, fromY: number, fromZ: number): void {
+    if (past(k, f.x, f.y, f.z) <= 0) return;
+    const half = length[k]! / 2, tall = halfHeight[k]!;
+    const across = Math.max(d.width / 2 - reach[k]! - TOUCH, Math.abs(fromX));
+    const deep = Math.max(d.depth / 2 - reach[k]! - TOUCH, Math.abs(fromZ));
+    f.x = Math.min(across, Math.max(-across, f.x));
+    f.z = Math.min(deep, Math.max(-deep, f.z));
+    // Never lower than both where the surface is and where the fish was, nor higher likewise.
+    const floor = groundHeight(f.x, f.z, d) + tall + TOUCH;
+    if (f.y < floor) f.y = Math.min(floor, Math.max(f.y, fromY));
+    const top = d.framedHeight - tall - TOUCH;
+    if (f.y > top) f.y = Math.max(top, Math.min(f.y, fromY));
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i]!;
+      const over = o.height + tall + TOUCH;
+      if (f.y >= over) continue;
+      const dx = f.x - o.x, dz = f.z - o.z, radius = o.radius + half + TOUCH;
+      const distance = Math.hypot(dx, dz);
+      if (distance >= radius) continue;
+      // Coming down on its top, it stays on the top; coming at its side, as far out as it was.
+      if (fromY >= over) {
+        f.y = over;
+        continue;
+      }
+      const out = Math.min(radius, Math.hypot(fromX - o.x, fromZ - o.z));
+      if (distance < out && distance > 0) {
+        f.x = o.x + (dx / distance) * out;
+        f.z = o.z + (dz / distance) * out;
+      }
+    }
+    const now = past(k, f.x, f.y, f.z);
+    if (now > 0 && now > past(k, fromX, fromY, fromZ) + 1e-9) {
+      f.x = fromX;
+      f.y = fromY;
+      f.z = fromZ;
+    }
+  }
+
   return {
+    tips,
+    slide,
     past,
     d,
     obstacles,

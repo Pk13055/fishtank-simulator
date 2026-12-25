@@ -143,7 +143,7 @@ export function createStage(ctx: {
     reef: models.reef, gravel: models.gravel, volcano: models.volcano, chest: models.chest, ruin: models.ruin,
     tiki: models.tiki, snail: models.snail, batstar: models.batstar,
   };
-  for (const [name, model] of Object.entries(models.fish)) byFile[models.cast[name as SpeciesName]?.asset ?? name] = model;
+  for (const [name, model] of Object.entries(models.fish)) byFile[SPECIES[name as SpeciesName].asset] = model;
   const modelRoots = Object.values(byFile);
   const leafMaps = models.leaves ? [models.leaves.colour, models.leaves.normal] : [];
 

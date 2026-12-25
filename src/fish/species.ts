@@ -1,11 +1,8 @@
 import type { FishSpec } from '../sim/fishMotion';
 
 export type Species = {
-  /**
-   * Name of `public/assets/<asset>.glb`: 1 unit long, head toward +x. Null until the model is made: the species is
-   * then not in the tank, and only `?life` shows it, with a stand-in.
-   */
-  asset: string | null;
+  /** Name of `public/assets/<asset>.glb`: 1 unit long, head toward +x. */
+  asset: string;
   /** How many of them are in the tank, all drawn as one instanced mesh. */
   count: number;
   spec: FishSpec;
@@ -45,7 +42,8 @@ export type Species = {
     /** Strength of the wet coat over the skin; 0.55 if not given, less where its glare would hide the colours. */
     clearcoat?: number;
   };
-  pectoral: FinLook;
+  /** The look of the pectorals (`_fin` materials), for a model that has them. */
+  pectoral?: FinLook;
   /** The look of median fins and pelvics that are see-through (`_median_fin` materials). */
   medianFin?: FinLook;
 };
@@ -84,14 +82,6 @@ type FinLook = {
 };
 
 type Rgb = readonly [number, number, number];
-
-/**
- * The skin of a species whose model is not made yet: to be set from the model when it comes.
- */
-const UNPAINTED = {
-  skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0 },
-  pectoral: { root: [0.1, 0.09, 0.07], rootShare: 0.3, rootEnd: 0.35, rootSoftness: 0.3, rays: 7, rayOpacity: 0.4, membraneOpacity: 0.1 },
-} satisfies Pick<Species, 'skin' | 'pectoral'>;
 
 /** The fish of the tank: to add a species or a school, add its entry here. */
 export const SPECIES = {
@@ -212,10 +202,10 @@ export const SPECIES = {
     asset: 'lionfish',
     count: 1,
     // The fans and the crown of spines reach far beyond the body: `height` is from the lowest ray to the highest
-    // spine, about the centre, and `rearReach` the farthest tip in plan.
+    // spine, about the centre, and `rearReach` and `finReach` the farthest tip in plan.
     spec: {
       // It hangs a little above the reef, its fans clear of it, often against open water or the window.
-      length: 0.14, height: 0.138, rearReach: 0.08, cruise: 0.012, maxTurn: 0.55, depthBand: [0.28, 0.4], keepAbove: 0.26,
+      length: 0.14, height: 0.138, rearReach: 0.08, finReach: 0.08, cruise: 0.012, maxTurn: 0.55, depthBand: [0.28, 0.4], keepAbove: 0.26,
       style: 'hover', maxTilt: 0.22, linger: [10, 22], acceleration: 0.01, fin: { rest: 0.45, perMetre: 14 },
       cursor: { manner: 'watch', keep: 0.1, notice: 0.55, startled: 0 },
     },
@@ -225,20 +215,10 @@ export const SPECIES = {
     },
     // The living colours are painted in the textures.
     skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0, clearcoat: 0.3 },
-    // Unused: its fins are painted membranes and rays of their own.
-    pectoral: UNPAINTED.pectoral,
   },
 } satisfies Record<string, Species>;
 
 export type SpeciesName = keyof typeof SPECIES;
-
-/** The species whose models are made: those in the tank. */
-export function modelled<Name extends string>(table: Record<Name, Species>): Record<Name, Species> {
-  return Object.fromEntries(Object.entries<Species>(table).filter(([, species]) => species.asset !== null)) as Record<
-    Name,
-    Species
-  >;
-}
 
 /**
  * Every fish of `table`, in the order of its entries: each one's spec, as the simulation takes them, and where in
