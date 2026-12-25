@@ -95,8 +95,7 @@ def rubble_layer(source):
 
 
 def stone_sources(source):
-    """The scan's stones, decimated, `gravel_pebble_0` and on and `gravel_stone_0`
-and on are rounded stones of the scanned shapes, each centred on the origin and 1 wide every way."""
+    """The scan's stones, decimated, each centred on the origin, its longer side in plan made 1 long."""
     bpy.data.batch_remove(list(bpy.data.objects))
     path = os.path.join(source, "namaqualand_stones_01", "namaqualand_stones_01_2k.gltf")
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
