@@ -52,6 +52,8 @@ export type Intent = {
   mode: 'go' | 'look' | 'back';
   /** What it has come to look at. */
   thing: number;
+  /** Still turning on the spot toward where it is off to. */
+  setOff: boolean;
   /** A small turn off the thing, to see it from here and there. */
   glance: number;
   glanceSeconds: number;
@@ -109,7 +111,7 @@ export type Group = {
 export const createIntent = (): Intent => ({
   targetX: 0, targetY: 0, targetZ: 0, targetSeconds: 0, hoverSeconds: 0, pace: 1,
   yawRate: 0, pitchRate: 0, side: 0, yawAtWaypoint: 0, heldSeconds: 0,
-  burstSeconds: 0, beating: true, mode: 'go', thing: 0, glance: 0, glanceSeconds: 0,
+  burstSeconds: 0, beating: true, mode: 'go', thing: 0, setOff: true, glance: 0, glanceSeconds: 0,
   driftX: 0, driftY: 0, driftZ: 0, urgeX: 0, urgeY: 0, urgeZ: 0, quirk: 0,
 });
 
@@ -128,8 +130,10 @@ const VISIT_TIMEOUT = 14;
 const SPOT_TRIES = 14;
 /** Seconds by each thing, for a style that names none. */
 const LINGER = [3, 6] as const;
-/** A heading this far off (radians) is turned to on the spot before setting off. */
-const TURN_FIRST = 1.1;
+/** Before setting off, a visiting fish turns on the spot until it heads this close to its way (radians). */
+const TURNED = 0.6;
+/** A visiting fish that has been held still this long on its way goes elsewhere. */
+const HELD_SECONDS = 3;
 
 /** Seconds a shoal stays by one goal. */
 const GOAL_SECONDS = [22, 40] as const;
@@ -341,8 +345,8 @@ export function createDrives(
   function spotBy(k: number, t: number): number {
     const spec = specs[k]!, f = fish[k]!, intent = intents[k]!, thing = interests[t]!;
     const forage = spec.style === 'forage';
-    // Mostly from the front, where the viewer is.
-    const around = Math.PI / 2 + between(-1.9, 1.9);
+    // A hoverer looks mostly from the front, where the viewer is; a forager works all round, in among the rocks.
+    const around = Math.PI / 2 + (forage ? between(-Math.PI, Math.PI) : between(-1.9, 1.9));
     const tilt = spec.maxTilt ?? MAX_PITCH;
     for (let out = 0.02; out < 0.34; out += 0.015) {
       const x = thing.x + Math.cos(around) * out, z = thing.z + Math.sin(around) * out;
@@ -391,6 +395,8 @@ export function createDrives(
       }
     }
     intent.mode = 'go';
+    intent.setOff = true;
+    intent.heldSeconds = 0;
     intent.targetSeconds = VISIT_TIMEOUT;
     intent.pace = between(0.75, 1.15);
     if (thing < 0) {
@@ -426,9 +432,12 @@ export function createDrives(
         intent.glanceSeconds = 0;
         return look(k, dt);
       }
-      if (intent.targetSeconds <= 0) chooseSpot(k);
-      // Close by, the fins bring it the rest of the way without turning the body to it.
-      const near = flat < length * 1.2;
+      const held = Math.abs(f.speed) < 0.004 && Math.abs(intent.yawRate) < 0.2;
+      intent.heldSeconds = held ? intent.heldSeconds + dt : 0;
+      if (intent.targetSeconds <= 0 || intent.heldSeconds > HELD_SECONDS) chooseSpot(k);
+      // Close by and with nothing in the way, the fins bring it the rest of the way without turning to it.
+      const climb = Math.atan2(dy, Math.max(flat, 0.01));
+      const near = flat < length * 1.2 && water.freeDistance(k, bearing, climb, 0) >= distance - 0.01;
       wish.driftY = near || Math.abs(dy) > 0.02 ? clamp(dy * 0.8, 0.012) : 0;
       wish.yaw = bearing;
       wish.pitch = near ? 0 : Math.atan2(dy, Math.max(flat, 0.05));
@@ -443,7 +452,9 @@ export function createDrives(
         wish.driftZ = clamp((dz + along * Math.sin(f.yaw)) * 0.7, 0.012);
         return;
       }
-      if (off > TURN_FIRST) {
+      // Once on its way, it leaves the heading to the steering, which may have to take it wide of the bearing.
+      if (off < TURNED) intent.setOff = false;
+      if (intent.setOff) {
         wish.steer = false;
         wish.turn = 1;
         wish.speed = 0;
@@ -522,7 +533,7 @@ export function createDrives(
       const x = clamp((by?.x ?? between(-0.3, 0.3)) + between(-0.12, 0.12), d.width / 2 - margin - 0.08);
       const z = Math.min(
         d.depth / 2 - margin,
-        Math.max(-d.depth / 2 + margin, (by?.z ?? 0) + between(0.02, 0.16)),
+        Math.max(-d.depth / 2 + margin, (by?.z ?? 0) + between(-0.14, 0.05)),
       );
       const y = heightInBand(k, x, z);
       group.goalX = x;
@@ -678,7 +689,7 @@ export function createDrives(
     // A turn reaches this fish after a moment, later the farther it is from where it began.
     const late = Math.hypot(f.x - group.originX, f.z - group.originZ) / TURN_WAVE + 0.9 * intent.quirk;
     let face = time - group.turnedAt > late * (1 - 0.6 * alarm) ? group.heading : group.headingBefore;
-    face += 0.34 * Math.sin(time * (0.21 + 0.13 * intent.quirk) + q * 2);
+    face += 0.5 * Math.sin(time * (0.21 + 0.13 * intent.quirk) + q * 2);
     // And it leans toward the way its neighbours point.
     if (hx !== 0 || hz !== 0) face += 0.3 * angle(Math.atan2(hz, hx) - face);
 

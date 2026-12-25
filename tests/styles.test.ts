@@ -356,6 +356,28 @@ test('a turn runs through the shoal rather than all at once', () => {
   expect(spreads.reduce((a, b) => a + b, 0) / spreads.length).toBeGreaterThan(0.6);
 });
 
+test('the visiting fish never sit idle: something of them moves in any twelve seconds', () => {
+  for (const seed of SEEDS) {
+    const sim = make(seed);
+    for (const name of ['wrasse', 'puffer'] as const) expect(of(name)).toHaveLength(1);
+    const watched = [of('wrasse')[0]!, of('puffer')[0]!];
+    const from = watched.map((k) => ({ ...sim.fish[k]! }));
+    const idle = watched.map(() => 0);
+    let longest = 0;
+    for (let i = 0; i < 36000; i++) {
+      sim.step(DT);
+      watched.forEach((k, n) => {
+        const f = sim.fish[k]!;
+        if (distance(f, from[n]!) > 0.01 || Math.abs(f.pitch - from[n]!.pitch) > 0.15 || Math.abs(f.yaw - from[n]!.yaw) > 0.8) {
+          Object.assign(from[n]!, f);
+          idle[n] = 0;
+        } else longest = Math.max(longest, (idle[n] = idle[n]! + DT));
+      });
+    }
+    expect(longest, `seed ${seed}`).toBeLessThan(12);
+  }
+});
+
 test('the coralfish beats and glides, and its speed follows', () => {
   const sim = make(1), k = of('coralfish')[0]!;
   let beating = 0, gliding = 0, gained = 0, lost = 0;

@@ -134,7 +134,7 @@ export const SPECIES = {
     count: 1,
     spec: {
       length: 0.055, height: 0.03, cruise: 0.032, maxTurn: 1.7, depthBand: [0.15, 0.52], style: 'hover',
-      maxTilt: 0.8, linger: [4.5, 9], fin: { rest: 3.2, perMetre: 40 },
+      maxTilt: 0.8, linger: [5.5, 11], fin: { rest: 3.2, perMetre: 40 },
     },
     wave: { amplitude: 0.016, waves: 0.5, beatsPerMetre: 30, glide: 0.5, curve: 0.15, rudder: 0.16, bank: 0.02, swing: 0.065, fan: 0.028 },
     ...UNPAINTED,
