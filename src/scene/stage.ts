@@ -20,7 +20,7 @@ declare global {
     /** Set once a frame has been rendered; `scripts/shot.mjs` waits for it. */
     __ready?: boolean;
     /** Figures for the last frame, printed by `scripts/shot.mjs`. */
-    __stats?: { backend: 'webgpu' | 'webgl2'; drawCalls: number; triangles: number; mirrorRenders: number; scale: number };
+    __stats?: { backend: 'webgpu' | 'webgl2'; drawCalls: number; triangles: number; mirrorRenders: number; scale: number; refresh: number };
   }
 }
 
@@ -111,6 +111,7 @@ export function createStage(ctx: {
     triangles: 0,
     mirrorRenders: 0,
     scale: 0,
+    refresh: ASSUMED_REFRESH_HZ,
   };
   window.__stats = stats;
 
@@ -266,6 +267,7 @@ export function createStage(ctx: {
       shown.tank.update(alpha, loop.time + alpha * STEP_SECONDS);
     }
     stats.mirrorRenders = 0;
+    stats.refresh = scaling.refresh;
     shown.picture.setScale(stats.scale);
     shown.picture.render();
     stats.drawCalls = renderer.info.render.drawCalls;
