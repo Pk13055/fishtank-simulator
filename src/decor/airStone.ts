@@ -45,6 +45,7 @@ export function createAirStones(d: TankDims, stones: readonly BubbleSource[]): T
   const tube = new THREE.MeshStandardNodeMaterial({ color: 0x7f9695, roughness: 0.12 });
 
   const group = new THREE.Group();
+  group.name = 'air stones';
   for (const [parts, material] of [[pucks, stone], [lines, tube]] as const) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
     for (const part of parts) part.dispose();

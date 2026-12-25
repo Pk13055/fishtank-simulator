@@ -135,6 +135,7 @@ function createBed(d: TankDims, placements: readonly Placement[], parts: GravelP
   }
   geometry.computeVertexNormals();
   const bed = new THREE.Mesh(geometry, createBedMaterial(parts.bed, grainScale(d)));
+  bed.name = 'gravel bed';
   bed.receiveShadow = true;
   return bed;
 }
@@ -168,6 +169,7 @@ function createStones(
   stones: readonly Stone[],
   material: THREE.Material,
   castShadow: boolean,
+  name: string,
 ): THREE.InstancedMesh[] {
   const placer = new THREE.Object3D();
   placer.rotation.order = 'YXZ';
@@ -191,6 +193,7 @@ function createStones(
       mesh.setMatrixAt(i, placer.matrix);
       mesh.setColorAt(i, TONES.find((tone) => stone.tone <= tone.upTo)!.colour);
     });
+    mesh.name = name;
     mesh.layers.set(LAYER_DIRECT);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
@@ -212,8 +215,8 @@ export function createGravel(
   const material = createStoneMaterial();
   gravel.add(
     createBed(d, placements, parts),
-    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, pebbleShare === 1),
-    ...createStones(parts.stones, scatterStones(d, placements), material, true),
+    ...createStones(parts.pebbles, scatterPebbles(d, placements, pebbleShare), material, pebbleShare === 1, 'pebbles'),
+    ...createStones(parts.stones, scatterStones(d, placements), material, true, 'loose stones'),
   );
   return gravel;
 }

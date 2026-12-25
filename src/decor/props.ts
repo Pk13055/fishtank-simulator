@@ -54,6 +54,7 @@ export function createProps(
     const placement = placements.find((p) => p.id === id);
     if (!placement) return;
     const group = standOnGravel(placement, d);
+    group.name = id;
     group.add(...meshes());
     object.add(group);
   };

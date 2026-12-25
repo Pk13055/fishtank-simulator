@@ -184,6 +184,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, 
   material.opacityNode = max(max(glassy, glint), crescent.mul(0.65)).mul(edge).mul(coverage);
 
   const object = new THREE.Mesh(geometry, material);
+  object.name = 'bubbles';
   // The square sits at the origin until the vertex shader moves it.
   object.frustumCulled = false;
   object.matrixAutoUpdate = false;

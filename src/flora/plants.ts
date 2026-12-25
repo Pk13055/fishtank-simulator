@@ -345,6 +345,7 @@ export function createPlants(
   const geometry = createPlantGeometry(placements, d);
   const material = createLeafMaterial(textures, water, sway);
   const object = new THREE.Mesh(geometry, material);
+  object.name = 'plants';
   object.castShadow = true;
   object.receiveShadow = true;
   return {
