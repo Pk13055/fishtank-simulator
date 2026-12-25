@@ -23,7 +23,7 @@ export type Species = {
     glide: number;
     /** Share of the body's curve into a turn; 1 if not given, less for a stiff body. */
     curve?: number;
-    /** How much the tail alone swings out of a turn, to steer a stiff body, in body lengths. */
+    /** How much the tail alone swings into a turn, to steer a stiff body, in body lengths. */
     rudder?: number;
     /** Radians of roll into the tightest turn. */
     bank?: number;
