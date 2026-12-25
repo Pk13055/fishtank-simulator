@@ -7,7 +7,8 @@
 // Headless Chrome draws at 60 Hz whatever the monitor; `--headed` opens a window on it, whose size is then the
 // screen's. `--root` measures another checkout. Prints one row per run: the screen's rate as read, the scale at the
 // end, frame interval mean, p90 and p99 (all after the first 10 s), the share of late frames and the scale changes;
-// and after the rows, each run's scale over time, as seconds:scale at the start and at every change.
+// and after the rows, each run's scale over time, as seconds:scale at the start and at every change, and the share
+// of late frames in each half minute.
 import { rmSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { resolve } from 'node:path';
@@ -84,7 +85,12 @@ try {
         const mean = settled.reduce((sum, one) => sum + one, 0) / settled.length;
         const target = 1000 / (mode === 'quality' ? Math.min(60, run.refresh) : run.refresh);
         const late = settled.filter((one) => one > target * 1.25).length / settled.length;
-        histories.push(`${size} ${mode}: ${run.scales.join(' ')}`);
+        const halves = [];
+        for (let from = 0; from < seconds * 1000; from += 30_000) {
+          const part = run.times.filter(([at]) => at >= from && at < from + 30_000);
+          if (part.length > 0) halves.push(Math.round((100 * part.filter(([, took]) => took > target * 1.25).length) / part.length));
+        }
+        histories.push(`${size} ${mode}: ${run.scales.join(' ')}\n  late % by half minute: ${halves.join(' ')}`);
         console.log(
           `| ${size} (${run.canvas} px wide) | ${mode} | ${run.refresh} | ${run.scale} | ${mean.toFixed(2)} | ${at(0.9).toFixed(1)} | ${at(0.99).toFixed(1)} | ${(100 * late).toFixed(1)}% | ${run.scales.length - 1} | ${loadavg()[0].toFixed(1)} |`,
         );
