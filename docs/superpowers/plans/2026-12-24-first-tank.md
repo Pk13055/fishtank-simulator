@@ -465,14 +465,14 @@ Re-planned on 2026-12-25, after the owner approved the angelfish, water, lightin
 - [ ] **Step 4:** Place clusters as a reef grows: big shapes low and behind, branching ones above, small ones at the edges, sunk into the gravel with rubble around their feet.
 - [ ] **Step 5:** Soft parts (fan, leaf edges) sway very slightly; stony ones don't. Shots as in Task 11. Commit `feat: reef of scanned corals`.
 
-### Task 18: Volcano, chest, hut and gravel
+### Task 18: Volcano, chest, ruin and gravel
 
-**Files:** Create `tools/blender/{volcano,chest,hut}.py`, `public/assets/{volcano,chest,hut}.glb`, gravel textures, `src/decor/{props,volcano,gravel}.ts`. Modify `src/decor/airStone.ts`, `src/scene/tankScene.ts`, `src/scene/standIns.ts`, `src/main.ts`, `ASSETS.md`.
+**Files:** Create `tools/blender/{volcano,chest,ruin,tiki}.py`, `public/assets/{volcano,chest,ruin,tiki}.glb`, gravel textures, `src/decor/{props,volcano,gravel}.ts`. Modify `src/decor/airStone.ts`, `src/scene/tankScene.ts`, `src/scene/standIns.ts`, `src/main.ts`, `ASSETS.md`.
 
 - [ ] **Step 1:** Gravel: `coral_gravel` and `coral_ground_02` (Poly Haven) blended over the bed with real relief, plus instanced small stones and rubble, denser toward the front and around decor. No visible tiling at any size. Keep the pale, cool floor and the light net the owner likes.
 - [ ] **Step 2:** Volcano: a believable volcanic rock for an aquarium, built from the scanned rock (`namaqualand_boulder_03`, `moon_rock_05`) and `rock_boulder_cracked`: craggy, ridged, algae in the damp hollows. The crater glows dimly from within, with a few thin cracks, stronger in the evening. No red paint on the rim.
 - [ ] **Step 3:** Chest: `treasure_chest` (Poly Haven, 103,330 triangles), lid open, a little gold inside, aged by water: silt in corners, algae on the lid. The bubble source still leaves from inside it.
-- [ ] **Step 4:** Hut: modelled posts, beams and platform in scanned wood; a roof of layered thatch cards from `thatch_roof_angled` with ragged, drooping edges.
+- [ ] **Step 4:** Ruin (owner's choice, replaces the hut): the downloaded stone staircase with an archway (CC BY 4.0, `assets-src/staircase/`), prepared as a hero piece in the hut's place, from 95 cm up, with its credit on the page.
 - [ ] **Step 5:** Air stones get a porous stone look and a clear air line. The tiki comes from the owner's downloaded scan (CC BY 4.0, `assets-src/tiki/`), with a visible credit on the page from `src/ui/credit.ts`. Shots as in Task 11. Commit `feat: scanned volcano, chest, hut and gravel`.
 
 ### Task 19: Plants

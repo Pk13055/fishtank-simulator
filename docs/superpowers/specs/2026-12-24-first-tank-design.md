@@ -37,7 +37,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 - Call: vertical field of view 37°. The camera sits back from the front pane so the pane fills a 16:9 frame, cropping just above the gravel's cut front edge. Nothing in front of the pane is drawn or tinted. Drift is a slow sideways movement of about 1 cm.
 - Call: other window shapes show the same framing with dark bars.
 
-**Tank (decided: 130 cm):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. The size setting also offers 60 cm (0.60 x 0.35 x 0.32) and 95 cm (0.95 x 0.545 x 0.51). A size change rebuilds the layout behind a short fade. Decor positions are fractions of the tank; the hut and extra plants appear only from 95 cm up.
+**Tank (decided: 130 cm):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. The size setting also offers 60 cm (0.60 x 0.35 x 0.32) and 95 cm (0.95 x 0.545 x 0.51). A size change rebuilds the layout behind a short fade. Decor positions are fractions of the tank; the ruin and extra plants appear only from 95 cm up.
 
 **Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The back pane is clear and looks onto a window (below), which replaces the plain blue backing first chosen in the mock.
 
@@ -64,10 +64,10 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 - The sun lights the scene alongside the lamp. Call: the lamp setting doesn't affect the sun, so a better lamp matters most in the evening.
 - Water clarity affects the beams and the view of the window like everything else.
 
-**Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a thatched hut (centre back), plants at the sides and back.
+**Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a ruined stone staircase with an archway (centre back; the owner chose it over the original thatched hut), plants at the sides and back.
 - Call: the chest lid is still, with a slow bubble stream; the volcano has none.
 
-**Reef (decided, added while building):** a denser, lifelike tank made from scans. Clusters of scanned corals in living colours grow around the volcano, chest, tiki and hut, with a giant clam, rubble and plants between them. The front middle stays open gravel, where the light patterns show best.
+**Reef (decided, added while building):** a denser, lifelike tank made from scans. Clusters of scanned corals in living colours grow around the volcano, chest, tiki and ruin, with a giant clam, rubble and plants between them. The front middle stays open gravel, where the light patterns show best.
 
 **Fish:** two.
 - Hero: blue-striped angelfish, from a public-domain scan, shown about 12 cm long (call).
