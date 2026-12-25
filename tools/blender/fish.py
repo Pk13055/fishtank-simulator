@@ -802,6 +802,15 @@ def skin_sampler(obj, pixels):
     return sample
 
 
+def halve_data_maps(name):
+    """For an animal small on screen: keeps the relief and occlusion `common.bake_to` made for the object `name`
+    at half the colour's size."""
+    for map_name in ("normal", "ao"):
+        image = bpy.data.images[f"{name}_{map_name}"]
+        image.scale(image.size[0] // 2, image.size[1] // 2)
+        image.save()
+
+
 # --- new parts --------------------------------------------------------------------------------
 
 

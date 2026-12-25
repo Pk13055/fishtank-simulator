@@ -86,6 +86,8 @@ export function createStage(ctx: {
   view: View | null;
   settings: Settings;
   sunPin: number | null;
+  /** Whether the snail loses its grip at once (`?snail=fall`). */
+  snailFalls: boolean;
   /** The page's parameters, to show the model alone in place of the tank (`?inspect=`), or null for the tank. */
   inspect: URLSearchParams | null;
   /** The time in seconds to freeze the picture at (`?t=`), or null to let it run. */
@@ -151,7 +153,7 @@ export function createStage(ctx: {
   }
 
   function createShown(size: TankSize): Shown {
-    const tank = createTankScene({ renderer, quality, settings: { ...settings, size }, sunPin, models });
+    const tank = createTankScene({ renderer, quality, settings: { ...settings, size }, sunPin, snailFalls: ctx.snailFalls, models });
     let picture: Pipeline;
     try {
       picture = createPipeline(renderer, tank, quality, view);
