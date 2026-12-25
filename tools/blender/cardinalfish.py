@@ -60,7 +60,7 @@ OUT_DIR = os.path.join(REPO, "assets-src/cardinalfish/build")
 CHART_MATERIAL = "Material.001"
 # Triangles while the fins are cut off, and of the finished body .
 WORKING_TRIANGLES = 30000
-BODY_TRIANGLES = 4250
+BODY_TRIANGLES = 4150
 TEXTURE_SIZE = 1024
 SMALL_MAP_SIZE = 512
 NORMAL_STRENGTH = 0.4
@@ -100,8 +100,9 @@ PECTORAL_PROFILE = (0.50, 0.74, 0.91, 1.0, 0.96, 0.86, 0.66)
 PECTORAL_ANGLES = (math.radians(-26), math.radians(16))
 PECTORAL_SWEEP = math.radians(27)
 PECTORAL_RAYS = 6
-# A median fin has this many times the rays of a pectoral.
+# How many times the median fin look's count of rays each median fin and each pelvic has.
 MEDIAN_FIN_RAY_SHARE = 2.0
+PELVIC_RAY_SHARE = 0.7
 
 # The new median fins, each as the four curves of `fin_patch`: (base, leading edge, rim, trailing edge).
 MEDIAN_FINS = {
@@ -124,11 +125,11 @@ MEDIAN_FINS = {
         ((0.006, -0.132), (0.000, -0.157)),
     ),
     "tail": (
-        ((-0.305, 0.050), (-0.305, -0.056)),
-        ((-0.305, 0.050), (-0.350, 0.068), (-0.400, 0.102), (-0.446, 0.114), (-0.480, 0.102)),
+        ((-0.285, 0.052), (-0.285, -0.058)),
+        ((-0.285, 0.052), (-0.325, 0.059), (-0.362, 0.076), (-0.404, 0.104), (-0.446, 0.114), (-0.480, 0.102)),
         ((-0.480, 0.102), (-0.492, 0.078), (-0.470, 0.048), (-0.442, 0.012), (-0.438, -0.008), (-0.446, -0.030),
          (-0.470, -0.064), (-0.490, -0.094), (-0.478, -0.116)),
-        ((-0.305, -0.056), (-0.350, -0.076), (-0.400, -0.114), (-0.446, -0.128), (-0.478, -0.116)),
+        ((-0.285, -0.058), (-0.325, -0.066), (-0.362, -0.086), (-0.404, -0.117), (-0.446, -0.128), (-0.478, -0.116)),
     ),
 }
 PELVIC_FIN = (
@@ -140,7 +141,7 @@ PELVIC_FIN = (
 # How far each pelvic stands out from the fish's middle plane, at its base and at its tip.
 PELVIC_Y = (0.018, 0.048)
 # Rays across and steps from base to rim of each new fin, in the full model and in the light one.
-FIN_SEGMENTS = {"spiny_dorsal": (13, 4), "soft_dorsal": (14, 4), "anal": (14, 4), "tail": (24, 5), "pelvic": (6, 4)}
+FIN_SEGMENTS = {"spiny_dorsal": (13, 6), "soft_dorsal": (16, 6), "anal": (16, 6), "tail": (24, 8), "pelvic": (6, 4)}
 LIGHT_FIN_SEGMENTS = {"spiny_dorsal": (5, 2), "soft_dorsal": (5, 2), "anal": (5, 2), "tail": (8, 2), "pelvic": (2, 2)}
 PECTORAL_SEGMENTS = (14, 6)
 LIGHT_PECTORAL_SEGMENTS = (4, 2)
@@ -150,6 +151,8 @@ LIGHT_EYE_TRIANGLES = 100
 # The tail stalk thins to an edge between these distances behind the middle, about this height.
 TAPER = (0.250, 0.352)
 TAPER_HEIGHT = -0.004
+# The colour of the stalk's end and of the median fins' base, which the species' median fin look repeats.
+STALK_COLOUR = np.array([0.68, 0.44, 0.32])
 # The mouth: the lower jaw turns about this side-view hinge until the lips all but meet.
 MOUTH_HINGE = (0.422, -0.057)
 MOUTH_SHUT = math.radians(21)
@@ -285,8 +288,11 @@ def repaint(obj, images):
     mouth = np.exp(-(((z - lip) / 0.0035) ** 2)) * smoothstep(hinge_x - 0.02, hinge_x + 0.005, x)
     colour = mix(colour, np.array([0.28, 0.12, 0.09]), 0.8 * mouth)
 
-    # The stalk ends in the tail fin's colour, so that no edge shows between them.
-    colour = mix(colour, np.array([0.52, 0.30, 0.23]), 0.7 * smoothstep(0.285, 0.34, -x))
+    # The stripes fade and the stalk ends wholly in the colour of the tail fin's base, so that the fin grows
+    # out of it.
+    stalk = smoothstep(0.235, 0.325, -x)
+    colour = mix(colour, STALK_COLOUR * ((1.12 - 0.3 * height) * (1 + 0.07 * grain))[..., None], stalk)
+    normal[..., :3] = mix(normal[..., :3], np.array([0.5, 0.5, 1.0]), stalk)
 
     # Eye sockets: a dusky rim under the new eye's edge.
     flat = np.array([0.5, 0.5, 1.0])
@@ -306,7 +312,7 @@ def repaint(obj, images):
     )
     leaning = 1 - smoothstep(0.80, 0.92, normal[..., 2] * 2 - 1)
     normal[..., :3] = mix(normal[..., :3], flat, np.maximum(scar, leaning))
-    ao[..., :3] = np.maximum(ao[..., :3], np.maximum(0.55, scar)[..., None])
+    ao[..., :3] = np.maximum(ao[..., :3], np.maximum(np.maximum(0.55, scar), stalk)[..., None])
 
     base[..., :3] = colour
     write_image(images["basecolor"], np.clip(base, 0, 1))
@@ -339,8 +345,9 @@ def median_fin_image():
     def paint(u, v):
         pixels = np.ones(u.shape + (4,))
         streak = fin_grain(u, v, 44)
-        colour = np.stack([np.interp(v, (0.0, 0.25, 0.6, 1.0), c) for c in (
-            (0.36, 0.56, 0.68, 0.80), (0.12, 0.20, 0.30, 0.50), (0.08, 0.14, 0.22, 0.42))], -1)
+        # The stalk's colour out to where the fin leaves it.
+        colour = np.stack([np.interp(v, (0.0, 0.3, 0.62, 1.0), (base, base, *outer)) for base, outer in zip(
+            STALK_COLOUR, ((0.60, 0.80), (0.22, 0.50), (0.15, 0.41)))], -1)
         ray = np.exp(-((((u * 16) % 1) - 0.5) / 0.10) ** 2)
         pixels[..., :3] = colour * (1 - 0.22 * ray + 0.08 * streak)[..., None]
         pixels[..., 3] = 0.85 - 0.4 * smoothstep(0.1, 1.0, v) + 0.15 * ray
@@ -356,19 +363,26 @@ def median_fin_material():
 
 
 def build_median_fins(material, segments, name):
-    """Both dorsals, the anal fin, the tail and the two pelvics. R = 0 at the base to 1 at the rim, which ripples."""
-    sheets = [
-        fin_patch(curves, segments[fin], lambda u, v: (v, 0.35 + 0.65 * v, 0.0, 1.0))
-        for fin, curves in MEDIAN_FINS.items()
-    ]
+    """Both dorsals, the anal fin, the tail and the two pelvics. R = 0 at the base to 1 at the rim, which
+    ripples; A = the distance to the nearer side edge in u, by which the shader softens that edge."""
+
+    def masks(u, v):
+        return (v, 0.35 + 0.65 * v, 0.0, min(u, 1 - u))
+
+    def rays_along_u(part, share):
+        # The shader draws the look's count of rays for each unit of u.
+        co, faces, uvs, part_masks = part
+        return co, faces, [(u * share, v) for u, v in uvs], part_masks
+
+    sheets = [rays_along_u(fin_patch(curves, segments[fin], masks), MEDIAN_FIN_RAY_SHARE)
+              for fin, curves in MEDIAN_FINS.items()]
     for side in (1, -1):
-        part = fin_patch(PELVIC_FIN, segments["pelvic"], lambda u, v: (0.6 * v, 0.35 + 0.65 * v, 0.0, 1.0),
+        # Its base is under the belly, so it starts as clear as a fin is some way out, and shows its rays.
+        part = fin_patch(PELVIC_FIN, segments["pelvic"], lambda u, v: masks(u, 0.4 + 0.6 * v),
                          y=lambda u, v: side * (PELVIC_Y[0] + (PELVIC_Y[1] - PELVIC_Y[0]) * v))
-        sheets.append(part)
-    co, faces, uvs, masks = join_sheets(sheets)
-    # The shader draws the species' count of rays for each unit of u, and a median fin has more.
-    uvs = [(u * MEDIAN_FIN_RAY_SHARE, v) for u, v in uvs]
-    return part_object(name, (co, faces, uvs, masks), material)
+        # A small fin with few rays, or they would close up and fade away.
+        sheets.append(rays_along_u(part, PELVIC_RAY_SHARE))
+    return part_object(name, join_sheets(sheets), material)
 
 
 def pectoral_material():
@@ -425,12 +439,12 @@ def main():
     repaint(body, images)
     # Shut after painting: the paint goes with the surface.
     shut_mouth(body)
-    straighten(body)
+    straighten(body, eyes)
     taper_stalk(body, *TAPER, TAPER_HEIGHT)
-    straighten(eyes)
 
     co = positions(body)
-    thin = 1 - smoothstep(0.008, 0.040, thickness_of(body))
+    # The pinched stalk end is thin only to the eye: light through it, or along its edge, would outline it.
+    thin = (1 - smoothstep(0.008, 0.040, thickness_of(body))) * (1 - smoothstep(0.22, 0.30, -co[:, 0]))
     set_masks(body, np.c_[np.zeros(len(co)), thin, np.zeros(len(co)), np.ones(len(co))])
 
     fin_skin, pectoral_skin = median_fin_material(), pectoral_material()
