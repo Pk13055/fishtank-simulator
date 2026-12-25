@@ -134,6 +134,8 @@ export function createCaustics(
   lampView.updateMatrixWorld();
 
   const floorHeight = meanGroundHeight(d);
+  // The pattern is worked out with the surface at the framed height, not the water's: so it keeps its look, scale
+  // and brightness, and the lamp's distances they are tuned for.
   const lamp = vec3(keyLight.position.x, keyLight.position.y, keyLight.position.z);
   const half = vec2(d.width / 2, d.depth / 2);
 
@@ -145,8 +147,8 @@ export function createCaustics(
   const mirrorSign = vec2(beyond.x.greaterThan(0).select(-1, 1), beyond.y.greaterThan(0).select(-1, 1));
   const height = texture(ripples.heightTexture, inside.div(vec2(d.width, d.depth)).add(0.5)).r;
   const normal = ripples.normalAt(inside);
-  const breeze = createBreeze(d.height - floorHeight);
-  const stirSlope = ripples.stirSlopeAt(inside).mul(mirrorSign).mul((STIR_LIGHT * REFERENCE_DEPTH) / (d.height - floorHeight));
+  const breeze = createBreeze(d.framedHeight - floorHeight);
+  const stirSlope = ripples.stirSlopeAt(inside).mul(mirrorSign).mul((STIR_LIGHT * REFERENCE_DEPTH) / (d.framedHeight - floorHeight));
   const slope = normal.xz.div(normal.y).mul(mirrorSign).mul(-DROP_SLOPE).add(breeze.slope(at)).add(stirSlope);
   const rippled = vec3(slope.x.negate(), 1, slope.y.negate()).normalize();
 
@@ -155,8 +157,8 @@ export function createCaustics(
     const ray = refract(point.sub(lamp).normalize(), surfaceNormal, float(1 / WATER_INDEX));
     return point.add(ray.mul(float(floorHeight).sub(surfaceHeight).div(ray.y)));
   };
-  const landed = land(height.add(d.height), rippled);
-  const flat = varying(land(float(d.height), vec3(0, 1, 0)).xz);
+  const landed = land(height.add(d.framedHeight), rippled);
+  const flat = varying(land(float(d.framedHeight), vec3(0, 1, 0)).xz);
   const curved = varying(landed.xz);
   const area = (p: THREE.Node<'vec2'>) => {
     const alongX = dFdx(p);

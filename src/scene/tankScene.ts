@@ -19,7 +19,7 @@ import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
-import { cameraFrame, tankDims, type TankDims } from '../sim/tank';
+import { cameraDriftX, cameraFrame, tankDims, type TankDims } from '../sim/tank';
 import { beamSpans, windowOnPane } from '../sim/windowGeometry';
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Pointer } from '../ui/pointer';
@@ -35,10 +35,10 @@ import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
 import { createSun } from './sun';
 import { createBackWindow } from './window';
 
-/** The camera drifts this far to each side and back once per period. */
-const DRIFT_METRES = 0.01;
-const DRIFT_PERIOD_SECONDS = 48;
-/** Height of the lamp above the water surface. */
+/**
+ * Height of the lamp above the framed height. The water reaches higher, but the lamp's light on the scene is
+ * tuned for this distance.
+ */
 const LAMP_ABOVE_SURFACE = 1.2;
 /** Share of the lamp's cone over which its light fades out. */
 const LAMP_PENUMBRA = 0.25;
@@ -135,10 +135,10 @@ export function createTankScene(ctx: {
   camera.position.set(0, frame.y, frame.z);
   camera.lookAt(0, frame.targetY, 0);
 
-  // The cone just covers the corners of the water surface.
+  // The cone just covers the corners of the tank at the framed height.
   const coneAngle = Math.atan(Math.hypot(d.width / 2, d.depth / 2) / LAMP_ABOVE_SURFACE);
   const keyLight = new THREE.SpotLight(LAMP_COLOUR, 1, 0, coneAngle, LAMP_PENUMBRA);
-  const lampHeight = d.height + LAMP_ABOVE_SURFACE;
+  const lampHeight = d.framedHeight + LAMP_ABOVE_SURFACE;
   keyLight.position.set(0, lampHeight, 0);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.setScalar(ctx.quality.shadowMap);
@@ -179,12 +179,12 @@ export function createTankScene(ctx: {
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
   scene.fogNode = waterTint.fogNode;
-  // What no mesh covers adds nothing to the shafts. The mirrors' water colour beyond the water line is a dome in `glass`.
+  // What no mesh covers adds nothing to the shafts.
   scene.background = new THREE.Color(0);
 
   const sources = bubbleSources(ctx.settings.size);
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
-  const mirrors = createMirrors(d, camera, ripples, ctx.quality);
+  const mirrors = createMirrors(d, camera, ctx.quality);
   const backWindow = createBackWindow(d, waterTint);
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const stir = createStir(d);
@@ -219,7 +219,7 @@ export function createTankScene(ctx: {
   }
   scene.add(contents, plants.object, ...fishObjects, bubbles.object, specks.object, ...mirrors.objects);
 
-  // The lamp's light: patterned by the surface, and seen as shafts in the water.
+  // The lamp's light: patterned by the ripples, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
   keyLight.map = caustics.texture;
   keyLight.layers.enable(LAYER_SHAFTS);
@@ -262,7 +262,6 @@ export function createTankScene(ctx: {
     const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
     // Inverse-square falloff, so every tank size gets the same light on its floor.
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
-    mirrors.setLamp(settings.lamp * lampShare);
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
     scene.userData.daylight = sunState.daylight;
     scene.userData.billboardLight =
@@ -296,7 +295,7 @@ export function createTankScene(ctx: {
     },
     update(alpha, time) {
       for (const school of fish) school.write(fishSim.fish, fishSim.previous, alpha);
-      camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
+      camera.position.x = cameraDriftX(time);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
       setTimeOfDay(time);

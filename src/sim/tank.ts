@@ -6,12 +6,35 @@ import type { TankSize } from './settings';
  */
 export type Vec3 = { x: number; y: number; z: number };
 
-export type TankDims = { width: number; height: number; depth: number };
+export type TankDims = {
+  width: number;
+  /**
+   * The height the picture is composed for: the camera, the decor, the plants, the gravel, the fish, the lamp's
+   * distance and the look of its light all take their lengths from it.
+   */
+  framedHeight: number;
+  /** How deep the water really is: its surface is above the picture, so the panes and the water reach up to here. */
+  waterHeight: number;
+  depth: number;
+};
+
+/**
+ * The water's height against the framed height: just enough that the surface's back edge stays above the top of
+ * the picture, which needs 1.27 in the 60 cm tank and 1.28 in the 130 cm one, with room for ripples and drift.
+ */
+const WATER_OVER_FRAME = 1.3;
+
+const dims = (width: number, framedHeight: number, depth: number): Readonly<TankDims> => ({
+  width,
+  framedHeight,
+  waterHeight: framedHeight * WATER_OVER_FRAME,
+  depth,
+});
 
 const TANK_DIMS: Record<TankSize, Readonly<TankDims>> = {
-  60: { width: 0.6, height: 0.35, depth: 0.32 },
-  95: { width: 0.95, height: 0.545, depth: 0.51 },
-  130: { width: 1.3, height: 0.74, depth: 0.7 },
+  60: dims(0.6, 0.35, 0.32),
+  95: dims(0.95, 0.545, 0.51),
+  130: dims(1.3, 0.74, 0.7),
 };
 
 export function tankDims(size: TankSize): TankDims {
@@ -23,7 +46,7 @@ export const WATER_INDEX = 1.333;
 
 /** The size of a tank against the 130 cm one, by height: lengths chosen for the 130 cm tank are scaled by it. */
 export function tankScale(d: TankDims): number {
-  return d.height / TANK_DIMS[130].height;
+  return d.framedHeight / TANK_DIMS[130].framedHeight;
 }
 
 const FOV_DEG = 37;
@@ -32,11 +55,20 @@ const FOV_DEG = 37;
 export function cameraFrame(d: TankDims): { y: number; z: number; targetY: number; fovDeg: typeof FOV_DEG } {
   const halfFov = ((FOV_DEG / 2) * Math.PI) / 180;
   return {
-    y: 0.565 * d.height,
-    z: d.depth / 2 + (0.425 * d.height) / Math.tan(halfFov),
-    targetY: 0.545 * d.height,
+    y: 0.565 * d.framedHeight,
+    z: d.depth / 2 + (0.425 * d.framedHeight) / Math.tan(halfFov),
+    targetY: 0.545 * d.framedHeight,
     fovDeg: FOV_DEG,
   };
+}
+
+/** The camera drifts this far to each side and back once per period. */
+const DRIFT_METRES = 0.01;
+export const DRIFT_PERIOD_SECONDS = 48;
+
+/** The camera's x at `time` seconds; it keeps looking at the middle of the tank. */
+export function cameraDriftX(time: number): number {
+  return DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
 }
 
 /** The largest 16:9 frame, in whole pixels, that fits inside the window. */

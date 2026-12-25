@@ -122,15 +122,16 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, 
   const clockNode = uniformArray<'vec3'>(clocks, 'vec3').element(sourceNumber);
 
   /**
-   * The bubble at its column's `clock`: its middle, its radius and shape, how far up it is (0 to 1) and how much
+   * The bubble at its column's `clock`: its middle, its radius and shape, how far up the framed height it is (0 to 1) and how much
    * of it shows.
    */
   function bubbleAt(clock: THREE.Node<'vec3'>) {
     // Seconds since it last left its source; past `duration` it has burst and waits for its turn to come round.
     const age = mod(clock.x.add(riseNode.w).sub(riseNode.z), riseNode.w);
-    const share = min(age.div(riseNode.y), 1);
     const climbed = min(age, riseNode.y).mul(riseNode.x);
     const travel = riseNode.x.mul(riseNode.y);
+    // Of the way up to the framed height, so that the column is as dense as it is tuned to be where it is seen.
+    const share = min(climbed.div(float(d.framedHeight).sub(startNode.w).sub(startNode.y)), 1);
     const height = startNode.y.add(climbed);
     const columnRadius = mix(columnNode.y, spreadNode, share.pow(COLUMN_WIDENING));
     // Shared by neighbouring bubbles, so the column snakes as one body of water, not as separate dots.
@@ -154,7 +155,7 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, 
     // Not at the mouth, which it has to be seen to leave, and not up through the surface.
     const nudge = lean.now(undisturbed, STIR_REACH)
       .mul(smoothstep(0, STIR_FROM_SOURCE, climbed))
-      .mul(vec3(1, smoothstep(0, STIR_UNDER_SURFACE, float(d.height).sub(height)), 1));
+      .mul(vec3(1, smoothstep(0, STIR_UNDER_SURFACE, float(d.waterHeight).sub(height)), 1));
     return {
       centre: undisturbed.add(nudge),
       radius: startNode.w.mul(share.mul(GROWTH).add(1)).mul(mix(float(BORN_SIZE), 1, appeared)),

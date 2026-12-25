@@ -123,10 +123,10 @@ export function createFishSim(
   const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
   const floorAt = (spec: FishSpec, x: number, z: number) =>
     Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight(spec) + CLEARANCE), lowest.get(spec)!);
-  const ceiling = (spec: FishSpec) => d.height - Math.max(0.045, halfHeight(spec) + CLEARANCE);
-  // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the surface wins.
+  const ceiling = (spec: FishSpec) => d.framedHeight - Math.max(0.045, halfHeight(spec) + CLEARANCE);
+  // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the ceiling wins.
   const heightInBand = (spec: FishSpec, x: number, z: number) =>
-    Math.min(ceiling(spec), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
+    Math.min(ceiling(spec), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.framedHeight));
   // So that the nose of a fish heading straight at the decor stops short of it, and nothing trailing sweeps in.
   const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + reach(spec) + CLEARANCE / 2;
   const keepOutTop = (o: Placement, spec: FishSpec) => o.height + halfHeight(spec) + CLEARANCE;

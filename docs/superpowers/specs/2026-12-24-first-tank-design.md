@@ -33,7 +33,7 @@ This first piece is the tank, the water and its light, and two fish. It proves t
 
 Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.png` is the look to match, `murky-dim-130cm-blue.png` shows the settings turned down. They are references for framing, light and colour only, not for models.
 
-**View (decided):** whole tank, level, nearly still, front glass invisible. Both side walls, the back, the gravel and a strip of the surface's underside are in frame.
+**View (decided):** whole tank, level, nearly still, front glass invisible. Both side walls, the back and the gravel are in frame; the water's surface is above the picture at every moment (owner's call, for the frame rate), with calm open water, brighter toward the top, where it was.
 - Call: vertical field of view 37°. The camera sits back from the front pane so the pane fills a 16:9 frame, cropping just above the gravel's cut front edge. Nothing in front of the pane is drawn or tinted. Drift is a slow sideways movement of about 1 cm.
 - Call: other window shapes show the same framing with dark bars.
 
@@ -41,18 +41,18 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 
 **Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The back pane is clear and looks onto a window (below), which replaces the plain blue backing first chosen in the mock.
 
-**Water surface:** seen from below. It mirrors the tank and ripples gently, with the lamp visible as a bright patch only at steep angles. Bubbles disturb it; interaction with fish or food is out of scope.
+**Water surface:** above the picture and not drawn. The water is deeper than the height the view is composed for. The surface still ripples in the simulation, which moves the light below it; bubbles rise out of the frame and disturb it where they burst. Interaction with fish or food is out of scope.
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
 
 **Bubblers (decided, added while building):** air stones on the floor send bubbles up through the water, so it has texture and motion through its whole depth.
 - Call: two at 130 and 95 cm, one at 60 cm, set towards the back so the columns stand behind the decor and fish. Gentle, not a jacuzzi.
-- Decided: large and small bubbles together, with an irregular, gurgling flow that differs from stone to stone; slightly cartoonish in shape and rhythm, not a fine steady stream. Call: 2 to 16 mm, big ones flattened and wobbling, still lit like real glassy air. The surface churns softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
+- Decided: large and small bubbles together, with an irregular, gurgling flow that differs from stone to stone; slightly cartoonish in shape and rhythm, not a fine steady stream. Call: 2 to 16 mm, big ones flattened and wobbling, still lit like real glassy air. They leave the top of the picture and churn the surface softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
 
 **Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
 
 **Water reacts to the mouse (decided, added while building):** moving the cursor stirs the tank, to show off the water and light.
-- Call: the cursor acts like a fingertip in the water. The surface ripples above it, so reflections, light patterns and shafts respond wherever it moves. Nearby bubbles, specks and plants are nudged along and settle again.
+- Call: the cursor acts like a fingertip in the water. The water above ripples, so light patterns and shafts respond wherever it moves. Nearby bubbles, specks and plants are nudged along and settle again.
 - Call: strength follows cursor speed. A still cursor does nothing, and a click gives one round drop. Gentle by default, and it dies away within a few seconds.
 - Fish reacting to the cursor is out of scope for now.
 
@@ -108,11 +108,11 @@ The agreed mix: scans for anything looked at closely; approach 3 for gravel, pla
 
 `AGENTS.md` applies in full, with these amendments, made in the same piece of work:
 
-- **Section 6, step 1** assumes a tank seen from outside. Replace with: view from inside, distance-based water tint, mirrored underside of the surface, mirrored side panes.
+- **Section 6, step 1** assumes a tank seen from outside. Replace with: view from inside, distance-based water tint, mirrored side panes, the surface above the picture.
 - **Section 10** allows two full-scene passes plus shadows. Mirrors need an exception. `reflector()` in three.js r188 suits the surface. For the side panes the builder may use it or cheaper mirrored copies of the scene.
 - **Section 5** asks for an HDR environment for reflections and fill. Underwater, a visible room reflection would look wrong. Call: use an environment tinted to match the water, so it gives soft blue fill and no recognisable room.
 - **Sections 5 and 10**: the sun is a second `SpotLight` that casts shadows, so the limit becomes two shadow-casting lights. The sun's shadow map is 1024 on `high`, 2048 on `ultra` and 512 on `low`.
-- **Section 11** gains a row for mirrors: full on `high` and `ultra`, reduced on `low`. Call: `low` keeps the surface mirror at reduced resolution and drops the side-pane mirrors.
+- **Section 11** gains a row for mirrors: side panes at half resolution on `high` and full on `ultra`, none on `low`.
 - **README** first milestone moves its school of fish to the next milestone.
 
 The mock drew its image by ray marching. That does not carry over to detailed models; the look is rebuilt with the `AGENTS.md` techniques.

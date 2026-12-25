@@ -17,11 +17,18 @@ describe('settings', () => {
 });
 
 describe('tank', () => {
-  test('130 cm tank', () => expect(tankDims(130)).toEqual({ width: 1.3, height: 0.74, depth: 0.7 }));
+  test('130 cm tank', () => expect(tankDims(130)).toMatchObject({ width: 1.3, framedHeight: 0.74, depth: 0.7 }));
 
   test('60 and 95 cm tanks', () => {
-    expect(tankDims(60)).toEqual({ width: 0.6, height: 0.35, depth: 0.32 });
-    expect(tankDims(95)).toEqual({ width: 0.95, height: 0.545, depth: 0.51 });
+    expect(tankDims(60)).toMatchObject({ width: 0.6, framedHeight: 0.35, depth: 0.32 });
+    expect(tankDims(95)).toMatchObject({ width: 0.95, framedHeight: 0.545, depth: 0.51 });
+  });
+
+  test('the water is deeper than the height the picture is framed for', () => {
+    for (const size of [60, 95, 130] as const) {
+      const d = tankDims(size);
+      expect(d.waterHeight).toBeCloseTo(1.3 * d.framedHeight);
+    }
   });
 
   test('camera frames the tank from in front of the pane', () => {

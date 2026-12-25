@@ -25,7 +25,7 @@ test.each([60, 95, 130] as const)('decor stays inside the %i cm tank; props neve
   for (const a of items) {
     expect(Math.abs(a.x) + a.radius).toBeLessThan(d.width / 2);
     expect(Math.abs(a.z) + a.radius).toBeLessThan(d.depth / 2);
-    expect(a.height).toBeLessThan(d.height * 0.85);
+    expect(a.height).toBeLessThan(d.framedHeight * 0.85);
     for (const b of items) {
       if (a === b) continue;
       const apart = Math.hypot(a.x - b.x, a.z - b.z);
@@ -74,7 +74,7 @@ test.each([60, 95, 130] as const)('gravel in the %i cm tank is a thin layer bank
     for (let j = 0; j <= 20; j++) {
       const y = groundHeight((i / 20 - 0.5) * d.width, (j / 20 - 0.5) * d.depth, d);
       expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(d.height * 0.1);
+      expect(y).toBeLessThan(d.framedHeight * 0.1);
     }
   }
   expect(groundHeight(0, -d.depth / 2, d)).toBeGreaterThan(groundHeight(0, d.depth / 2, d));
@@ -101,8 +101,8 @@ test.each([60, 95, 130] as const)('the %i cm volcano’s bubbles start below its
   const d = tankDims(size), volcano = layoutDecor(size).find((p) => p.id === 'volcano')!;
   const vent = bubbleSources(size)[0]!;
   expect(vent.y - propBase(volcano, d)).toBeLessThan(volcano.height * 0.8);
-  for (let y = vent.y; y < d.height; y += 0.004) {
-    const reach = columnReach(vent, (y - vent.y) / (d.height - vent.y));
+  for (let y = vent.y; y < d.framedHeight; y += 0.004) {
+    const reach = columnReach(vent, (y - vent.y) / (d.framedHeight - vent.y));
     for (let i = 0; i < 17; i++) {
       const out = i === 16 ? 0 : reach, angle = (i / 16) * Math.PI * 2;
       expect(isInStone(volcano, d, vent.x + Math.cos(angle) * out, y, vent.z + Math.sin(angle) * out)).toBe(false);
@@ -132,9 +132,9 @@ test.each([
   const d = tankDims(size), reef = layoutReef(size), rocks = layoutRocks(size);
   expect(reef.length).toBeGreaterThanOrEqual(least);
   expect(new Set(rocks.map((r) => r.mound)).size).toBeGreaterThanOrEqual(mounds);
-  for (const r of rocks) expect(r.height).toBeLessThanOrEqual(d.height / 3);
+  for (const r of rocks) expect(r.height).toBeLessThanOrEqual(d.framedHeight / 3);
   for (const p of reef) {
-    expect(p.lift + p.height).toBeLessThanOrEqual(d.height / 3);
+    expect(p.lift + p.height).toBeLessThanOrEqual(d.framedHeight / 3);
     expect(p.tint).toBeGreaterThanOrEqual(0);
     expect(p.tint).toBeLessThan(1);
     expect(Math.abs(p.tilt)).toBeLessThan(0.35);
@@ -357,7 +357,7 @@ test.each([60, 95, 130] as const)('plants in the %i cm tank leave the window, bu
     const onPane = (camera.z + d.depth / 2) / (camera.z - p.z);
     const left = (p.x - p.radius) * onPane, right = (p.x + p.radius) * onPane;
     const top = camera.y + (p.height - camera.y) * onPane;
-    if (right > -0.15 * d.width && left < 0.06 * d.width) expect(top).toBeLessThan(0.44 * d.height);
+    if (right > -0.15 * d.width && left < 0.06 * d.width) expect(top).toBeLessThan(0.44 * d.framedHeight);
     for (const s of columns) {
       expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(p.radius + s.spread * (1 + SWAY_SHARE) + SMALL_WOBBLE);
     }

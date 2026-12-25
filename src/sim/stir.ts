@@ -25,32 +25,19 @@ const VELOCITY_SECONDS = 0.12;
 const MAX_SPEED = 2;
 /** The speed, in metres per second in the 130 cm tank, that stirs to about two thirds. */
 const FULL_SPEED = 0.4;
-/** Share of the speed toward or away from the viewer that counts: near the surface the pointer exaggerates it. */
+/** Share of the speed toward or away from the viewer that counts. */
 const DEPTH_SPEED_SHARE = 0.5;
-
-/** Below the surface strip, the stirred point comes forward to mid-depth over this share of the tank's height. */
-const DEPTH_BAND_SHARE = 0.33;
 
 /**
  * Sets `target` to the point in the tank under the cursor, given the view ray through it (`direction` must point
- * into the tank, -z). Over the surface strip it is where the ray meets the surface; below, on the plane at
- * mid-depth. In a band under the strip it slides from the back pane to mid-depth, so that it never jumps.
+ * into the tank, -z): where the ray crosses the plane at mid-depth.
  */
 export function stirPoint(d: TankDims, origin: Vec3, direction: Vec3, target: Vec3): Vec3 {
-  const back = -d.depth / 2;
-  /** Share of the ray to the plane z = `z`. */
-  const to = (z: number) => (z - origin.z) / direction.z;
-  const atBack = origin.y + direction.y * to(back);
-  let t: number;
-  if (atBack >= d.height) {
-    t = (d.height - origin.y) / direction.y;
-  } else {
-    const under = Math.min(1, (d.height - atBack) / (DEPTH_BAND_SHARE * d.height));
-    t = to(back * (1 - under));
-  }
+  /** Share of the ray to the plane z = 0. */
+  const t = -origin.z / direction.z;
   target.x = clamp(origin.x + direction.x * t, -d.width / 2, d.width / 2);
-  target.y = clamp(origin.y + direction.y * t, 0, d.height);
-  target.z = clamp(origin.z + direction.z * t, back, -back);
+  target.y = clamp(origin.y + direction.y * t, 0, d.waterHeight);
+  target.z = 0;
   return target;
 }
 
