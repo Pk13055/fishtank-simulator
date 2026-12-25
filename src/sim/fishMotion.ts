@@ -4,7 +4,7 @@
 import { createCursor, type Sight } from './cursor';
 import { createReactions, type CursorManner } from './fishCursor';
 import { createDrives, createIntent, type Intent } from './fishDrives';
-import { createWater, MAX_PITCH } from './fishSteering';
+import { createWater, HARD_GAP, MAX_PITCH } from './fishSteering';
 import type { Placement } from './layout';
 import type { TankDims } from './tank';
 
@@ -25,6 +25,11 @@ export type FishSpec = {
    * length. Glass and decor are kept this far off.
    */
   rearReach?: number;
+  /**
+   * Metres its fins spread out about its centre, for a fish with long ones that stand out all round: other fish are
+   * kept clear of them, not only of its body.
+   */
+  finReach?: number;
   /** Usual swimming speed, m/s. */
   cruise: number;
   /** Fastest turn, rad/s. */
@@ -90,6 +95,10 @@ export type FishState = {
   scale: number;
 };
 
+/** A fish with less than this many body lengths of way, for this long, is shut in, and rises at `LIFT` m/s. */
+const SHUT_IN = 0.25;
+const SHUT_SECONDS = 1.5;
+const LIFT = 0.018;
 /** Body lengths a fish travels for each tail beat, on top of its slow idle stroke. */
 export const LENGTHS_PER_BEAT = 0.7;
 const MAX_PITCH_RATE = 0.6;
@@ -104,8 +113,6 @@ const ACCELERATION = 0.05;
 const BRAKING = 0.2;
 /** A fish never goes faster than this times the free distance ahead (1/s), so it slows before it has to turn. */
 const APPROACH_RATE = 1.2;
-/** Fish never close to less than this share of their gap, whatever carries them. */
-const HARD_GAP = 0.95;
 /** Pectoral strokes a second for a spec that names none. */
 const FIN = { rest: 1, perMetre: 20 } as const;
 
@@ -209,19 +216,38 @@ export function createFishSim(
     }
   }
 
-  /** Whether moving fish `k` from one place to another presses it closer on a fish it is already too near. */
-  function presses(k: number, x: number, y: number, z: number, fromX: number, fromY: number, fromZ: number): boolean {
-    for (let i = 0; i < fish.length; i++) {
-      if (i === k) continue;
-      const o = fish[i]!;
-      const near = water.gap(k, i) * HARD_GAP;
-      const nx = x - o.x, ny = y - o.y, nz = z - o.z;
-      const now = nx * nx + ny * ny + nz * nz;
-      if (now >= near * near) continue;
-      const wx = fromX - o.x, wy = fromY - o.y, wz = fromZ - o.z;
-      if (now < wx * wx + wy * wy + wz * wz) return true;
+  /**
+   * Moving from (`fromX`, `fromY`, `fromZ`), fish `k` may have pressed closer on a fish it is already too near.
+   * Only the part of the move that closes in is taken back, so that it slides past; where that leaves it pressing
+   * still, or against something else, the whole move is.
+   */
+  function giveWay(k: number, f: FishState, fromX: number, fromY: number, fromZ: number): void {
+    let pressed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      pressed = false;
+      for (let i = 0; i < fish.length; i++) {
+        if (i === k) continue;
+        const o = fish[i]!;
+        const near = water.gap(k, i) * HARD_GAP;
+        const nx = f.x - o.x, ny = f.y - o.y, nz = f.z - o.z;
+        const now = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (now >= near || now === 0) continue;
+        const keep = Math.min(near, Math.hypot(fromX - o.x, fromY - o.y, fromZ - o.z));
+        if (now >= keep - 1e-9) continue;
+        pressed = true;
+        if (pass > 0) break;
+        f.x = o.x + (nx * keep) / now;
+        f.y = o.y + (ny * keep) / now;
+        f.z = o.z + (nz * keep) / now;
+      }
+      if (!pressed) break;
     }
-    return false;
+    const past = water.past(k, f.x, f.y, f.z);
+    if (pressed || (past > 0 && past > water.past(k, fromX, fromY, fromZ) + 1e-9)) {
+      f.x = fromX;
+      f.y = fromY;
+      f.z = fromZ;
+    }
   }
 
   /** Turns, speeds and places fish `k` as `wish` asks and the water allows. */
@@ -231,6 +257,7 @@ export function createFishSim(
     const length = water.length[k]!;
     const maxTilt = Math.max(MAX_PITCH, spec.maxTilt ?? 0);
 
+    const yawBefore = f.yaw, pitchBefore = f.pitch;
     let yaw = wish.yaw, pitch = wish.pitch;
     if (wish.steer) {
       water.chooseHeading(k, yaw, Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch)), wish.look, intent.side);
@@ -273,6 +300,19 @@ export function createFishSim(
     const rate = Math.abs(before) > limit ? braking : slowing ? Math.max(acceleration, braking / 4) : acceleration;
     f.speed += clamp(change, rate * dt);
 
+    // Shut in: nowhere to go ahead or to any side, as in a pocket between corals that stand above it. The only way
+    // out is up, which its fins can manage.
+    if (!gliding) {
+      const way = wish.steer ? water.freeDistance(k, yaw, pitch, 0) : length;
+      intent.shutSeconds = way < length * SHUT_IN && Math.abs(f.speed) < 0.004 ? intent.shutSeconds + dt : 0;
+      if (intent.shutSeconds > SHUT_SECONDS) intent.lifting = true;
+      else if (way > length) intent.lifting = false;
+      if (intent.lifting) {
+        wish.driftX = wish.driftZ = 0;
+        wish.driftY = LIFT;
+      }
+    }
+
     // The fins' own movement, eased in and out.
     const ease = Math.min(1, 3 * dt);
     intent.driftX += (wish.driftX - intent.driftX) * ease;
@@ -285,28 +325,33 @@ export function createFishSim(
     f.z += hz * f.speed * dt;
     // Braking takes room, and a turn can bring the glass or a coral into a fish's way with too little of it left:
     // it goes no further into what its body would touch.
-    const past = water.past(k, f.x, f.y, f.z);
-    if (past > 0 && past > water.past(k, fromX, fromY, fromZ)) {
-      f.x = fromX;
-      f.y = fromY;
-      f.z = fromZ;
-    }
+    water.slide(k, f, fromX, fromY, fromZ);
     if (!gliding) {
-      // Sculling never takes a fish anywhere it could not swim to, nor into another.
+      // Sculling never takes a fish anywhere it could not swim to.
       const x = f.x + intent.driftX * dt, y = f.y + intent.driftY * dt, z = f.z + intent.driftZ * dt;
       if (
         Math.abs(x) <= water.halfWidthAt(k, z) &&
         Math.abs(z) <= water.halfDepth[k]! &&
         y <= water.ceilingAt(k, z) &&
         y >= water.floorAt(k, x, z) &&
-        water.isOpen(k, x, y, z) &&
-        !presses(k, x, y, z, f.x, f.y, f.z)
+        // A fish that has ended up inside a margin may still make its way out of it, upward.
+        (water.isOpen(k, x, y, z) || (y > f.y && !water.isOpen(k, f.x, f.y, f.z)))
       ) {
         f.x = x;
         f.y = y;
         f.z = z;
       }
-      if (presses(k, f.x, f.y, f.z, fromX, fromY, fromZ)) {
+      giveWay(k, f, fromX, fromY, fromZ);
+    }
+
+    // Tilted to look or peck, a turn or a step can swing the nose or tail down into something that the middle of
+    // the fish clears: whichever of turn, tilt and step did it is not made.
+    const dug = water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch);
+    if (dug > 0) {
+      const was = Math.max(0, water.tips(k, fromX, fromY, fromZ, yawBefore, pitchBefore)) + 1e-9;
+      if (dug > was) f.yaw = yawBefore;
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) f.pitch = pitchBefore;
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) {
         f.x = fromX;
         f.y = fromY;
         f.z = fromZ;

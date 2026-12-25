@@ -1,5 +1,7 @@
 // The fish notice the cursor, each in its own way. The cursor is the line the viewer looks along through the water.
 // Set CURSOR_REPORT=1 to print the figures.
+// The bounds come from those figures over 20 seeds: each holds for any few of them drawn together, with room to
+// spare, and fails if the reaction it names is taken away.
 import { describe, expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { createCursor } from '../src/sim/cursor';
@@ -61,17 +63,20 @@ test('the shoal comes to a resting cursor, mills loosely round it facing it, and
   report('shoal', figures);
   expect(figures.before).toBeGreaterThan(0.2);
   expect(figures.during).toBeGreaterThan(0.06);
-  expect(figures.during).toBeLessThan(0.13);
-  expect(figures.nearest).toBeGreaterThan(0.025);
+  expect(figures.during).toBeLessThan(0.15);
+  expect(figures.nearest).toBeGreaterThan(0.02);
   // Never a ball on the pointer.
   expect(figures.spread).toBeGreaterThan(1.4 * SPECIES.cardinalfish.spec.length);
   expect(figures.facing).toBeGreaterThan(0.6);
-  expect(figures.followed).toBeLessThan(0.16);
+  expect(figures.followed).toBeLessThan(0.2);
 });
 
 test('interest wears off: a cursor resting on and on is forgotten, and the tank returns to its own life', () => {
   const figures = { early: 0, late: 0, without: 0 };
-  for (const seed of SEEDS) {
+  // How far the shoal is from a place it has forgotten is wherever its own wanderings take it, which varies several
+  // times over from seed to seed: eight of them, whatever the other tests take.
+  const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+  for (const seed of seeds) {
     const sim = make(seed);
     run(sim, 20, away);
     const { x, y } = beside(sim);
@@ -84,14 +89,15 @@ test('interest wears off: a cursor resting on and on is forgotten, and the tank 
         without.push(mean(of('cardinalfish').map((k) => off(others[k]!, x, y))));
       }
     });
-    figures.early += mean(early) / SEEDS.length;
-    figures.late += mean(late) / SEEDS.length;
-    figures.without += mean(without) / SEEDS.length;
+    figures.early += mean(early) / seeds.length;
+    figures.late += mean(late) / seeds.length;
+    figures.without += mean(without) / seeds.length;
   }
   report('wearing off', figures);
-  expect(figures.late).toBeGreaterThan(1.4 * figures.early);
+  // Over eight seeds drawn from 20: 1.23 times or more, and 0.64 or more of where it is with no cursor.
+  expect(figures.late).toBeGreaterThan(1.2 * figures.early);
   // As far off, give or take, as if the cursor had never been.
-  expect(figures.late).toBeGreaterThan(0.7 * figures.without);
+  expect(figures.late).toBeGreaterThan(0.6 * figures.without);
 });
 
 test('the puffer is the boldest: it comes close, tilts to look, and follows', () => {
@@ -115,9 +121,9 @@ test('the puffer is the boldest: it comes close, tilts to look, and follows', ()
     figures.followed += off(sim.fish[k]!, x + step * 10, y) / SEEDS.length;
   }
   report('puffer', figures);
-  expect(figures.during).toBeLessThan(0.09);
+  expect(figures.during).toBeLessThan(0.12);
   expect(figures.during).toBeGreaterThan(0.03);
-  expect(figures.followed).toBeLessThan(0.14);
+  expect(figures.followed).toBeLessThan(0.16);
   expect(figures.tilt).toBeGreaterThan(0.15);
 });
 
@@ -148,7 +154,7 @@ test('a fast swipe scatters the shoal, which regroups and comes back', () => {
     figures.speed += top / SEEDS.length;
   }
   report('swipe', figures);
-  expect(figures.scattered).toBeGreaterThan(1.4 * figures.calm);
+  expect(figures.scattered).toBeGreaterThan(1.2 * figures.calm);
   expect(figures.speed).toBeGreaterThan(2.5 * SPECIES.cardinalfish.spec.cruise);
   expect(figures.seconds).toBeLessThan(10);
   expect(figures.regrouped).toBeLessThan(1.3 * figures.calm);

@@ -48,8 +48,9 @@ export function measureMargins(fish: FishState[], margins: Margins): void {
       }
     }
     for (let j = 0; j < k; j++) {
-      const other = specs[j]!.length * fish[j]!.scale;
-      margins.apart = Math.min(margins.apart, distance(f, fish[j]!) - (length + other) / 2);
+      // Each as far as its body goes, or its long fins spread.
+      const other = specs[j]!.finReach ?? (specs[j]!.length * fish[j]!.scale) / 2;
+      margins.apart = Math.min(margins.apart, distance(f, fish[j]!) - (spec.finReach ?? length / 2) - other);
     }
   }
 }

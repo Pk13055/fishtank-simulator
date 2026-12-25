@@ -2,7 +2,7 @@ import type * as THREE from 'three/webgpu';
 import { keepMasksOffColour } from './crawlers/crawlerMesh';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
-import { modelled, SPECIES, type SpeciesName } from './fish/species';
+import { SPECIES, type SpeciesName } from './fish/species';
 import { createAssetLoader, createTextureLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { limitQuality, maxTextureSize, pictureSizes } from './renderer/deviceLimits';
@@ -67,13 +67,13 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
   });
 }
 const fish = async (name: SpeciesName) =>
-  [name, await loading(SPECIES[name].asset!, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
+  [name, await loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
 /** `?inspect=<species>` shows that model alone, in place of the tank. */
 const inspected = params.get('inspect');
-const inspect = inspected !== null && Object.hasOwn(modelled(SPECIES), inspected) ? inspected : null;
+const inspect = inspected !== null && Object.hasOwn(SPECIES, inspected) ? inspected : null;
 const models = Promise.all([
-  Promise.all((Object.keys(modelled(SPECIES)) as SpeciesName[]).map(fish)),
+  Promise.all((Object.keys(SPECIES) as SpeciesName[]).map(fish)),
   scenery('gravel'),
   scenery('volcano'),
   scenery('chest'),
@@ -87,12 +87,6 @@ const models = Promise.all([
 const leaves = inspect ? null : createLeafTextures();
 const [fishModels, gravel, volcano, chest, ruin, tiki, reef, snail, batstar] = await models;
 assets.dispose();
-const made = Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>;
-/** Development only: `?life` adds the species whose models are not made yet, as stand-ins. */
-const fishCast =
-  import.meta.env.DEV && params.has('life')
-    ? (await import('./fish/standIns')).withStandIns(made)
-    : { cast: modelled(SPECIES), fish: made };
 
 const maxTexture = maxTextureSize(renderer);
 /**
@@ -127,7 +121,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { ...fishCast, leaves: leaves!, gravel, volcano, chest, ruin, tiki, reef, snail, batstar },
+  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: leaves!, gravel, volcano, chest, ruin, tiki, reef, snail, batstar },
   quality: (ultra) =>
     limitQuality(getQuality(tierFor(ultra ? 'ultra' : 'quality', params.get('quality'), isWebGPU)), maxTexture),
   view: parseView(params.get('view')),

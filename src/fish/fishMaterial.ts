@@ -480,6 +480,7 @@ function createClearFin(
   // The red mask runs from the root to the rim, and u runs across the fan.
   const outward = masks.r;
   const look = (median && species.medianFin) || species.pectoral;
+  if (!look) throw new Error(`no look for the fin ${source.name}`);
   const across = uv().x.mul(look.rays);
   // Rays only a few pixels apart would break into dashes, so they fade to the fan's mean as they close up.
   const fine = smoothstep(PECTORAL_RAYS_SHARP, PECTORAL_RAYS_GONE, fwidth(across));

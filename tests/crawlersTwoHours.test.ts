@@ -5,7 +5,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { describe, expect, test } from 'vitest';
 import { bedHeight } from '../src/sim/bed';
-import { createCrawlers, SNAIL_LENGTH } from '../src/sim/crawlers';
+import { createCrawlers, SNAIL_LENGTH, STAR_ACROSS } from '../src/sim/crawlers';
 import { isInStone } from '../src/sim/footprint';
 import { layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createSight, isHidden } from '../src/sim/paneGlass';
@@ -58,6 +58,9 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
     let left = Infinity, right = -Infinity;
     let side = 0, inWindow = 0, crawling = 0, hidden = 0;
     let deepestAt = '';
+    /** Times the shell's outline was looked at off the glass, and of those, times a point of it was in stone. */
+    let outlines = 0, outlinesInStone = 0;
+    let nearestStar = Infinity;
     let deepest = 0, throughGlass = 0, inStone = 0;
     let longestAt = '';
     let longestStep = 0, stepSeconds = 0, worstStep = 0;
@@ -98,6 +101,7 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
         } else side++;
       } else if (i % 30 === 0) {
         for (const p of props) if (isInStone(p, d, centre.x, centre.y, centre.z)) inStone++;
+        let touching = false;
         for (const [x, y, z] of shell.points) {
           const at = rotate(snail, x! * SNAIL_LENGTH, (y! - snail.tuck * shell.drop) * SNAIL_LENGTH, z! * SNAIL_LENGTH);
           const px = snail.x + at.x, py = snail.y + at.y, pz = snail.z + at.z;
@@ -107,8 +111,13 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
             deepestAt = `${mode} ${(i * DT).toFixed(1)} tuck ${snail.tuck.toFixed(2)}`;
           }
           throughGlass = Math.max(throughGlass, Math.abs(px) - d.width / 2, -d.depth / 2 - pz);
+          touching ||= props.some((p) => isInStone(p, d, px, py, pz));
         }
+        outlines++;
+        if (touching) outlinesInStone++;
       }
+      const { star } = crawlers;
+      if (snail.pane === star.pane) nearestStar = Math.min(nearestStar, Math.hypot(snail.x - star.x, snail.y - star.y, snail.z - star.z));
       last = mode;
     }
     const gaps = falls.slice(1).map((t, i) => t - falls[i]!);
@@ -116,7 +125,7 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
     const figures = {
       seed, hidden: hidden / crawling, falls: falls.length, returns, first: falls[0], meanGap: gaps.reduce((a, b) => a + b, 0) / gaps.length,
       longestGap: Math.max(...gaps), seenFalls, left, right, side: side / 60, window: inWindow / 60,
-      deepest, deepestAt, throughGlass, inStone, longestStep, longestAt, meanStepMs: stepSeconds / (7200 * 60), worstStepMs: worstStep,
+      deepest, deepestAt, throughGlass, inStone, outlinesInStone: outlinesInStone / outlines, nearestStar, longestStep, longestAt, meanStepMs: stepSeconds / (7200 * 60), worstStepMs: worstStep,
     };
     console.log(JSON.stringify(figures, (_, v) => (typeof v === 'number' ? +v.toFixed(4) : v)));
     all.push(figures);
@@ -132,7 +141,12 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
     // Parts of the shell may be a millimetre into the gravel's stones or the glass, no more.
     expect(deepest).toBeLessThan(0.0012);
     expect(throughGlass).toBeLessThan(0.0012);
+    // The shell's middle never is in a prop's stone; its edge may dip in as it lands or walks close by, which by
+    // seed was so for up to a tenth of the looks.
     expect(inStone).toBe(0);
+    expect(figures.outlinesInStone).toBeLessThan(0.15);
+    // Clear of the star: nearer than this and the two would overlap.
+    expect(nearestStar).toBeGreaterThan((SNAIL_LENGTH + STAR_ACROSS) / 2);
     expect(longestStep).toBeLessThan(0.004);
   });
 
@@ -146,7 +160,8 @@ describe.runIf(process.env.LONG)('two hours of the snail', () => {
     // The share of its time on the glass behind decor, as it climbs up and as it crosses. It was 0.35 to 0.62 by
     // seed when this was set: much of the back glass low down is behind the volcano and the plants.
     expect(mean((one) => one.hidden)).toBeLessThan(0.6);
-    // The side panes are a walk out of its way, so not every two hours takes it there.
-    expect(all.filter((one) => one.side > 10).length).toBeGreaterThanOrEqual(all.length / 2);
+    // The side panes are a walk out of its way, so not every two hours takes it there: at 24 seeds it was about
+    // two in three, so that of seven it can well be three.
+    expect(all.filter((one) => one.side > 10).length).toBeGreaterThanOrEqual(3);
   });
 });
