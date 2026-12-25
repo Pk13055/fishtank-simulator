@@ -1,7 +1,7 @@
 // The limits of open water that slope with depth (the picture's sides and top) are foreseen where they really are.
 import { expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
-import type { FishState } from '../src/sim/fishMotion';
+import { createFishSim, type FishState } from '../src/sim/fishMotion';
 import { createWater } from '../src/sim/fishSteering';
 import { createRng } from '../src/sim/rng';
 import { tankDims } from '../src/sim/tank';
@@ -49,4 +49,22 @@ test('the sides and the top do close in toward the viewer', () => {
   const water = createWater([spec], [1], d, [], [fishAt(0, 0.4, 0)]);
   expect(water.halfWidthAt(0, 0.28)).toBeLessThan(water.halfWidthAt(0, -0.28));
   expect(water.ceilingAt(0, 0.28)).toBeLessThan(water.ceilingAt(0, -0.28));
+});
+
+test('a fish with no room to brake stops at the glass and at decor instead of going into them', () => {
+  const little = SPECIES.cardinalfish.spec;
+  const coral = { id: 'coral' as const, x: 0, z: 0, rotY: 0, height: 0.3, radius: 0.05 };
+  for (const [from, clear] of [
+    // Flat out at the right-hand glass, and at a coral, from a hand's breadth inside what braking needs.
+    [{ x: d.width / 2 - 0.035, y: 0.25, z: -0.1 }, (f: FishState) => d.width / 2 - f.x - little.length / 2],
+    [{ x: -coral.radius - 0.035, y: 0.2, z: 0 }, (f: FishState) => Math.hypot(f.x, f.z) - coral.radius - little.length / 2],
+  ] as const) {
+    const sim = createFishSim([little], d, [coral], createRng(1));
+    const f = sim.fish[0]!;
+    Object.assign(f, from, { yaw: 0, pitch: 0, speed: 0.19 });
+    for (let i = 0; i < 120; i++) {
+      sim.step(1 / 60);
+      expect(clear(f)).toBeGreaterThan(0);
+    }
+  }
 });
