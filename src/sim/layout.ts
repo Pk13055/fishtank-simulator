@@ -272,7 +272,7 @@ export function groundHeight(x: number, z: number, d: TankDims): number {
   const t = Math.min(1, Math.max(0, (bankStart - z) / (bankStart + d.depth / 2)));
   const bank = 0.03 * t * t * (3 - 2 * t);
   const bumps = 0.012 * Math.sin(x * 9 + 1) * Math.cos(z * 8);
-  return (d.height / tankDims(130).height) * (0.026 + bumps + bank);
+  return tankScale(d) * (0.026 + bumps + bank);
 }
 
 /** How deep (metres, in the 130 cm tank) each prop stands in the gravel, so that no base floats on its bumps. */
@@ -327,7 +327,7 @@ const STONE = { x: 0.78, z: -0.66, minSize: 95, rate: 9 } as const;
 export function bubbleSources(size: TankSize): BubbleSource[] {
   const d = tankDims(size);
   // Columns narrow with the water they rise through, and their mouths with the tank.
-  const spreadScale = Math.sqrt(d.height / tankDims(130).height);
+  const spreadScale = Math.sqrt(tankScale(d));
   const mouthScale = tankScale(d);
   const decor = layoutDecor(size);
   const volcano = decor.find((p) => p.id === 'volcano')!;

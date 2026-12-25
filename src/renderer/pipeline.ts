@@ -215,7 +215,7 @@ export function createPipeline(
         // Mesh by mesh, so that the progress moves: three.js reports none of its own for a whole pass.
         const meshes: THREE.Object3D[] = [];
         scene.traverseVisible((object) => {
-          if (object instanceof THREE.Mesh && object.layers.test(mirrored)) meshes.push(object);
+          if (tank.mirrors.length > 0 && object instanceof THREE.Mesh && object.layers.test(mirrored)) meshes.push(object);
         });
         const total = meshes.length + (volumePass ? 4 : 3);
         let finished = 0;

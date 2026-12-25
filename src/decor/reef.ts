@@ -126,7 +126,7 @@ function footHeight(piece: ReefPiece, rocks: readonly THREE.Mesh[], d: TankDims)
     // The middle, then four points close about it.
     const angle = (i / 4) * Math.PI * 2;
     const out = i === 0 ? 0 : piece.radius * 0.25;
-    ray.set(above.set(piece.x + Math.cos(angle) * out, d.height, piece.z + Math.sin(angle) * out), down);
+    ray.set(above.set(piece.x + Math.cos(angle) * out, d.framedHeight, piece.z + Math.sin(angle) * out), down);
     sum += ray.intersectObjects(rocks as THREE.Mesh[], false)[0]?.point.y ?? ground;
   }
   return THREE.MathUtils.clamp(sum / 5, ground, groundHeight(piece.x, piece.z, d) + piece.lift);

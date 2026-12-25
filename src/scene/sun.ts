@@ -80,7 +80,7 @@ export function createSun(renderer: THREE.WebGPURenderer, d: TankDims, quality: 
   light.shadow.mapSize.setScalar(quality.sunShadowMap);
   // No point of the tank is farther from the aim than this, wherever the day puts it, so the shadow camera and
   // the map reach all of it.
-  const reach = Math.hypot(d.width, d.height, d.depth * 1.5);
+  const reach = Math.hypot(d.width, d.framedHeight, d.depth * 1.5);
   light.shadow.camera.near = DISTANCE - reach;
   light.shadow.camera.far = DISTANCE + reach;
   light.shadow.normalBias = 0.003;

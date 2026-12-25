@@ -57,20 +57,19 @@ function pointAt(y: number) {
   return stirPoint(d, origin, { x: 0, y: y - eye.y, z: -d.depth / 2 - eye.z }, { x: 0, y: 0, z: 0 });
 }
 
-test('the cursor stirs the surface where the view meets it, and at mid-depth below', () => {
-  const surface = pointAt(d.height * 1.08);
-  expect(surface.y).toBeCloseTo(d.height);
-  expect(surface.z).toBeGreaterThan(-d.depth / 2);
-  expect(pointAt(d.height * 0.3).z).toBeCloseTo(0);
-});
-
-test('the stirred point never jumps as the cursor crosses the edge of the surface', () => {
-  let last = pointAt(d.height * 0.5);
-  for (let y = d.height * 0.5; y <= d.height * 1.1; y += 0.001) {
-    const next = pointAt(y);
-    expect(Math.hypot(next.x - last.x, next.y - last.y, next.z - last.z)).toBeLessThan(0.02);
-    last = next;
+test('the cursor stirs at mid-depth everywhere in the picture, up to its top edge', () => {
+  const eye = cameraFrame(d);
+  // The view ray through the middle of the top edge, at the depth of the back pane.
+  const top = eye.y + (eye.z + d.depth / 2) * Math.tan((eye.fovDeg / 2) * (Math.PI / 180) - Math.atan((eye.y - eye.targetY) / eye.z));
+  let last = -Infinity;
+  for (let share = 0.1; share <= 1; share += 0.05) {
+    const point = pointAt(share * top);
+    expect(point.z).toBeCloseTo(0);
+    expect(point.y).toBeGreaterThan(last);
+    last = point.y;
   }
+  expect(last).toBeGreaterThan(d.framedHeight);
+  expect(last).toBeLessThan(d.waterHeight);
 });
 
 test('the stirred point stays inside the tank', () => {

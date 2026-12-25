@@ -27,7 +27,7 @@ test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touchin
       expect(Math.abs(f.x)).toBeLessThan(d.width / 2 - r * 0.9);
       expect(Math.abs(f.z)).toBeLessThan(d.depth / 2 - r * 0.9);
       expect(f.y).toBeGreaterThan(groundHeight(f.x, f.z, d) + 0.02);
-      expect(f.y).toBeLessThan(d.height - 0.03);
+      expect(f.y).toBeLessThan(d.framedHeight - 0.03);
       for (const o of decor) if (f.y < o.height) expect(Math.hypot(f.x - o.x, f.z - o.z)).toBeGreaterThan(o.radius);
     });
     const [a, b] = sim.fish; expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan((specs[0].length + specs[1].length) / 2);
@@ -84,7 +84,7 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
           const tall = along === 0 ? halfHeight(specs[k]) : 0;
           wall = Math.min(wall, d.width / 2 - Math.abs(x), d.depth / 2 - Math.abs(z));
           gravel = Math.min(gravel, y - tall - groundHeight(x, z, d));
-          surface = Math.min(surface, d.height - y - tall);
+          surface = Math.min(surface, d.framedHeight - y - tall);
           for (const o of decor) if (o.id !== 'plant' && y - tall < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
         }
         if (specs[k] === SPECIES.coralfish.spec) {
@@ -96,7 +96,7 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
             const y = f.y + along * Math.sin(f.pitch) + up * Math.cos(f.pitch);
             const z = f.z - Math.sin(f.yaw) * level + Math.cos(f.yaw) * side;
             wall = Math.min(wall, d.width / 2 - Math.abs(x), d.depth / 2 - Math.abs(z));
-            surface = Math.min(surface, d.height - y);
+            surface = Math.min(surface, d.framedHeight - y);
             for (const o of decor) if (o.id !== 'plant' && y < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
           }
         }
@@ -150,7 +150,7 @@ test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank'
       for (let i = 0; i < 3600; i++) {
         sim.step(DT);
         for (const f of sim.fish) {
-          const open = Math.abs(f.x) < d.width / 2 && Math.abs(f.z) < d.depth / 2 && f.y > groundHeight(f.x, f.z, d) && f.y < d.height;
+          const open = Math.abs(f.x) < d.width / 2 && Math.abs(f.z) < d.depth / 2 && f.y > groundHeight(f.x, f.z, d) && f.y < d.framedHeight;
           if (!open) outside++;
           for (const o of decor) if (f.y < o.height && Math.hypot(f.x - o.x, f.z - o.z) <= o.radius) outside++;
         }
@@ -228,8 +228,8 @@ test.each([60, 95, 130] as const)('in the %i cm tank the coralfish keeps lower a
   for (let i = 0; i < steps; i++) {
     sim.step(DT);
     const [a, b] = sim.fish;
-    angelfishHeight += a.y / d.height / steps;
-    coralfishHeight += b.y / d.height / steps;
+    angelfishHeight += a.y / d.framedHeight / steps;
+    coralfishHeight += b.y / d.framedHeight / steps;
     // Within one and a half angelfish lengths.
     if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1.5 * specs[0].length) near += 1 / steps;
   }

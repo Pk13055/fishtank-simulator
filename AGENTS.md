@@ -90,6 +90,7 @@ await beautyPass.compileAsync(renderer);
 ## 5. Scene and lighting
 
 - Units are metres. A 60 cm tank is `0.6` wide. Physically based falloff, fog and depth of field only look right at real scale.
+- The picture fills the window. What it shows at each shape comes from `pictureWindow` in `sim/tank.ts`, applied by `FramedCamera`; anything that must stay in view, or out of it, has to hold at every shape.
 - Lighting recipe: one shadow-casting `SpotLight` above the tank as the key, a second shadow-casting `SpotLight` as the sun through the window behind the tank, an HDR environment tinted to match the water (`scene.environment` through `PMREMGenerator`) for reflections and fill, and nothing else by default. The environment gives soft blue fill and **must** show no recognisable room, which would look wrong underwater. Three dynamic lights is the ceiling, two of them casting shadows.
 - The key light **must** be a `SpotLight`. `VolumeNodeMaterial` (light shafts) is lit only by point, spot and rect area lights, and `SpotLight.map` is the hook for caustics.
 - Since r188, `AmbientLight` and `HemisphereLight` also add specular reflections, and ambient occlusion is multi-bounce (weaker on bright surfaces). Tutorials and screenshots from before r188 will not match. Prefer the environment map over an ambient light.
@@ -100,8 +101,8 @@ await beautyPass.compileAsync(renderer);
 
 Build order, each step shippable on its own:
 
-1. **Water volume and mirrors, seen from inside.** The camera looks into the water through the front pane, which is not drawn. Tint by the distance seen through water, so colour deepens with depth. The underside of the surface mirrors the tank (`reflector()` suits it), and the side panes mirror it too (`reflector()` or cheaper mirrored copies of the scene).
-2. **Surface ripples.** A heightfield simulation on the GPU. Default implementation: two half-float `RenderTarget`s ping-ponged with a `QuadMesh` and a TSL fragment node. This runs identically on both backends. A compute-shader version (`webgpu_compute_water`) is allowed as a WebGPU-only upgrade, but that official example refuses to run on the WebGL 2 backend, so it cannot be the only path.
+1. **Water volume and mirrors, seen from inside.** The camera looks into the water through the front pane, which is not drawn. Tint by the distance seen through water, so colour deepens with depth. The surface itself is above the picture (the water is deeper than the height the view is framed for, `TankDims.waterHeight` against `framedHeight`), so it is not drawn and has no mirror: the water brightens toward it instead. The side panes mirror the tank (`reflector()` or cheaper mirrored copies of the scene).
+2. **Surface ripples.** A heightfield simulation on the GPU. It is not seen; it moves the light on the floor, sways the shafts and carries the mouse stir. Default implementation: two half-float `RenderTarget`s ping-ponged with a `QuadMesh` and a TSL fragment node. This runs identically on both backends. A compute-shader version (`webgpu_compute_water`) is allowed as a WebGPU-only upgrade, but that official example refuses to run on the WebGL 2 backend, so it cannot be the only path.
 3. **Caustics.** Derive a caustic intensity texture from the heightfield each frame, render it to a `RenderTarget`, and assign that texture to `keyLight.map`. Every lit surface then receives caustics, and fish still cast real shadows.
 4. **Light shafts.** `VolumeNodeMaterial` on a box filling the water, rendered in its own half-resolution pass on its own layer, dithered with `bayer16`, blurred and added. Reference: `webgpu_volume_caustics`.
 5. **Refraction of the scene through the surface**, if transmission alone is not enough: `viewportSharedTexture` with a distorted UV and a depth test. Reference: `webgpu_backdrop_water`.
@@ -160,7 +161,7 @@ Starting budgets per frame at high tier. The light and pixel-ratio limits come f
 | Pixel ratio | capped at 2 |
 | Render passes over the full scene | 2 (pre-pass, beauty) plus shadows and mirrors |
 
-- Mirrors (section 6) are the one exception to the two full-scene passes. `reflector()` suits the water surface. Side panes may use it or cheaper mirrored copies of the scene.
+- Mirrors (section 6) are the one exception to the two full-scene passes. Side panes may use `reflector()` or cheaper mirrored copies of the scene.
 - `WebGPURenderer` has measured slower than the old renderer on scenes with thousands of separate meshes (r183 forum report: 9.7 ms against 4.5 ms of CPU time for 4,000 meshes, unresolved in that thread). The answer here is fewer objects through instancing and batching, never a switch of renderer.
 - Share materials and geometries. Two meshes with equal settings use the same material instance.
 - **Must** `dispose()` every geometry, material, texture, render target and effect node you stop using. Watch `renderer.info.memory` for growth over a ten-minute run.
@@ -179,7 +180,7 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=` and stored in setti
 | Ripple heightfield | 128² | 256² | 512² |
 | Light shafts | off | 16 steps, half res | 32 steps, half res |
 | GTAO | off | half res | full res |
-| Mirrors | surface at reduced res, no side panes | surface full res, side panes half res | full (surface and side panes) |
+| Mirrors (side panes) | none | half res | full res |
 
 Every effect reads its settings from one `quality.ts`. No effect hard-codes a resolution or sample count. The WebGL 2 backend starts at `low`.
 

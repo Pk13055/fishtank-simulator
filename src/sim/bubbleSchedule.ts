@@ -77,7 +77,7 @@ export function bubbleSchedule(d: TankDims, sources: readonly BubbleSource[]): B
       const out = Math.sqrt(random());
       bubbles.push({
         birth: birth % rhythm.period,
-        duration: (d.height - radius - source.y) / speed,
+        duration: (d.waterHeight - radius - source.y) / speed,
         radius,
         speed,
         outX: Math.cos(angle) * out,
@@ -101,11 +101,14 @@ export function bubbleSchedule(d: TankDims, sources: readonly BubbleSource[]): B
   });
 }
 
-/** A column widens from its mouth to its spread as the share of the way up to this power. */
+/**
+ * A column widens from its mouth to its spread as the share of the way up the framed height to this power, and
+ * keeps its spread on the way from there to the surface.
+ */
 export const COLUMN_WIDENING = 0.8;
 
 /**
- * The most a bubble of `source` can be to each side of it, `share` of the way up (0 to 1): its place in the column,
+ * The most a bubble of `source` can be to each side of it, `share` of the way up the framed height (0 to 1): its place in the column,
  * the column's meander and its own wobble.
  */
 export function columnReach(source: BubbleSource, share: number): number {
@@ -126,7 +129,7 @@ export function arrivalPoint(
   bubble: Bubble,
   time: number,
 ): void {
-  const height = d.height - bubble.radius;
+  const height = d.waterHeight - bubble.radius;
   const phase = number * SWAY_PHASE;
   const sway = source.spread * SWAY_SHARE;
   target.set(

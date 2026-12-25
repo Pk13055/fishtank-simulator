@@ -46,10 +46,13 @@ const DAWN_AFTER_SECONDS = 110;
 /** Share of the sine of the sun's elevation that its light falls by in the water. */
 const WATER_CLIMB = 0.9;
 
-/** How far toward the window's sides the sun gets, and its height there at sunrise and at noon. */
+/**
+ * How far toward the window's sides the sun gets, and its height there at sunrise and at noon. At noon it is low
+ * enough to show whole in the widest picture, which cuts the window's head off.
+ */
 const WINDOW_REACH = 0.85;
 const WINDOW_LOW = -0.35;
-const WINDOW_HIGH = 0.7;
+const WINDOW_HIGH = 0.47;
 
 /**
  * Where the sun is seen in the window, in shares of half its width and height from its middle: it rises at the
