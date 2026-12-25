@@ -31,7 +31,7 @@ import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
 import { createSun } from './sun';
-import { createBackWindow } from './window';
+import { createBackWindow, windowOnPane } from './window';
 
 /** The camera drifts this far to each side and back once per period. */
 const DRIFT_METRES = 0.01;
@@ -53,6 +53,8 @@ const LAMP_SHARE_UNLIT = 0.4;
 const SUNLIT_FILL_GAIN = 1.1;
 /** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */
 const SUN_ON_BILLBOARDS = 0.6;
+/** Share of the sun's shafts left at the floor, so that they do not grey the decor or haze the gravel. */
+const SUN_SHAFTS_AT_FLOOR = 0.15;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
 
@@ -227,7 +229,7 @@ export function createTankScene(ctx: {
   const lampGain = new THREE.Vector3();
   const shafts = createShafts(d, ctx.quality.shaftSteps, [
     { light: keyLight, gain: lampGain, beamsFrom: lampHeight },
-    { light: sun.light, gain: sun.shaftGain },
+    { light: sun.light, gain: sun.shaftGain, atFloor: SUN_SHAFTS_AT_FLOOR, rays: sun.rays, through: windowOnPane(d) },
   ], ripples);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.

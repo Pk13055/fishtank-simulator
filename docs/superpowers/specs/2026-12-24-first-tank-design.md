@@ -60,7 +60,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 - The window is bright and out of focus, seen through the back glass and the water, with a slight glassy distortion and shimmer. Around it is only a blurred, darker wall. No other room detail.
 - Sunbeams enter through the back glass toward the viewer, divided by the window's bars. They light the water as shafts, glow through fins and leaves, and cast shadows of fish and decor forward over the gravel. The barred patch of light slides across the tank as the sun moves.
 - A short day (decided): about 10 minutes from warm, low morning light through white midday to warm late light, then a dim blue evening lit mostly by the lamp. Call: the evening lasts 3 minutes, changes are gradual, and the cycle repeats. The page opens at mid-morning, when the beams look best.
-- Call: the window is small and upper left, and the sun stays mostly on that side, so the beams lean toward the lower right for most of the day; only late in the day does the sun point toward the viewer.
+- Decided (owner, after the models were in): the window is landscape, about twice as wide as tall, in the upper half of the view behind the tank, with three tall panes over a low cross-bar. The sun sweeps it from left to right, so the beams lean right in the morning and left in the afternoon and fall steeply at noon; the high noon sun keeps them off the lens.
 - The sun lights the scene alongside the lamp. Call: the lamp setting doesn't affect the sun, so a better lamp matters most in the evening.
 - Water clarity affects the beams and the view of the window like everything else.
 

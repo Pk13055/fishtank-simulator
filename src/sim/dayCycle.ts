@@ -2,6 +2,8 @@
  * The short day outside the window: the sun rises on the left, crosses and sets on the right, a dim evening
  * follows, and it all repeats. Times are seconds counted from sunrise.
  */
+import { WATER_INDEX, type Vec3 } from './tank';
+
 export const DAY_SECONDS = 600;
 export const EVENING_SECONDS = 180;
 /** Where in the cycle the game opens: mid-morning. */
@@ -21,14 +23,17 @@ export type SunState = {
 };
 
 /**
- * Azimuth at sunrise and at sunset. The window is left of the middle and the sun stays mostly on that side, so
- * its beams lean right until late in the day, and only then point toward the viewer.
+ * Azimuth at sunrise and at sunset: the sun sweeps the whole window, from its left side to its right, so the
+ * beams lean right in the morning and left in the afternoon.
  */
-export const AZIMUTH_START = -0.95;
-export const AZIMUTH_END = 0.35;
-/** The sun's elevation at sunrise and sunset, and at midday. */
-export const ELEVATION_LOW = 0.25;
-export const ELEVATION_HIGH = 0.8;
+export const AZIMUTH_START = -1.05;
+export const AZIMUTH_END = 1.05;
+/**
+ * The sun's elevation at sunrise and sunset, and at midday. It stands high at noon, when it is straight behind
+ * the tank, so that its beams fall steeply past the camera instead of running into the lens.
+ */
+export const ELEVATION_LOW = 0.3;
+export const ELEVATION_HIGH = 1.25;
 /** The sun fades in over this long after sunrise, and out before sunset. */
 const FADE_SECONDS = 90;
 /** How long after sunrise, and before sunset, the light stays warm. */
@@ -37,6 +42,35 @@ const DAYLIGHT_EVENING = 0.1;
 /** Daylight starts to rise this long before sunrise, and is full this long after it; dusk mirrors that. */
 const DAWN_BEFORE_SECONDS = 40;
 const DAWN_AFTER_SECONDS = 110;
+
+/** How far toward the window's sides the sun gets, and its height there at sunrise and at noon. */
+const WINDOW_REACH = 0.85;
+const WINDOW_LOW = -0.35;
+const WINDOW_HIGH = 0.7;
+
+/**
+ * Where the sun is seen in the window, in shares of half its width and height from its middle: it rises at the
+ * left, arcs over and sets at the right.
+ */
+export function sunOnWindow(sun: SunState, out: { x: number; y: number }): { x: number; y: number } {
+  const rise = (sun.elevation - ELEVATION_LOW) / (ELEVATION_HIGH - ELEVATION_LOW);
+  out.x = (sun.azimuth / AZIMUTH_END) * WINDOW_REACH;
+  out.y = WINDOW_LOW + (WINDOW_HIGH - WINDOW_LOW) * rise;
+  return out;
+}
+
+/**
+ * The direction the sunlight travels in the water, a unit vector toward the viewer (+z). The climb is bent at the
+ * upright back pane, toward straight ahead. The sideways lean is left as it is in the air, more than water would
+ * leave of it, so that the slant of the beams clearly follows the sun.
+ */
+export function raysInWater(sun: SunState, out: Vec3): Vec3 {
+  const level = Math.cos(sun.elevation);
+  out.x = -Math.sin(sun.azimuth) * level;
+  out.y = -Math.sin(sun.elevation) / WATER_INDEX;
+  out.z = Math.sqrt(1 - out.x * out.x - out.y * out.y);
+  return out;
+}
 
 function smoothstep(from: number, to: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
@@ -53,7 +87,8 @@ export function sunAt(seconds: number, out: SunState): SunState {
 
   // Through the evening the sun stays where it set, and it is back on the left as the cycle repeats.
   out.azimuth = AZIMUTH_START + (AZIMUTH_END - AZIMUTH_START) * day;
-  out.elevation = ELEVATION_LOW + (ELEVATION_HIGH - ELEVATION_LOW) * Math.sin(Math.PI * day);
+  // Sharper than a sine at noon, so that the beams lean clearly through the morning and the afternoon.
+  out.elevation = ELEVATION_LOW + (ELEVATION_HIGH - ELEVATION_LOW) * Math.max(0, Math.sin(Math.PI * day)) ** 2;
   out.strength = smoothstep(0, FADE_SECONDS, inDay);
   out.warmth = 1 - smoothstep(0, WARM_SECONDS, inDay);
   out.daylight =

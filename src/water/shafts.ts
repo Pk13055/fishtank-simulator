@@ -2,7 +2,7 @@
 // with its own map and shadow. Drawn by a pass of its own, which adds the result to the picture.
 // Each light is weighted by its own gain.
 import { bayer16 } from 'three/addons/tsl/math/Bayer.js';
-import { abs, float, Fn, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, atan, cameraPosition, cross, dot, float, Fn, mix, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
@@ -64,6 +64,8 @@ const BEAM_STIR_GAIN = 5;
 const BEAM_AT_FLOOR = 0.3;
 const BEAM_GATHERS_OVER = 0.16;
 const BEAM_FADES_OVER = 0.2;
+/** Share of the water's height over which the shafts of a light with `atFloor` come to their full strength. */
+const FLOOR_FADES_OVER = 0.72;
 
 export type Shafts = {
   mesh: THREE.Mesh;
@@ -76,9 +78,19 @@ export type Shafts = {
 
 /**
  * A light on `LAYER_SHAFTS` and its weight in the shafts, per colour. The gain may be changed in place at any
- * time. A light with `beamsFrom`, its height above the floor straight over the middle, shines in beams.
+ * time. A light with `beamsFrom`, its height above the floor straight over the middle, shines in beams. One with
+ * `atFloor` keeps only that share of its shafts at the floor, rising to all of it `FLOOR_FADES_OVER` up.
  */
-export type ShaftLight = { light: THREE.Light; gain: THREE.Vector3; beamsFrom?: number };
+export type ShaftLight = {
+  light: THREE.Light;
+  gain: THREE.Vector3;
+  beamsFrom?: number;
+  atFloor?: number;
+  /** The direction of parallel light, a unit vector never along z, which may change: it is split into rays. */
+  rays?: THREE.Vector3;
+  /** With `rays`: the span of x on the back pane that the light comes in through, as through a window. */
+  through?: readonly [number, number];
+};
 
 /**
  * The gain of the lamp, `lampHeight` above the floor of a tank, at a lamp setting of 0 to 1. The light itself
@@ -89,6 +101,23 @@ export function lampShaftGain(d: TankDims, lampHeight: number, lamp: number): nu
   const columnGain = lampHeight / (lampHeight - d.height);
   return lamp * (REFERENCE_COLUMN_GAIN / columnGain);
 }
+
+/**
+ * The separate rays of a light with `rays`, as waves of the angle round the light's direction as the camera sees
+ * it: [waves per radian, radians per second, strength]. The light between two rays, and the sum of the waves
+ * between which a ray fades in.
+ */
+const RAY_WAVES = [
+  [43, 0.11, 1],
+  [71, -0.17, 0.6],
+  [19, 0.05, 0.5],
+] as const;
+const RAY_GAP = 0.12;
+const RAY_PEAK = 2.3;
+const RAY_FROM = -0.35;
+const RAY_TO = 1.15;
+/** How softly the light ends at the sides of what it comes in through, in shares of the tank's width. */
+const THROUGH_EDGE = 0.06;
 
 /** A light on the layer that is not in `lights` counts at its own strength. `ripples` sway the beams. */
 export function createShafts(d: TankDims, steps: number, lights: readonly ShaftLight[], ripples: Ripples): Shafts {
@@ -130,10 +159,34 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
     const clearOfPanes = smoothstep(0, d.width * BEAM_FADES_OVER, float(d.width / 2).sub(abs(positionWorld.x)));
     return beam.mul(fallOff).mul(gathered).mul(clearOfPanes);
   };
+  const rayPhases = RAY_WAVES.map(([perRadian, rate, strength]) => ({ perRadian, rate, strength, phase: uniform(0).setGroup(renderGroup) }));
+  /**
+   * The share of light running along `direction` that reaches the point being marched. The rays are planes
+   * through the camera and along the light, so that the eye looks along them and not across many: they stay
+   * crisp, and fan out on screen from the side the light comes from.
+   */
+  const raysAlong = (direction: THREE.Node<'vec3'>) => {
+    // Across the light: `ahead` toward where the camera looks (-z), so that the angle does not wrap in the tank.
+    const ahead = direction.mul(direction.z).sub(vec3(0, 0, 1)).normalize();
+    const sideways = cross(direction, ahead);
+    const seen = positionWorld.sub(cameraPosition);
+    const angle = atan(dot(seen, sideways), dot(seen, ahead));
+    let sum: THREE.Node<'float'> = float(0);
+    for (const one of rayPhases) sum = sum.add(sin(angle.mul(one.perRadian).add(one.phase)).mul(one.strength));
+    return smoothstep(RAY_FROM, RAY_TO, sum).mul(RAY_PEAK).add(RAY_GAP);
+  };
+  /** 1 where the light running along `direction` to the point being marched came in between the `span` of x. */
+  const cameThrough = (direction: THREE.Node<'vec3'>, [from, to]: readonly [number, number]) => {
+    // Back along the light to the back pane.
+    const entry = positionWorld.x.sub(direction.x.div(direction.z).mul(positionWorld.z.add(d.depth / 2)));
+    const soft = d.width * THROUGH_EDGE;
+    return smoothstep(from - soft, from + soft, entry).mul(smoothstep(to - soft, to + soft, entry).oneMinus());
+  };
   const weights = new Map(
-    lights.map(({ light, gain, beamsFrom: height }, i) => {
+    lights.map(({ light, gain, beamsFrom: height, atFloor, rays, through }, i) => {
       const weight = uniform(gain).setName(`shaftGain${i}`).setGroup(renderGroup);
-      return [light, { weight, height }];
+      const along = rays && uniform(rays).setName(`shaftRays${i}`).setGroup(renderGroup);
+      return [light, { weight, height, atFloor, along, through }];
     }),
   );
   const scatter = SCATTER.clone().multiplyScalar(REFERENCE_DEPTH / d.depth);
@@ -152,6 +205,14 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
       if (!own) return direct(data, lightBuilder);
       let lightColor = (data.lightColor as THREE.Node<'vec3'>).mul(own.weight);
       if (own.height !== undefined) lightColor = lightColor.mul(beamsFrom(own.height));
+      // Over the decor and the gravel at the floor, added light would lie as a grey veil.
+      if (own.atFloor !== undefined) {
+        lightColor = lightColor.mul(mix(float(own.atFloor), float(1), smoothstep(0, d.height * FLOOR_FADES_OVER, positionWorld.y)));
+      }
+      if (own.along) {
+        lightColor = lightColor.mul(raysAlong(own.along));
+        if (own.through) lightColor = lightColor.mul(cameThrough(own.along, own.through));
+      }
       direct({ ...data, lightColor }, lightBuilder);
     };
     return model;
@@ -169,6 +230,7 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
     material,
     update(time) {
       for (const { rate, phase } of waves) phase.value = (time * rate) % (Math.PI * 2);
+      for (const { rate, phase } of rayPhases) phase.value = (time * rate) % (Math.PI * 2);
     },
     dispose() {
       geometry.dispose();
