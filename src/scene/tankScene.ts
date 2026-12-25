@@ -4,11 +4,12 @@ import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
+import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, layoutDecor } from '../sim/layout';
+import { bubbleSources, fishObstacles, layoutDecor } from '../sim/layout';
 import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -162,9 +163,10 @@ export function createTankScene(ctx: {
   const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
-  contents.add(glass, createDecorStandIns(decor, d, sway), keyLight);
+  const plants = createPlants(decor, d, waterTint, sway);
+  contents.add(glass, createDecorStandIns(decor, d), keyLight);
 
-  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
+  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, fishObstacles(decor), createRng(FISH_SEED));
   const second = createSecondFishStandIn();
   contents.add(second);
 
@@ -183,13 +185,13 @@ export function createTankScene(ctx: {
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, angelfish.object, ...mirrors.objects]) {
+  for (const root of [contents, plants.object, angelfish.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, angelfish.object, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, plants.object, angelfish.object, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the surface, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
@@ -299,6 +301,7 @@ export function createTankScene(ctx: {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      plants.dispose();
       angelfish.dispose();
       mirrors.dispose();
       shafts.dispose();
