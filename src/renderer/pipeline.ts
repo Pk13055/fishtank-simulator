@@ -53,6 +53,21 @@ const BLOOM_THRESHOLD = 2.2;
 /** Motion shown by `?view=velocity`: this factor on the motion in clip units, around grey for none. */
 const VELOCITY_VIEW_GAIN = 100;
 
+/** How long (ms) shaders are started one after another before the page is let draw. */
+const COMPILE_SLICE_MS = 40;
+
+/** Lets the page paint and handle events, in a hidden tab too, whose timers are held back. */
+function yieldToPage(): Promise<void> {
+  return new Promise((done) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      done();
+    };
+    channel.port2.postMessage(null);
+  });
+}
+
 /** A buffer that `?view=` shows in place of the picture. */
 export type View = 'velocity' | 'ao' | 'normal' | 'shafts';
 
@@ -200,9 +215,27 @@ export function createPipeline(
     return compiled;
   };
 
+  /**
+   * The first frame draws what each camera would cull too: a mirror sees some things only once the camera has
+   * drifted, and three.js would make their pipelines then, in view.
+   */
+  let drawn = false;
+  const renderFirst = () => {
+    const culled: THREE.Object3D[] = [];
+    scene.traverse((object) => {
+      if (!object.frustumCulled) return;
+      culled.push(object);
+      object.frustumCulled = false;
+    });
+    pipeline.render();
+    for (const object of culled) object.frustumCulled = true;
+  };
+
   return {
     render() {
-      pipeline.render();
+      if (drawn) return pipeline.render();
+      drawn = true;
+      renderFirst();
     },
     async compile(onProgress) {
       // Compiling a pass draws the mirrors and shadow maps it needs, with shaders of their own, which would
@@ -227,9 +260,16 @@ export function createPipeline(
         };
         // Each call projects the scene before it first waits, so the render target and the panes may be put back
         // at once. The plain view goes first: with all batches at once the whole takes longer.
-        renderer.setRenderTarget(plain);
-        const seen = meshes.map((mesh) => counted(compileWithLayers(mirrored, () => renderer.compileAsync(mesh, camera, scene))));
-        renderer.setRenderTarget(null);
+        const seen: Promise<unknown>[] = [];
+        let sliceStart = performance.now();
+        for (const mesh of meshes) {
+          renderer.setRenderTarget(plain);
+          seen.push(counted(compileWithLayers(mirrored, () => renderer.compileAsync(mesh, camera, scene))));
+          renderer.setRenderTarget(null);
+          if (performance.now() - sliceStart < COMPILE_SLICE_MS) continue;
+          await yieldToPage();
+          sliceStart = performance.now();
+        }
         await Promise.all(seen);
         const passes = [prePass.compileAsync(renderer), beautyPass.compileAsync(renderer), unresolved.compileAsync(renderer)];
         if (volumePass) passes.push(compileWithLayers(shaftLayers, () => volumePass.compileAsync(renderer)));
