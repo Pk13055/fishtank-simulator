@@ -235,7 +235,7 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
 }
 
 /** Whether the pass being built writes motion vectors. Missing from `@types/three`. */
-const writesMotion = (builder: THREE.NodeBuilder) =>
+export const writesMotion = (builder: THREE.NodeBuilder) =>
   (builder as THREE.NodeBuilder & { needsPreviousData(): boolean }).needsPreviousData();
 
 /** `positionNode` for a fish part, which also moves the normal and, for motion vectors, `positionPrevious`. */

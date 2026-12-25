@@ -1,5 +1,6 @@
 import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { createCrawlerMesh, type CrawlerModels } from '../crawlers/crawlerMesh';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
 import { createReef } from '../decor/reef';
@@ -12,6 +13,7 @@ import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
+import { createCrawlers } from '../sim/crawlers';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
 import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, reefObstacles } from '../sim/layout';
@@ -66,6 +68,8 @@ const SUN_ON_BILLBOARDS = 0.6;
 const SUN_SHAFTS_AT_FLOOR = 0.04;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
+/** Seed of the snail's and the star's wandering. */
+const CRAWLER_SEED = 3;
 
 /**
  * The loaded models, by name: loaded once, and every tank is built from them.
@@ -75,7 +79,7 @@ const FISH_SEED = 1;
  * tank may share a geometry or a material with a loaded model: it takes a copy (attributes and index too), and
  * only the textures are shared.
  */
-export type Models = PropModels & {
+export type Models = PropModels & CrawlerModels & {
   fish: Record<SpeciesName, THREE.Group>;
   reef: THREE.Group;
   leaves: LeafTextures;
@@ -131,6 +135,8 @@ export function createTankScene(ctx: {
   settings: Settings;
   /** Seconds after sunrise to hold the sun at, or null to let the day run with the simulation. */
   sunPin: number | null;
+  /** Whether the snail loses its grip at once (`?snail=fall`). */
+  snailFalls: boolean;
   /** The caller's, as `Models` says. */
   models: Models;
 }): TankScene {
@@ -197,6 +203,9 @@ export function createTankScene(ctx: {
   const stir = createStir(d);
   const lean = createLean();
   const contents = new THREE.Group();
+  const reefSolids = reefObstacles(reefPieces, reefRocks, d);
+  const crawlers = createCrawlers(d, decor, reefSolids, createRng(CRAWLER_SEED), { startFalling: ctx.snailFalls });
+  const crawlerMesh = createCrawlerMesh(ctx.models, d, waterTint);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   const props = createProps(d, decor, propParts);
   contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
@@ -218,13 +227,13 @@ export function createTankScene(ctx: {
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, plants.object, ...fishObjects, ...mirrors.objects]) {
+  for (const root of [contents, plants.object, ...fishObjects, crawlerMesh.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, plants.object, ...fishObjects, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, plants.object, ...fishObjects, crawlerMesh.object, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the ripples, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
@@ -298,11 +307,13 @@ export function createTankScene(ctx: {
       ripples.stir(stir.state);
       ripples.step(dt);
       fishSim.step(dt);
+      crawlers.step(dt);
       stepped++;
       stepSeconds = dt;
     },
     update(alpha, time) {
       for (const school of fish) school.write(fishSim.fish, fishSim.previous, alpha);
+      crawlerMesh.write(crawlers, alpha);
       camera.position.x = cameraDriftX(time);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
@@ -342,6 +353,7 @@ export function createTankScene(ctx: {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const school of fish) school.dispose();
+      crawlerMesh.dispose();
       plants.dispose();
       mirrors.dispose();
       shafts.dispose();

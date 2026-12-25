@@ -1,4 +1,5 @@
 import type * as THREE from 'three/webgpu';
+import { keepMasksOffColour } from './crawlers/crawlerMesh';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
 import { SPECIES, type SpeciesName } from './fish/species';
@@ -50,7 +51,7 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
 const fish = async (name: SpeciesName) =>
   [name, await loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
+const [fishModels, gravel, volcano, chest, ruin, tiki, reef, snail, batstar] = await Promise.all([
   Promise.all((Object.keys(SPECIES) as SpeciesName[]).map(fish)),
   scenery('gravel'),
   scenery('volcano'),
@@ -58,6 +59,8 @@ const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all
   scenery('ruin'),
   scenery('tiki'),
   scenery('reef'),
+  scenery('snail').then(keepMasksOffColour),
+  scenery('batstar').then(keepMasksOffColour),
 ]);
 assets.dispose();
 
@@ -91,11 +94,12 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
+  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef, snail, batstar },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,
   sunPin,
+  snailFalls: params.get('snail') === 'fall',
   inspect: inspect ? params : null,
   frozenAt: frozen ? frozenAt : null,
   pointerAt,
