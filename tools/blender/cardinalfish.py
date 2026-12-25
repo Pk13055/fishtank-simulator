@@ -41,7 +41,7 @@ from fish import (
     remove_side_fins,
     scan_pectorals,
     set_masks,
-    set_positions,
+    shut_mouth,
     smooth,
     smoothed_in_side_view,
     smoothstep,
@@ -202,19 +202,6 @@ def outline_edge(points):
         closer = away < distance
         distance[closer], closest[closer] = away[closer], on[closer]
     return closest, distance
-
-
-def shut_mouth(obj):
-    co = positions(obj)
-    x, z = co[:, 0], co[:, 2]
-    hinge_x, hinge_z = MOUTH_HINGE
-    gap = hinge_z + (x - hinge_x) * MOUTH_SLOPE
-    weight = smoothstep(hinge_x - 0.045, hinge_x + 0.012, x) * (1 - smoothstep(-0.004, 0.004, z - gap))
-    angle = MOUTH_SHUT * weight
-    dx, dz = x - hinge_x, z - hinge_z
-    co[:, 0] = hinge_x + dx * np.cos(angle) - dz * np.sin(angle)
-    co[:, 2] = hinge_z + dx * np.sin(angle) + dz * np.cos(angle)
-    set_positions(obj, co)
 
 
 # --- textures -------------------------------------------------------------------------------------
@@ -438,7 +425,7 @@ def main():
     eyes = add_eyes(body, "cardinalfish_eyes", EYES, EYE_RADIUS, EYE_DOME, iris, rings=5, segments=20, socket_cuts=0)
     repaint(body, images)
     # Shut after painting: the paint goes with the surface.
-    shut_mouth(body)
+    shut_mouth(body, MOUTH_HINGE, MOUTH_SLOPE, MOUTH_SHUT)
     straighten(body, eyes)
     taper_stalk(body, *TAPER, TAPER_HEIGHT)
 
