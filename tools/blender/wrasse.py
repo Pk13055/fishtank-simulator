@@ -309,6 +309,12 @@ def photograph_sampler(high):
     return sample
 
 
+def blurred(grid):
+    """`grid` of colours with each cell blended with its neighbours, across and along."""
+    grid = (np.roll(grid, 1, 0) + grid * 2 + np.roll(grid, -1, 0)) / 4
+    return np.concatenate([grid[:, :1], (grid[:, :-2] + grid[:, 1:-1] * 2 + grid[:, 2:]) / 4, grid[:, -1:]], 1)
+
+
 def scan_fin_colours(sample):
     """For each new fin, a coarse grid of the scan's own colours where the fin lies, blurred smooth."""
     grids = {}
@@ -317,11 +323,7 @@ def scan_fin_colours(sample):
         width, height = 48, 24
         points = np.array([patch_point(*curves, (i + 0.5) / width, min((j + 0.5) / height, 0.82))
                            for j in range(height) for i in range(width)])
-        grid = sample(points[:, 0], points[:, 1]).reshape(height, width, 3)
-        for axis in (0, 1, 0, 1):
-            grid = (np.roll(grid, 1, axis) + grid * 2 + np.roll(grid, -1, axis)) / 4 if axis == 0 else \
-                np.concatenate([grid[:, :1], (grid[:, :-2] + grid[:, 1:-1] * 2 + grid[:, 2:]) / 4, grid[:, -1:]], 1)
-        grids[fin] = grid
+        grids[fin] = blurred(blurred(sample(points[:, 0], points[:, 1]).reshape(height, width, 3)))
     return grids
 
 
@@ -342,7 +344,11 @@ def tail_root_colours(sample):
                        for j in range(height) for i in range(width)])
     # From just ahead of the fin, where the scan is still the body.
     x = np.clip(points[:, 0] + 0.05, -0.30, -0.22)
-    return sample(x, points[:, 1] * 0.8).reshape(height, width, 3)
+    colours = sample(x, points[:, 1] * 0.8).reshape(height, width, 3)
+    # Blurred, or the scan's torn flecks show as a patch.
+    for _ in range(3):
+        colours = blurred(colours)
+    return colours
 
 
 def fin_painter(scan_colours, root_colours):
@@ -364,20 +370,20 @@ def fin_painter(scan_colours, root_colours):
             colour = toward((0.98, 0.36, 0.02), 0.85 * band(v + 0.06 * streak, 0.52, 0.2))
             colour = toward((1.0, 0.50, 0.06), 0.7 * ray * (1 - smoothstep(0.75, 0.95, v)))
             colour = toward((0.50, 0.08, 0.34), 0.75 * band(v, 0.93, 0.035))
-            alpha = 0.86 - 0.34 * smoothstep(0.15, 0.85, v)
+            alpha = 0.93 - 0.2 * smoothstep(0.15, 0.85, v)
         elif fin == "anal":
             # Orange with two yellow stripes and a violet edge.
             colour = toward((0.86, 0.28, 0.02), 0.5)
             colour = toward((0.98, 0.66, 0.04), 0.8 * np.maximum(band(v, 0.42, 0.09), band(v, 0.72, 0.08)))
             colour = toward((0.45, 0.10, 0.34), 0.7 * band(v, 0.93, 0.04))
-            alpha = 0.86 - 0.32 * smoothstep(0.15, 0.85, v)
+            alpha = 0.93 - 0.18 * smoothstep(0.15, 0.85, v)
         elif fin == "tail":
             # Orange at the root, crimson going to violet at the rim, with gold along the rays.
             colour = toward((0.74, 0.17, 0.015), 0.7 * (1 - smoothstep(0.1, 0.45, v)))
             colour = toward((0.66, 0.035, 0.11), 0.7 * band(v, 0.6, 0.24))
             colour = toward((0.42, 0.07, 0.34), 0.75 * smoothstep(0.68, 0.92, v))
             colour = toward((0.92, 0.46, 0.04), 0.55 * ray * (1 - smoothstep(0.7, 0.95, v)))
-            alpha = 0.95 - 0.26 * smoothstep(0.3, 0.95, v)
+            alpha = 0.97 - 0.12 * smoothstep(0.3, 0.95, v)
         else:
             colour = toward((0.90, 0.48, 0.03), 0.75)
             alpha = 0.66 - 0.36 * smoothstep(0.2, 0.9, v)
@@ -390,7 +396,7 @@ def fin_painter(scan_colours, root_colours):
             root = 1 - smoothstep(0.08, 0.36, v + 0.07 * patchy + 0.03 * ray)
             scales = stretched(root_colours, u, np.minimum(v / 0.4, 1)) * np.array([1.05, 1.0, 0.9])
             colour = mix(colour, scales, root)
-            alpha = (alpha + (1 - alpha) * root) * smoothstep(0.02, 0.17, v)
+            alpha = (alpha + (1 - alpha) * root) * smoothstep(0.0, 0.06, v)
         # The dorsal's spiny front has a ragged rim; the soft fins end evenly.
         scallop = 0.07 * (1 - smoothstep(0.1, 0.45, u)) + 0.02 if fin == "dorsal" else 0.025
         pixels = np.ones(u.shape + (4,))

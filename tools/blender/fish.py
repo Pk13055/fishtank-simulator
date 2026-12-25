@@ -157,7 +157,12 @@ def taper_stalk(obj, start, end, height):
     # The cut follows the old triangles: trim its zigzag to one clean edge, rounded as a fish's tail base is.
     co[:, 0] = np.maximum(co[:, 0], -end + 0.012 + 6 * (co[:, 2] - height) ** 2)
     set_positions(obj, co)
-    # The trim leaves slivers, which would show as dark flecks.
+    dissolve_slivers(obj, start)
+
+
+def dissolve_slivers(obj, start):
+    """Removes the slivers that trimming the stalk leaves more than `start` behind the middle, which would show as
+    dark flecks."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
     bmesh.ops.dissolve_degenerate(
