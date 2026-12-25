@@ -1,5 +1,5 @@
 // The volcano, the chest, the ruined staircase and the tiki, each standing where `layoutDecor` puts it.
-import { color, mix, mx_noise_float, positionWorld, smoothstep, texture } from 'three/tsl';
+import { color, float, mix, mx_noise_float, positionWorld, smoothstep, texture } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { DecorId, Placement } from '../sim/layout';
 import type { TankDims } from '../sim/tank';
@@ -58,8 +58,10 @@ export function createProps(
   stand('volcano', () => [scannedMesh(parts.volcano.mesh, volcano.material)]);
   stand('chest', () => {
     const wood = createScannedMaterial(parts.chest, { brightness: 4, algae: 0.5, silt: 0.5 });
-    // The blue of the chest's data map is its iron and brass.
-    wood.metalnessNode = texture(parts.chest.data).b.mul(0.4);
+    // The blue of the chest's data map is its iron and brass, which the wood's brightening would turn white.
+    const metal = texture(parts.chest.data).b;
+    wood.metalnessNode = metal.mul(0.4);
+    wood.colorNode = (wood.colorNode as THREE.Node<'vec3'>).mul(mix(float(1), float(0.4), metal));
     return [scannedMesh(parts.chest.mesh, wood), scannedMesh(parts.gold, createGold())];
   });
   stand('ruin', () => [scannedMesh(parts.ruin.mesh, createScannedMaterial(parts.ruin, { brightness: 2.2, algae: 0.4, silt: 0.6 }))]);

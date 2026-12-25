@@ -16,9 +16,11 @@ import { createScannedMaterial, type ScannedPart } from './scanned';
 
 /** Pores per metre across the rock. */
 const PORE_FREQUENCY = 300;
+/** Patches per metre of dark crust on the lava. */
+const CRUST_FREQUENCY = 140;
 /** Brightness of the lava in full daylight and in the dark of the evening, when it shows more. */
-const GLOW_DAY = 6;
-const GLOW_EVENING = 11;
+const GLOW_DAY = 9;
+const GLOW_EVENING = 16;
 
 export function createVolcanoMaterial(part: ScannedPart): {
   material: THREE.MeshStandardNodeMaterial;
@@ -31,7 +33,9 @@ export function createVolcanoMaterial(part: ScannedPart): {
   // The data map's blue: 1 on the lava at the crater's floor, less up its walls and in the cracks.
   const heat = texture(part.data).b;
   const lava = mix(color(0x8a1200), color(0xff6a12), smoothstep(0.35, 0.95, heat));
-  material.emissiveNode = lava.mul(heat.pow(1.8)).mul(strength);
+  // Molten rock is crusted over in places: without this a lit wall reads as a patch of paint.
+  const crust = smoothstep(-0.35, 0.45, mx_noise_float(positionWorld.mul(CRUST_FREQUENCY))).mul(0.92).add(0.08);
+  material.emissiveNode = lava.mul(heat.pow(1.8)).mul(crust).mul(strength);
   // The holes and grains of lava rock, finer than the model's textures hold.
   const pores = smoothstep(0.15, 0.6, mx_worley_noise_float(positionWorld.mul(PORE_FREQUENCY)));
   const grain = mx_noise_float(positionWorld.mul(PORE_FREQUENCY * 2.3)).mul(0.25);
