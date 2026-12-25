@@ -1,0 +1,180 @@
+// The living surface of the reef. The scans are bleached skeletons, so the colour is made here: from the baked
+// "paint" map (the scan's own shading and how open each point is, see `tools/blender/corals.py`), a palette per
+// piece and a mask of the growing tips.
+import {
+  attribute,
+  float,
+  mix,
+  mx_noise_float,
+  mx_worley_noise_float,
+  positionGeometry,
+  positionWorld,
+  saturation,
+  smoothstep,
+  texture,
+  uniform,
+  vec2,
+  vec3,
+} from 'three/tsl';
+import * as THREE from 'three/webgpu';
+import { addedLightLevel, letLightThrough, tankBounce, THIN_SHADOW_OFFSET } from '../fish/fishMaterial';
+import type { Sway } from '../flora/sway';
+import type { ReefModel } from '../sim/layout';
+import { vividness } from '../scene/vividness';
+import type { WaterTint } from '../water/waterTint';
+
+/** A living colouring: in the hollows, on the flesh, at the growing tips, and what glows faintly in the evening. */
+type Palette = { valley: number; flesh: number; tip: number; glow: number };
+
+/** The colourings a piece's `tint` chooses between: muted browns, greens and creams lead. */
+export const CORAL_PALETTES: Record<ReefModel | 'rubble', readonly Palette[]> = {
+  brain: [
+    { valley: 0x607c40, flesh: 0xa08a5c, tip: 0xc4b080, glow: 0x2c9c46 },
+    { valley: 0x6b8a48, flesh: 0x8d6c44, tip: 0xb49868, glow: 0x3aa050 },
+  ],
+  star: [
+    { valley: 0x5f8c4c, flesh: 0x8f6a46, tip: 0xbc9a70, glow: 0x35b060 },
+    { valley: 0x808a50, flesh: 0x84583a, tip: 0xb08a62, glow: 0x6a9030 },
+  ],
+  bush: [
+    { valley: 0x6e4a3c, flesh: 0xb08a6c, tip: 0xf2dce6, glow: 0x8a5a90 },
+    { valley: 0x6a3048, flesh: 0xb4667c, tip: 0xf4ccd4, glow: 0xa04870 },
+  ],
+  staghorn: [
+    { valley: 0x4a3822, flesh: 0x97784a, tip: 0xc4b0e4, glow: 0x6a58b0 },
+    { valley: 0x3c4428, flesh: 0x7e8048, tip: 0xeee4bc, glow: 0x58a048 },
+  ],
+  table: [{ valley: 0x4c3414, flesh: 0xac8236, tip: 0xead08c, glow: 0x9a8420 }],
+  cauliflower: [
+    { valley: 0x4e2844, flesh: 0x94587e, tip: 0xdcaccc, glow: 0x7a3c88 },
+    { valley: 0x44482a, flesh: 0x8a8448, tip: 0xd4cc94, glow: 0x5c9c3c },
+  ],
+  finger: [
+    { valley: 0x6a4a1c, flesh: 0xb48a38, tip: 0xf0dc9c, glow: 0xc87820 },
+    { valley: 0x40305c, flesh: 0x705c98, tip: 0xccb8e6, glow: 0x6858c0 },
+  ],
+  leaf: [
+    { valley: 0x33481c, flesh: 0x66843a, tip: 0xbccc70, glow: 0x3cb040 },
+    { valley: 0x55240f, flesh: 0x9c5228, tip: 0xdc9c62, glow: 0xc86018 },
+  ],
+  lobe: [
+    { valley: 0x55501e, flesh: 0x9a8c40, tip: 0xc0b468, glow: 0x80a028 },
+    { valley: 0x4c3a2c, flesh: 0x8c6c50, tip: 0xb89878, glow: 0x608840 },
+  ],
+  rubble: [
+    { valley: 0x8a8272, flesh: 0xc8c0ac, tip: 0xa87890, glow: 0x000000 },
+    { valley: 0x7a765c, flesh: 0xb4ac92, tip: 0x8c9460, glow: 0x000000 },
+  ],
+  fan: [
+    { valley: 0x5c0c0a, flesh: 0xa81e16, tip: 0xd4502c, glow: 0xc02810 },
+    { valley: 0x6c200c, flesh: 0xbc4814, tip: 0xe88c34, glow: 0xd05808 },
+  ],
+  clam: [{ valley: 0x64584a, flesh: 0xbcac94, tip: 0xc8b8a0, glow: 0x000000 }],
+};
+
+/** Per-instance colours, each a vec3, in the order of `Palette`. */
+export const CORAL_INSTANCE_ATTRIBUTES = ['coralValley', 'coralFlesh', 'coralTip', 'coralGlow'] as const;
+
+/** How far up the sway's bend each soft model's tips are taken: the fan moves most, stony corals not at all. */
+const SWAY_SHARE: Partial<Record<ReefModel | 'rubble', number>> = { fan: 0.45, leaf: 0.3 };
+/** Brightness of the evening fluorescence, as a share of its colour. */
+const GLOW = 0.09;
+/** Grains of mottling and of polyps per unit of the model, which reaches 1 from its axis. */
+const MOTTLE_FREQUENCY = 3.5;
+const POLYP_FREQUENCY = 38;
+
+export type CoralContext = {
+  water: WaterTint;
+  sway: Sway;
+};
+
+/** 0 by day, up to 1 in a lamp-lit evening: when the lamp's blue makes living coral glow. */
+const eveningGlow = () => {
+  const dusk = uniform(0).onRenderUpdate(({ scene }) => 1 - ((scene!.userData.daylight as number | undefined) ?? 1));
+  return addedLightLevel().mul(dusk);
+};
+
+/** What every part of the reef shares: the tank's bounce light, thin parts lit from behind, and the sway. */
+function living(
+  material: THREE.MeshSSSNodeMaterial,
+  colour: THREE.Node<'vec3'>,
+  occlusion: THREE.Node<'float'>,
+  glow: THREE.Node<'vec3'>,
+  thin: THREE.Node<'float'>,
+  swayShare: THREE.Node<'float'> | null,
+  ctx: CoralContext,
+): void {
+  const rich = saturation(colour, vividness).max(0);
+  material.colorNode = rich;
+  material.aoNode = occlusion;
+  material.emissiveNode = tankBounce(rich, ctx.water).mul(occlusion).add(glow.mul(eveningGlow()).mul(GLOW));
+  letLightThrough(material, rich, thin);
+  material.receivedShadowPositionNode = positionWorld.add(THIN_SHADOW_OFFSET.mul(thin));
+  if (swayShare) material.positionNode = ctx.sway.position(swayShare);
+}
+
+/** The material of one coral model, from its loaded material; its textures are shared with the model. */
+export function createCoralMaterial(
+  source: THREE.MeshStandardMaterial,
+  model: ReefModel | 'rubble',
+  ctx: CoralContext,
+): THREE.MeshSSSNodeMaterial {
+  const masks = attribute('color', 'vec4');
+  const [valley, flesh, tip, glow] = CORAL_INSTANCE_ATTRIBUTES.map((name) => attribute(name, 'vec3'));
+  const paint = texture(source.map!);
+  // Held in from black, which the scan's deepest holes would be.
+  const shade = paint.r.mul(2).clamp(0.55, 1.6);
+  const open = paint.g;
+
+  const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.62, side: source.side });
+  material.normalMap = source.normalMap;
+  material.normalScale.set(0, 0);
+  // The fan is a card cut out of its texture; its far mips thin out, so the cut is low.
+  if (model === 'fan') {
+    material.opacityNode = paint.a;
+    material.alphaTest = 0.3;
+    material.side = THREE.DoubleSide;
+  }
+
+  const at = positionGeometry;
+  const mottle = mx_noise_float(at.mul(MOTTLE_FREQUENCY).add(flesh!.mul(40)));
+  const polyps = smoothstep(0.1, 0.55, mx_worley_noise_float(at.mul(POLYP_FREQUENCY))).oneMinus();
+  const body = mix(valley!, flesh!, smoothstep(0.45, 0.95, open.add(mottle.mul(0.12))));
+  // Rubble is dead rock, where the third colour is a crust in patches, not a growing tip.
+  const tipped = model === 'rubble' ? smoothstep(0.05, 0.35, mottle) : masks.r.pow(1.3).mul(open.mul(0.5).add(0.5));
+  const colour = mix(body, tip!, tipped)
+    .mul(mottle.mul(0.3).add(1))
+    // Polyps: pale dots over the flesh.
+    .mul(polyps.mul(0.35).add(0.92))
+    // The scan's own fine shading.
+    .mul(shade.pow(1.1));
+
+  const sway = SWAY_SHARE[model];
+  const share = sway === undefined ? null : masks.b.mul(sway);
+  living(material, colour, paint.b.mul(0.7).add(0.3), glow!.mul(open), masks.g.mul(0.7), share, ctx);
+  return material;
+}
+
+/** The giant clam's soft mantle: mottled teal flesh with bright blue-green spots along its frilled lips. */
+export function createMantleMaterial(ctx: CoralContext): THREE.MeshSSSNodeMaterial {
+  const masks = attribute('color', 'vec4');
+  const along = masks.r, across = masks.g;
+  const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.6, side: THREE.DoubleSide });
+  // Stretched across, where the sheet is narrower than it is long.
+  const skin = vec2(along.mul(34), across.mul(20));
+  const warp = mx_noise_float(skin.mul(0.45));
+  const spots = smoothstep(0.22, 0.5, mx_worley_noise_float(skin.add(warp))).oneMinus();
+  const patches = mx_noise_float(skin.mul(0.28).add(7.1)).add(0.5).saturate();
+  const lines = smoothstep(0.55, 0.9, mx_noise_float(vec2(along.mul(70), across.mul(9))).abs().oneMinus());
+  // 0 along the middle of the gape, 1 at the outer edge of either lip.
+  const out = across.mul(2).sub(1).abs();
+  const deep = mix(vec3(0.004, 0.035, 0.06), vec3(0.03, 0.09, 0.035), patches);
+  const flesh = mix(mix(deep, vec3(0.02, 0.16, 0.2), lines.mul(0.45)), vec3(0.07, 0.5, 0.48), spots.mul(smoothstep(0.2, 0.7, out)));
+  // A pale seam near each lip's crest, and the siphon's dark mouth in the middle.
+  const seam = smoothstep(0.02, 0.09, out.sub(0.86).abs().add(warp.mul(0.03))).oneMinus();
+  const mouth = smoothstep(0.7, 1.2, vec2(along.sub(0.66).div(0.09), across.sub(0.5).div(0.09)).length());
+  const colour = mix(flesh, vec3(0.3, 0.32, 0.14), seam.mul(0.6)).mul(mouth.mul(0.92).add(0.08));
+  const occlusion = smoothstep(0, 0.6, out).mul(0.35).add(0.65);
+  living(material, colour, occlusion, vec3(0.02, 0.35, 0.3).mul(spots), float(0.35), float(0.14).mul(out), ctx);
+  return material;
+}

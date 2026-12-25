@@ -91,7 +91,7 @@ const BACK_RIM = 0.7;
  * Thin parts look up their shadow this far from where they are, up and back toward the sun and the lamp. A fin
  * would otherwise shade its own viewer-facing side from the light that shines through it.
  */
-const THIN_SHADOW_OFFSET = vec3(0, 0.006, -0.008);
+export const THIN_SHADOW_OFFSET = vec3(0, 0.006, -0.008);
 /** Brightness of the catch-light in the eye, per unit of environment intensity. */
 const CATCH_LIGHT = 1.35;
 
@@ -200,7 +200,7 @@ function livingColour(scan: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
  * for light that is added to the fish and not traced from a lamp. In the render group, as the water tint is, so
  * that a change reaches every material.
  */
-const addedLightLevel = () =>
+export const addedLightLevel = () =>
   uniform(1)
     .setGroup(renderGroup)
     .onRenderUpdate(
@@ -213,7 +213,7 @@ const addedLightLevel = () =>
  * above leaves out: without it the flanks, the side the viewer sees, are far darker than in a real tank. It has
  * come through the water, so it takes on some of the water's colour.
  */
-function tankBounce(colour: THREE.Node<'vec3'>, water: WaterTint): THREE.Node<'vec3'> {
+export function tankBounce(colour: THREE.Node<'vec3'>, water: WaterTint): THREE.Node<'vec3'> {
   const scatter = water.colourNode;
   const hue = scatter.div(max(max(scatter.r, scatter.g), max(scatter.b, 1e-4)));
   const tint = mix(float(BOUNCE_TINT_MURKY), float(BOUNCE_TINT_CLEAR), water.clarityNode);
@@ -254,7 +254,7 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species, water:
  * Adds the light that shines through from behind, brightest looking toward its source. Kept low enough that the
  * sun behind the tank, several times as strong as the lamp, makes the fins glow without burning out.
  */
-function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THREE.Node<'vec3'>, thinness: THREE.Node<'float'>): void {
+export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THREE.Node<'vec3'>, thinness: THREE.Node<'float'>): void {
   material.thicknessColorNode = colour.mul(thinness);
   material.thicknessDistortionNode = float(0.3);
   material.thicknessAmbientNode = float(0.2);

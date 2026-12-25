@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
-import { groundHeight, layoutDecor } from '../src/sim/layout';
+import { groundHeight, layoutDecor, layoutReef, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
@@ -13,10 +13,12 @@ const specs: FishSpec[] = [
   { length: 0.12, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75] },
   { length: 0.07, cruise: 0.06, maxTurn: 1.8, depthBand: [0.2, 0.55] },
 ];
-const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), layoutDecor(size), createRng(seed));
+/** Everything the fish of one tank size steer round: the decor and the reef. */
+const furnishings = (size: TankSize) => [...layoutDecor(size), ...reefObstacles(layoutReef(size), tankDims(size))];
+const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), furnishings(size), createRng(seed));
 
 test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touching anything', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size), sim = make(size);
+  const d = tankDims(size), decor = furnishings(size), sim = make(size);
   for (let i = 0; i < 36000; i++) {
     sim.step(DT);
     sim.fish.forEach((f, k) => {
@@ -55,7 +57,7 @@ const halfHeight = (spec: FishSpec) => spec.length * 0.3;
 // limit holds is collected over several seeds and asserted once, which is much quicker than asserting every step.
 // These limits are for the whole body: the centre, the nose and the tail, and half the height above and below.
 test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i cm tank and never get stuck', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size);
+  const d = tankDims(size), decor = furnishings(size);
   let wall = 9, gravel = 9, surface = 9, ornament = 9, apart = 9;
   // The least ground any fish covered in any one minute, as a fraction of the tank.
   let roam = 9;
@@ -116,7 +118,7 @@ test.each([60, 95, 130] as const)('a fish just above the volcano in the %i cm ta
 });
 
 test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank', (size) => {
-  const d = tankDims(size), decor = layoutDecor(size);
+  const d = tankDims(size), decor = furnishings(size);
   // Five of the larger fish are the hardest to fit.
   for (const crowd of [[specs[0]], Array<FishSpec>(5).fill(specs[0])]) {
     for (let seed = 1; seed <= 5; seed++) {
@@ -167,7 +169,7 @@ test('tall, short fish keep their height apart, not only their length', () => {
   const tall: FishSpec = { length: 0.07, height: 0.12, cruise: 0.05, maxTurn: 1.5, depthBand: [0.3, 0.7] };
   let apart = 9;
   for (let seed = 1; seed <= 5; seed++) {
-    const sim = createFishSim([tall, tall], tankDims(95), layoutDecor(95), createRng(seed));
+    const sim = createFishSim([tall, tall], tankDims(95), furnishings(95), createRng(seed));
     for (let i = 0; i < 18000; i++) {
       sim.step(DT);
       const [a, b] = sim.fish;

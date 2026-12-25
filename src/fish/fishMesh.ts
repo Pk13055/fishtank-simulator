@@ -21,7 +21,7 @@ export type FishMesh = {
  * A copy of the mesh's geometry in model units: meshopt packing keeps size and place in the node transform.
  * Nothing is shared with the model, so that disposing the copy frees no buffer another copy draws with.
  */
-function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+export function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   const source = mesh.geometry;
   const geometry = new THREE.BufferGeometry();
   geometry.setIndex(source.index?.clone() ?? null);

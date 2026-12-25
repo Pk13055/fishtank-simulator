@@ -2,13 +2,14 @@ import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
+import { createReef } from '../decor/reef';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, layoutDecor } from '../sim/layout';
+import { bubbleSources, layoutDecor, layoutReef, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -61,6 +62,7 @@ const FISH_SEED = 1;
  */
 export type Models = {
   angelfish: THREE.Group;
+  reef: THREE.Group;
 };
 
 export type TankScene = {
@@ -164,7 +166,15 @@ export function createTankScene(ctx: {
   const decor = layoutDecor(ctx.settings.size);
   contents.add(glass, createDecorStandIns(decor, d, sway), keyLight);
 
-  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
+  const reefPieces = layoutReef(ctx.settings.size);
+  const reef = createReef(ctx.models, reefPieces, d, {
+    water: waterTint,
+    sway,
+    ruins: decor.filter((p) => p.id === 'hut'),
+  });
+  contents.add(reef.object);
+  const obstacles = [...decor, ...reefObstacles(reefPieces, d)];
+  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, obstacles, createRng(FISH_SEED));
   const second = createSecondFishStandIn();
   contents.add(second);
 
@@ -230,6 +240,7 @@ export function createTankScene(ctx: {
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
     mirrors.setLamp(settings.lamp * lampShare);
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
+    scene.userData.daylight = sunState.daylight;
     scene.userData.billboardLight =
       (fillLight(settings.lamp) / DEFAULT_FILL) * lampShare +
       SUN_ON_BILLBOARDS * sunState.strength;
@@ -291,6 +302,9 @@ export function createTankScene(ctx: {
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
+      // First, and taken out, so that the sweep below does not free them again.
+      reef.dispose();
+      reef.object.removeFromParent();
       contents.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return;
         geometries.add(object.geometry);
