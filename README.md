@@ -15,7 +15,7 @@ npm run build && npm run preview
 npm run typecheck && npm run lint && npm test
 ```
 
-`npm test` takes a few minutes: the fish are simulated for ten minutes in several tanks.
+`npm test` takes about a minute. Before a merge, also run `npm run test:long`: it simulates the fish for longer and at more seeds, and times a simulation step, so it needs a quiet machine.
 
 ## Controls
 

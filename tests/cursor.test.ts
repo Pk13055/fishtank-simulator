@@ -1,61 +1,15 @@
 // The fish notice the cursor, each in its own way. The cursor is the line the viewer looks along through the water.
 // Set CURSOR_REPORT=1 to print the figures.
 import { describe, expect, test } from 'vitest';
-import { SPECIES, type SpeciesName } from '../src/fish/species';
-import { createCursor, type Sight } from '../src/sim/cursor';
-import type { FishState } from '../src/sim/fishMotion';
+import { SPECIES } from '../src/fish/species';
+import { createCursor } from '../src/sim/cursor';
 import { createRng } from '../src/sim/rng';
 import { cameraFrame } from '../src/sim/tank';
-import { createMargins, d, decor, DT, LONG, make, measureMargins, of, onScreen, SEEDS, sightThrough as sight, specs } from './wholeCast';
+import {
+  DT, LONG, SEEDS, alone, away, beside, createMargins, d, make, mean, measureMargins, middle, of, off, report, run, shoalOff, shoalRadius, specs, sightThrough as sight, type Sim,
+} from './wholeCast';
 
 const camera = cameraFrame(d);
-type Sim = ReturnType<typeof make>;
-
-/** Metres from a fish to the nearest point of that line. */
-function off(f: FishState, x: number, y: number): number {
-  const dx = x, dy = y - camera.y, dz = -camera.z;
-  const t = ((f.x * dx + (f.y - camera.y) * dy + (f.z - camera.z) * dz) / (dx * dx + dy * dy + dz * dz));
-  return Math.hypot(f.x - dx * t, f.y - camera.y - dy * t, f.z - camera.z - dz * t);
-}
-
-const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
-const report = (name: string, figures: Record<string, number>) => {
-  if (process.env.CURSOR_REPORT) console.log(name, JSON.stringify(figures, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
-};
-
-/** Steps `sim` for `seconds`, with the cursor where `at` says, and calls `each` after every step. */
-function run(
-  sim: Sim,
-  seconds: number,
-  at: (time: number) => Sight | null,
-  each?: (time: number) => void,
-  clicks = 0,
-): void {
-  for (let i = 0; i < Math.round(seconds / DT); i++) {
-    sim.step(DT, at(i * DT), clicks);
-    each?.(i * DT);
-  }
-}
-const away = () => null;
-
-const middle = (sim: Sim, name: SpeciesName) => {
-  const members = of(name);
-  return {
-    x: mean(members.map((k) => sim.fish[k]!.x)),
-    y: mean(members.map((k) => sim.fish[k]!.y)),
-    z: mean(members.map((k) => sim.fish[k]!.z)),
-  };
-};
-const shoalOff = (sim: Sim, x: number, y: number) => mean(of('cardinalfish').map((k) => off(sim.fish[k]!, x, y)));
-const shoalRadius = (sim: Sim) => {
-  const c = middle(sim, 'cardinalfish');
-  return mean(of('cardinalfish').map((k) => Math.hypot(sim.fish[k]!.x - c.x, sim.fish[k]!.y - c.y, sim.fish[k]!.z - c.z)));
-};
-/** A place for the cursor to rest: well to one side of where the shoal is, and a little above it. */
-const beside = (sim: Sim) => {
-  const c = middle(sim, 'cardinalfish');
-  return { x: c.x > 0 ? c.x - 0.3 : c.x + 0.3, y: 0.3 };
-};
 
 test('a cursor that is away changes nothing at all', () => {
   const a = make(4), b = make(4);
@@ -165,154 +119,6 @@ test('the puffer is the boldest: it comes close, tilts to look, and follows', ()
   expect(figures.during).toBeGreaterThan(0.03);
   expect(figures.followed).toBeLessThan(0.14);
   expect(figures.tilt).toBeGreaterThan(0.15);
-});
-
-/** The tank of each seed with no cursor ever, simulated once, as far as asked, and remembered. */
-const undisturbed = new Map<number, { sim: Sim; steps: FishState[][] }>();
-/** Every fish of seed `seed`'s undisturbed tank, `seconds` after its start. */
-function alone(seed: number, seconds: number): FishState[] {
-  let tank = undisturbed.get(seed);
-  if (!tank) undisturbed.set(seed, (tank = { sim: make(seed), steps: [] }));
-  const step = Math.round(seconds / DT);
-  while (tank.steps.length <= step) {
-    tank.steps.push(tank.sim.fish.map((f) => ({ ...f })));
-    tank.sim.step(DT);
-  }
-  return tank.steps[step]!;
-}
-const starts = [20, 25, 30, 35];
-
-/**
- * Brings the cursor up to a species' first fish and holds it there, and the same fish with no cursor: how far it
- * keeps from that place with and without.
- */
-function approach(name: SpeciesName, seconds: number) {
-  const k = of(name)[0]!;
-  const figures = { with: 0, without: 0, top: 0, topWithout: 0 };
-  const runs = SEEDS.length * starts.length;
-  for (const seed of SEEDS) {
-    for (const start of starts) {
-      const sim = make(seed);
-      run(sim, start, away);
-      // The line passes right by the fish.
-      const { x, y } = onScreen(sim.fish[k]!);
-      const near: number[] = [], nearAlone: number[] = [];
-      let top = 0, topAlone = 0;
-      run(sim, seconds, () => sight(x, y), (t) => {
-        near.push(off(sim.fish[k]!, x, y));
-        top = Math.max(top, Math.abs(sim.fish[k]!.speed));
-        const other = alone(seed, start + t + DT)[k]!;
-        nearAlone.push(off(other, x, y));
-        topAlone = Math.max(topAlone, Math.abs(other.speed));
-      });
-      const last = Math.floor(near.length / 2);
-      figures.with += mean(near.slice(last)) / runs;
-      figures.without += mean(nearAlone.slice(last)) / runs;
-      figures.top += top / runs;
-      figures.topWithout += topAlone / runs;
-    }
-  }
-  report(name, figures);
-  return figures;
-}
-
-test('the fusiliers dodge: swimming up to a waiting cursor, a burst past it, and then back to their laps', () => {
-  const k = of('fusilier')[0]!;
-  const figures = { dash: 0, ordinary: 0, kept: 0, keptAlone: 0, lap: 9 };
-  for (const seed of SEEDS) {
-    const sim = make(seed);
-    run(sim, 20, away);
-    // Where it will be two seconds on, left alone, is where the cursor waits.
-    const { x, y } = onScreen(alone(seed, 22)[k]!);
-    let dash = 0, ordinary = 0, nearest = 9, nearestAlone = 9, met = -1;
-    run(sim, 4, () => sight(x, y), (t) => {
-      const other = alone(seed, 20 + t + DT)[k]!;
-      const distance = off(sim.fish[k]!, x, y);
-      nearest = Math.min(nearest, distance);
-      nearestAlone = Math.min(nearestAlone, off(other, x, y));
-      if (met < 0 && distance < SPECIES.fusilier.spec.cursor!.keep * 0.75) met = t;
-      // The second and a half after it comes upon the cursor.
-      if (met >= 0 && t < met + 1.5) {
-        dash = Math.max(dash, sim.fish[k]!.speed);
-        ordinary = Math.max(ordinary, other.speed);
-      }
-    });
-    figures.dash += dash / SEEDS.length;
-    figures.ordinary += ordinary / SEEDS.length;
-    figures.kept += nearest / SEEDS.length;
-    figures.keptAlone += nearestAlone / SEEDS.length;
-    run(sim, 20, away);
-    let path = 0;
-    run(sim, 10, away, () => (path += Math.abs(sim.fish[k]!.speed) * DT));
-    figures.lap = Math.min(figures.lap, path);
-  }
-  report('fusilier', figures);
-  // Faster than it goes at any other time, and much faster than it would have here.
-  expect(figures.dash).toBeGreaterThan(0.26);
-  expect(figures.dash).toBeGreaterThan(1.25 * figures.ordinary);
-  expect(figures.kept).toBeGreaterThan(figures.keptAlone + 0.02);
-  expect(figures.lap).toBeGreaterThan(1);
-});
-
-test('the coralfish turns away early, unhurried; the angelfish only leaves room', () => {
-  const wary = approach('coralfish', 6);
-  expect(wary.with).toBeGreaterThan(wary.without + 0.04);
-  expect(wary.top).toBeLessThan(SPECIES.coralfish.spec.cruise * 1.5);
-  const calm = approach('angelfish', 6);
-  expect(calm.with).toBeGreaterThan(calm.without + 0.02);
-  expect(calm.top).toBeLessThan(SPECIES.angelfish.spec.cruise * 1.25);
-});
-
-test('the wrasse is shy: it goes farther off than it would have, in among the rocks, and comes out again', () => {
-  const k = of('wrasse')[0]!;
-  const figures = { gone: 0, goneAlone: 0, sheltered: 0, shelteredAlone: 0, peek: 0 };
-  /** Solid things close about the fish: within their radius and its length. */
-  const about = (f: FishState) =>
-    decor.filter((o) => o.height > f.y - 0.02 && Math.hypot(o.x - f.x, o.z - f.z) < o.radius + specs[k]!.length).length;
-  const runs = SEEDS.length * starts.length;
-  for (const seed of SEEDS) {
-    for (const start of starts) {
-      const sim = make(seed);
-      run(sim, start, away);
-      const { x, y } = onScreen(sim.fish[k]!);
-      run(sim, 8, () => sight(x, y), (t) => {
-        // From the third second to the seventh, when it has had time to get there.
-        if (t < 2 || t >= 6) return;
-        figures.gone += off(sim.fish[k]!, x, y) / (4 / DT) / runs;
-        figures.goneAlone += off(alone(seed, start + t + DT)[k]!, x, y) / (4 / DT) / runs;
-      });
-      figures.sheltered += about(sim.fish[k]!) / runs;
-      figures.shelteredAlone += about(alone(seed, start + 8)[k]!) / runs;
-      const hidden = { x: sim.fish[k]!.x, z: sim.fish[k]!.z };
-      // The cursor goes; it comes out again.
-      let out = 0;
-      run(sim, 14, away, () => (out = Math.max(out, Math.hypot(sim.fish[k]!.x - hidden.x, sim.fish[k]!.z - hidden.z))));
-      figures.peek += out / runs;
-    }
-  }
-  report('wrasse', figures);
-  expect(figures.gone).toBeGreaterThan(figures.goneAlone + 0.02);
-  expect(figures.sheltered).toBeGreaterThan(figures.shelteredAlone + 0.25);
-  expect(figures.peek).toBeGreaterThan(0.03);
-});
-
-test('the lionfish is unmoved, and turns slowly to face the cursor', () => {
-  const k = of('lionfish')[0]!;
-  let facing = 0, moved = 0;
-  for (const seed of SEEDS) {
-    const sim = make(seed);
-    run(sim, 20, away);
-    const f = sim.fish[k]!;
-    const x = f.x + (f.x > 0 ? -0.18 : 0.18), y = f.y;
-    const from = { x: f.x, z: f.z };
-    run(sim, 14, () => sight(x, y));
-    moved += Math.hypot(f.x - from.x, f.z - from.z) / SEEDS.length;
-    const toX = x * (1 - f.z / camera.z) - f.x;
-    facing += (Math.cos(f.yaw) * Math.sign(toX)) / SEEDS.length;
-  }
-  report('lionfish', { facing, moved });
-  expect(facing).toBeGreaterThan(0.7);
-  expect(moved).toBeLessThan(0.05);
 });
 
 test('a fast swipe scatters the shoal, which regroups and comes back', () => {
