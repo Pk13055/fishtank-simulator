@@ -107,18 +107,21 @@ export const SPECIES = {
   },
   // Blackstripe cardinalfish: a loose shoal by the reef. Quick, small beats.
   cardinalfish: {
-    asset: null,
+    asset: 'cardinalfish',
     count: 10,
     spec: {
       length: 0.05, height: 0.022, cruise: 0.038, maxTurn: 3, depthBand: [0.2, 0.42], style: 'shoal',
       sizeSpread: 0.1, acceleration: 0.09, fin: { rest: 2.2, perMetre: 40 },
     },
     wave: { amplitude: 0.035, waves: 0.8, beatsPerMetre: 55, glide: 0, bank: 0.08, swing: 0.035, fan: 0.018 },
-    ...UNPAINTED,
+    // The living colours are painted in the texture.
+    skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0.25 },
+    // Also the look of its median fins, which are see-through too.
+    pectoral: { root: [0.34, 0.11, 0.07], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.25, rays: 6, rayOpacity: 0.62, membraneOpacity: 0.24 },
   },
   // Marr's fusilier: two, lapping the open water. Bursts of a strong, narrow tail beat, and glides.
   fusilier: {
-    asset: null,
+    asset: 'fusilier',
     count: 2,
     spec: {
       length: 0.11, height: 0.034, cruise: 0.165, maxTurn: 2.4, depthBand: [0.55, 0.8], style: 'cruise',
@@ -126,7 +129,8 @@ export const SPECIES = {
       fin: { rest: 0.8, perMetre: 4 },
     },
     wave: { amplitude: 0.075, waves: 0.9, beatsPerMetre: 15, glide: 0.92, curve: 0.7, bank: 0.4, swing: 0.012, fan: 0.006 },
-    ...UNPAINTED,
+    skin: { saturation: 1.4, tint: [1, 1, 1], bluishTint: [0.9, 1, 1.1], iridescence: 0.4 },
+    pectoral: { root: [0.55, 0.42, 0.36], rootShare: 0.6, rootEnd: 0.3, rootSoftness: 0.3, rays: 8, rayOpacity: 0.5, membraneOpacity: 0.1 },
   },
   // Valentin's sharpnose puffer: hangs before things and looks. A stiff body, rowed with the fins.
   puffer: {

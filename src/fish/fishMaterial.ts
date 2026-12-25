@@ -368,8 +368,8 @@ export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THR
 }
 
 /**
- * The pectorals: a clear membrane on a few soft rays. They are blended, so they write no depth and no motion
- * vectors.
+ * The pectorals, and the median fins of a fish with see-through ones: a clear membrane on soft rays. They are
+ * blended, so they write no depth and no motion vectors.
  */
 function createPectoral(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
@@ -399,13 +399,16 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   // The membrane clears toward the rim; the rays stay, and end softly.
   const membrane = mix(float(2.5 * look.membraneOpacity), float(look.membraneOpacity), smoothstep(0.1, 0.8, outward));
   const fan = mix(membrane, float(look.rayOpacity), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
-  let opacity: THREE.Node<'float'> = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  const solid = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
+  let opacity: THREE.Node<'float'> = solid;
   if (look.rootSoftness > 0) {
     // No straight cut where the fin leaves the flank, nor along its outer rays near there.
     const fromSide = min(uv().x, uv().x.oneMinus()).add(outward);
     opacity = opacity.mul(smoothstep(0, look.rootSoftness, outward)).mul(smoothstep(0, look.rootSoftness, fromSide));
   }
-  material.opacityNode = opacity;
+  // A median fin drawn this way (no pectoral mask) is as dense as two of a pectoral's membranes, and its root
+  // is in the body, so it needs no softening.
+  material.opacityNode = mix(solid.oneMinus().pow(2).oneMinus(), opacity, masks.b);
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
