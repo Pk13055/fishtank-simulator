@@ -8,10 +8,14 @@ import { CLEAR_VIEW_CLARITY, type WaterTint } from '../water/waterTint';
 /** The plain backing's colour at the floor and at the framed height, as factors on the colour of the water. */
 const BACKING_BOTTOM = vec3(0, 0.14, 0.46);
 const BACKING_TOP = vec3(0, 0.9, 2.3);
-/** And at the surface, above the picture: the water brightens toward it, as if the light were just above. */
+/** Toward the surface, above the picture: the water brightens toward it, as if the light were just above. */
 const BACKING_SURFACE = vec3(0, 1.35, 3.1);
-/** The brightening toward the surface begins at this share of the framed height. */
+/** And higher still, where only the narrower shapes of window look. */
+const BACKING_ABOVE = vec3(0, 1.6, 3.5);
+/** Shares of the framed height between which the water brightens to `BACKING_SURFACE`, and beyond which further. */
 const BRIGHTENS_FROM = 0.9;
+const BRIGHTENS_TO = 1.3;
+const ABOVE_FROM = 1.28;
 /** The side panes are a little darker than the back, so the corners read. */
 const SIDE_SHADE = 0.75;
 /** Width of the silicone bead in a back corner, as seen on one pane. */
@@ -26,8 +30,10 @@ function backingColour(water: WaterTint, factor: THREE.Node<'vec3'>): THREE.Node
 /** The plain blue of the tank's far side: deep at the floor, lighter all the way up to the surface. */
 export function backingNode(d: TankDims, water: WaterTint): THREE.Node<'vec3'> {
   const height = smoothstep(0, d.framedHeight * 1.05, positionWorld.y);
-  const upper = smoothstep(d.framedHeight * BRIGHTENS_FROM, d.waterHeight, positionWorld.y);
-  return backingColour(water, mix(mix(BACKING_BOTTOM, BACKING_TOP, height), BACKING_SURFACE, upper));
+  const upper = smoothstep(d.framedHeight * BRIGHTENS_FROM, d.framedHeight * BRIGHTENS_TO, positionWorld.y);
+  const above = smoothstep(d.framedHeight * ABOVE_FROM, d.waterHeight, positionWorld.y);
+  const lit = mix(mix(BACKING_BOTTOM, BACKING_TOP, height), BACKING_SURFACE, upper);
+  return backingColour(water, mix(lit, BACKING_ABOVE, above));
 }
 
 /**

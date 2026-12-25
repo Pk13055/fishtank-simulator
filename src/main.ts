@@ -61,7 +61,7 @@ const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all
 ]);
 assets.dispose();
 
-/** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
+/** Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars. */
 function resize(): void {
   const { width, height } = fitFrame(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

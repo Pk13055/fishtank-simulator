@@ -34,8 +34,8 @@ This first piece is the tank, the water and its light, and two fish. It proves t
 Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.png` is the look to match, `murky-dim-130cm-blue.png` shows the settings turned down. They are references for framing, light and colour only, not for models.
 
 **View (decided):** whole tank, level, nearly still, front glass invisible. Both side walls, the back and the gravel are in frame; the water's surface is above the picture at every moment (owner's call, for the frame rate), with calm open water, brighter toward the top, where it was.
-- Call: vertical field of view 37°. The camera sits back from the front pane so the pane fills a 16:9 frame, cropping just above the gravel's cut front edge. Nothing in front of the pane is drawn or tinted. Drift is a slow sideways movement of about 1 cm.
-- Call: other window shapes show the same framing with dark bars.
+- Call: vertical field of view 37°. The camera sits back from the front pane so the pane fills a 16:9 frame (the composed picture), cropping just above the gravel's cut front edge. Nothing in front of the pane is drawn or tinted. Drift is a slow sideways movement of about 1 cm.
+- Decided (owner): the picture fills the window at normal screen shapes. 16:9 is the composed picture. Wider, up to 2.4:1, keeps the width and the floor and trims open water (and a little of the window) at the top. Narrower shows more water above, and from 3:2 to 5:4 also trims the sides a little. The camera never tilts or moves for it (an off-axis projection anchored at the floor). Beyond 2.4:1 and 5:4 there are dark bars. Fish keep inside what every shape shows.
 
 **Tank (decided: 130 cm):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. The size setting also offers 60 cm (0.60 x 0.35 x 0.32) and 95 cm (0.95 x 0.545 x 0.51). A size change rebuilds the layout behind a short fade. Decor positions are fractions of the tank; the ruin and extra plants appear only from 95 cm up.
 

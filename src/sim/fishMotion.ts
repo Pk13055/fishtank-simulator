@@ -139,13 +139,14 @@ export function createFishSim(
         x = huddle.anchorX + between(-spread, spread);
         z = huddle.anchorZ + between(-spread, spread) * 0.6;
         y = Math.min(
-          water.ceiling[k]!,
+          water.ceilingAt(k, z),
           Math.max(water.floorAt(k, x, z), huddle.anchorY + between(-spread, spread) * 0.5),
         );
-        if (Math.abs(x) > water.halfWidth[k]! || Math.abs(z) > water.halfDepth[k]!) continue;
+        if (Math.abs(x) > water.halfWidthAt(k, z) || Math.abs(z) > water.halfDepth[k]!) continue;
       } else {
-        x = between(-water.halfWidth[k]!, water.halfWidth[k]!);
+        const across = between(-1, 1);
         z = between(-water.halfDepth[k]!, water.halfDepth[k]!);
+        x = across * water.halfWidthAt(k, z);
         y = drives.heightInBand(k, x, z);
       }
       let room = Infinity, comfortable = true;
@@ -257,9 +258,9 @@ export function createFishSim(
       // Sculling never takes a fish anywhere it could not swim to.
       const x = f.x + intent.driftX * dt, y = f.y + intent.driftY * dt, z = f.z + intent.driftZ * dt;
       if (
-        Math.abs(x) <= water.halfWidth[k]! &&
+        Math.abs(x) <= water.halfWidthAt(k, z) &&
         Math.abs(z) <= water.halfDepth[k]! &&
-        y <= water.ceiling[k]! &&
+        y <= water.ceilingAt(k, z) &&
         y >= water.floorAt(k, x, z) &&
         water.isOpen(k, x, y, z)
       ) {

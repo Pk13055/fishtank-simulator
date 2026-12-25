@@ -2,7 +2,7 @@
 // fish. Every style of swimming asks here; none has avoidance of its own.
 import { groundHeight, type Placement } from './layout';
 import type { FishSpec, FishState } from './fishMotion';
-import type { TankDims } from './tank';
+import { NARROWEST_ASPECT, viewHalfWidthAt, viewTopAt, WIDEST_ASPECT, type TankDims } from './tank';
 
 /** A gap past decor narrower than this many body lengths is no way past. */
 const MIN_PASSAGE = 0.25;
@@ -50,7 +50,7 @@ export function createWater(
   const count = specs.length;
   /** Each fish's own length and half height, and how far it reaches along its length from its centre. */
   const length = new Float64Array(count), halfHeight = new Float64Array(count), reach = new Float64Array(count);
-  const halfWidth = new Float64Array(count), halfDepth = new Float64Array(count), ceiling = new Float64Array(count);
+  const glassHalfWidth = new Float64Array(count), halfDepth = new Float64Array(count), glassCeiling = new Float64Array(count);
   /**
    * Fish of one spec that swim together (shoal or cruise) are one group, named by its first fish, and give way to
    * each other by their movement, not only their places. Any other fish is a group of its own.
@@ -67,9 +67,9 @@ export function createWater(
     // Each margin grows with the fish, so that its body stays out of things. After a turn its reach may be toward
     // anything.
     const fromGlass = Math.max(length[k]! * 0.55, reach[k]! + CLEARANCE / 2);
-    halfWidth[k] = d.width / 2 - fromGlass;
+    glassHalfWidth[k] = d.width / 2 - fromGlass;
     halfDepth[k] = d.depth / 2 - fromGlass;
-    ceiling[k] = d.framedHeight - Math.max(0.045, halfHeight[k]! + CLEARANCE);
+    glassCeiling[k] = d.framedHeight - Math.max(0.045, halfHeight[k]! + CLEARANCE);
     group[k] = spec.style === 'shoal' || spec.style === 'cruise' ? specs.indexOf(spec) : k;
     const fastest = spec.cruise * Math.max(1, spec.burst?.boost ?? 1) * 1.5;
     range[k] = Math.max(NEAR_LENGTHS * length[k]!, fastest / 1.2 + length[k]!, 0.25);
@@ -91,6 +91,19 @@ export function createWater(
   /** The obstacles and fish near the fish last surveyed. */
   const nearObstacles = new Int32Array(obstacles.length), nearFish = new Int32Array(count);
   let nearObstacleCount = 0, nearFishCount = 0;
+
+  // The picture's half width in the narrowest window and its top in the widest, both linear in depth: their values
+  // at z = 0 and how much they close in for each metre toward the viewer.
+  const viewSide = viewHalfWidthAt(d, 0, NARROWEST_ASPECT), sideClosing = viewSide - viewHalfWidthAt(d, 1, NARROWEST_ASPECT);
+  const viewTop = viewTopAt(d, 0, WIDEST_ASPECT), topClosing = viewTop - viewTopAt(d, 1, WIDEST_ASPECT);
+
+  // Inside the glass, and inside the picture of the narrowest window: the same for every window, so that the
+  // window's shape never changes what the fish do.
+  const halfWidthAt = (k: number, z: number) =>
+    Math.min(glassHalfWidth[k]!, viewSide - sideClosing * z - length[k]! / 2);
+  // Below the top of the picture of the widest window, which trims the most water.
+  const ceilingAt = (k: number, z: number) =>
+    Math.min(glassCeiling[k]!, viewTop - topClosing * z - halfHeight[k]! - CLEARANCE);
 
   const floorAt = (k: number, x: number, z: number) =>
     Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight[k]! + CLEARANCE), lowest[k]!);
@@ -132,10 +145,17 @@ export function createWater(
   /** How far fish `k` can go along the heading before it is within `berth` of the glass, gravel or surface. */
   function boundDistance(k: number, hx: number, hy: number, hz: number, berth: number): number {
     const f = fish[k]!;
+    // The sides and top that the picture sets close in toward the viewer, so a heading meets them where the two
+    // lines cross, not where they are at the fish's own depth.
+    const side = viewSide - sideClosing * f.z - length[k]! / 2 - berth;
+    const top = viewTop - topClosing * f.z - halfHeight[k]! - CLEARANCE - berth / 2;
     return Math.min(
-      distanceToBound(f.x, hx, -halfWidth[k]! + berth, halfWidth[k]! - berth),
+      distanceToBound(f.x, hx, -glassHalfWidth[k]! + berth, glassHalfWidth[k]! - berth),
       distanceToBound(f.z, hz, -halfDepth[k]! + berth, halfDepth[k]! - berth),
-      distanceToBound(f.y, hy, floorAt(k, f.x, f.z) + berth / 2, ceiling[k]! - berth / 2),
+      distanceToBound(f.y, hy, floorAt(k, f.x, f.z) + berth / 2, glassCeiling[k]! - berth / 2),
+      distanceToCrossing(side - f.x, hx + sideClosing * hz),
+      distanceToCrossing(side + f.x, -hx + sideClosing * hz),
+      distanceToCrossing(top - f.y, hy + topClosing * hz),
     );
   }
 
@@ -287,9 +307,9 @@ export function createWater(
     obstacles,
     length,
     halfHeight,
-    halfWidth,
+    halfWidthAt,
     halfDepth,
-    ceiling,
+    ceilingAt,
     group,
     aim,
     floorAt,
@@ -307,4 +327,9 @@ export function createWater(
 function distanceToBound(position: number, rate: number, low: number, high: number): number {
   if (rate === 0) return Infinity;
   return Math.max(0, ((rate > 0 ? high : low) - position) / rate);
+}
+
+/** Distance until a margin that shrinks by `rate` per metre travelled is used up. */
+function distanceToCrossing(margin: number, rate: number): number {
+  return rate > 0 ? Math.max(0, margin / rate) : Infinity;
 }

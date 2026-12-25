@@ -204,7 +204,7 @@ export function createDrives(
     const spec = specs[k]!;
     // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the ceiling wins.
     return Math.min(
-      water.ceiling[k]!,
+      water.ceilingAt(k, z),
       Math.max(water.floorAt(k, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.framedHeight),
     );
   };
@@ -219,8 +219,9 @@ export function createDrives(
     let best = -1;
     for (let attempt = 0; attempt < WAYPOINT_TRIES && best < d.width + farEnough; attempt++) {
       // Fish rarely get all the way to a waypoint, so waypoints lean toward the glass to draw them out of the middle.
-      const x = towardEnds(between(-1, 1)) * water.halfWidth[k]!;
+      const across = towardEnds(between(-1, 1));
       const z = towardEnds(between(-1, 1)) * water.halfDepth[k]!;
+      const x = across * water.halfWidthAt(k, z);
       const y = heightInBand(k, x, z);
       if (!water.isOpen(k, x, y, z)) continue;
       const distance = Math.hypot(x - f.x, y - f.y, z - f.z);
@@ -345,13 +346,13 @@ export function createDrives(
     const tilt = spec.maxTilt ?? MAX_PITCH;
     for (let out = 0.02; out < 0.34; out += 0.015) {
       const x = thing.x + Math.cos(around) * out, z = thing.z + Math.sin(around) * out;
-      if (Math.abs(x) > water.halfWidth[k]! || Math.abs(z) > water.halfDepth[k]!) return -1;
+      if (Math.abs(x) > water.halfWidthAt(k, z) || Math.abs(z) > water.halfDepth[k]!) return -1;
       const floor = water.floorAt(k, x, z);
       // A forager's nose reaches down to the gravel when it pecks.
       const wanted = forage
         ? groundHeight(x, z, d) + (water.length[k]! / 2) * Math.sin(tilt) + CLEARANCE * 1.4
         : thing.y + 0.012 + 0.04 * ((intent.quirk * 7) % 1);
-      const y = Math.min(water.ceiling[k]!, Math.max(floor, wanted));
+      const y = Math.min(water.ceilingAt(k, z), Math.max(floor, wanted));
       // A little room beyond the least, so that arriving does not leave it pressed against the thing.
       if (!water.isOpen(k, x, y - 0.006, z)) continue;
       let clear = true;
@@ -697,7 +698,12 @@ export function createDrives(
       wish.speed = straggling
         ? spec.cruise * 1.7
         : Math.min(spec.cruise * (1 + alarm) * intent.pace, across);
-      wish.turn = straggling ? 0.7 : wish.turn;
+      if (straggling) {
+        wish.turn = 0.7;
+        // Up and over whatever is between: a little above the others.
+        wish.pitch = Math.atan2(group.y + length - f.y, Math.hypot(group.x - f.x, group.z - f.z));
+        wish.driftY = clamp(group.y + length * 0.5 - f.y, 0.014);
+      }
       return;
     }
     // Hanging: facing with the others, sculling about.
