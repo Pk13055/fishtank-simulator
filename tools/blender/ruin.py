@@ -76,4 +76,5 @@ def main():
     print("triangles", common.triangle_count(low))
 
 
-main()
+if __name__ == "__main__":
+    main()

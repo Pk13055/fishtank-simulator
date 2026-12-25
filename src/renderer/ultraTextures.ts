@@ -9,8 +9,14 @@ export type UltraFile = { model: string; material: string; slot: 'base' | 'norma
 
 /** Every file there is. `tests/ultraTextures.test.ts` holds each to its model and to the format. */
 export const ULTRA_TEXTURES: readonly UltraFile[] = [
-  // A stand-in until the textures are baked: the volcano's own normal map.
+  { model: 'volcano', material: 'volcano', slot: 'base' },
   { model: 'volcano', material: 'volcano', slot: 'normal' },
+  ...['bush', 'table', 'rock_a', 'rock_b'].flatMap((material) => [
+    { model: 'reef', material, slot: 'base' as const },
+    { model: 'reef', material, slot: 'normal' as const },
+  ]),
+  { model: 'ruin', material: 'ruin', slot: 'normal' },
+  { model: 'chest', material: 'chest', slot: 'normal' },
 ];
 
 export const ultraPath = ({ model, material, slot }: UltraFile) => `assets/ultra/${model}.${material}.${slot}.ktx2`;
