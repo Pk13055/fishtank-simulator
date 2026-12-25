@@ -488,8 +488,8 @@ Re-planned on 2026-12-25, after the owner approved the angelfish, water, lightin
 
 Asked for by the owner, to be done after the models are in. Runs after Tasks 11, 12, 18 and 19 are merged.
 
-- [ ] **Step 1:** Make the window landscape, wider than tall, and let the sun sweep a wide arc across the whole of it during the day. This replaces the narrower sun path (azimuth -0.95 to +0.35) chosen during Task 16. Beams still start at the window, and noon must not fog the view or point straight at the lens.
-- [ ] **Step 2:** Rebalance beams, the patch on the gravel and the reflections for the new shape, with the real models in place. Commit `feat: landscape window with a sweeping sun`.
+- [x] **Step 1:** Make the window landscape, wider than tall, and let the sun sweep a wide arc across the whole of it during the day. This replaces the narrower sun path (azimuth -0.95 to +0.35) chosen during Task 16. Beams still start at the window, and noon must not fog the view or point straight at the lens.
+- [x] **Step 2:** Rebalance beams, the patch on the gravel and the reflections for the new shape, with the real models in place. Commit `feat: landscape window with a sweeping sun`.
 
 ---
 

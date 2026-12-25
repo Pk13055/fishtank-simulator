@@ -168,8 +168,8 @@ const REEF_SPOTS: readonly (ReefSpot<ReefModel> & { mound: number | null; tilt: 
   { model: 'cauliflower', mound: VOLCANO_MOUND, x: -0.197, z: 0.243, rotY: 3.4, tilt: 0.18, tint: 0.25, radius: 0.04, minSize: 60 },
   { model: 'brain', mound: VOLCANO_MOUND, x: -0.315, z: 0.286, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.058, minSize: 60 },
   { model: 'star', mound: VOLCANO_MOUND, x: -0.188, z: 0.329, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.036, minSize: 60 },
-  { model: 'finger', mound: VOLCANO_MOUND, x: -0.249, z: 0.357, rotY: 1.2, tilt: 0.15, tint: 0.15, radius: 0.028, minSize: 60 },
-  { model: 'leaf', mound: VOLCANO_MOUND, x: -0.342, z: 0.251, rotY: -0.5, tilt: -0.12, tint: 0.2, radius: 0.034, minSize: 95 },
+  { model: 'finger', mound: VOLCANO_MOUND, x: -0.234, z: 0.402, rotY: 1.2, tilt: 0.15, tint: 0.15, radius: 0.028, minSize: 60 },
+  { model: 'leaf', mound: VOLCANO_MOUND, x: -0.425, z: 0.274, rotY: -0.5, tilt: -0.12, tint: 0.2, radius: 0.034, minSize: 95 },
   { model: 'lobe', mound: VOLCANO_MOUND, x: -0.102, z: 0.177, rotY: 1.9, tilt: 0.12, tint: 0.3, radius: 0.027, minSize: 95 },
   // Between the staircase and the tiki, rising to the right of the tiki.
   { model: 'table', mound: TIKI_MOUND, x: 0.446, z: 0.186, rotY: -0.1, tilt: 0.14, tint: 0.25, radius: 0.058, minSize: 60 },
