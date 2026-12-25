@@ -300,10 +300,13 @@ describe('the options', () => {
         refresh: () => 120,
         scale: () => 0.8,
         canvas: { width: 3024, height: 1890 } as HTMLCanvasElement,
+        graphics: 'WebGL 2',
       },
       { open: true },
     );
-    expect(byClass('fc-figures').textContent).toBe('Frame rate–Screen120 HzScale0.80Real pixels3024 × 1890');
+    expect(byClass('fc-figures').textContent).toBe(
+      'Frame rate–Screen120 HzScale0.80Real pixels3024 × 1890GraphicsWebGL 2',
+    );
     expect(radio('quality').checked).toBe(true);
     radio('performance').fire('change');
     expect(setMode).toHaveBeenLastCalledWith('performance');

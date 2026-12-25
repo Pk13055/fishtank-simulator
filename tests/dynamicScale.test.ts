@@ -157,6 +157,37 @@ function sharing(seed: number, share: Record<number, number>) {
   return (scale: number) => (random() < share[scale]! ? 25 : 12);
 }
 
+describe('a background of late frames after a burst of load: the picture comes back', () => {
+  it.each([
+    [60, 'quality', 0.06], [60, 'quality', 0.08], [60, 'quality', 0.1],
+    [144, 'performance', 0.06], [144, 'performance', 0.08], [144, 'performance', 0.1],
+  ] as const)('%i Hz, %s mode, %f of the frames late whatever the scale', (hz, mode, share) => {
+    for (const seed of [1, 2, 3, 4]) {
+      const controller = make(mode, hz);
+      const machine = noisy(share, () => 500 / hz, hz, seed);
+      held(controller, 60, hz, machine);
+      // Two seconds of nothing but late frames.
+      changesOf(controller, 2, hz, () => 2500 / hz);
+      expect(controller.scale).toBeLessThan(0.9);
+      const soon = held(controller, 180, hz, machine);
+      expect(soon.changes).toBeLessThanOrEqual(16);
+      expect(held(controller, 600, hz, machine).scale).toBeGreaterThan(0.9);
+    }
+  });
+});
+
+describe('a machine that no scale helps', () => {
+  it('looks at the least scale ever more rarely: after a quarter of an hour, once in four minutes', () => {
+    const controller = make('performance', 120);
+    // Held to 60 frames a second, as a browser saving power holds a 120 Hz screen.
+    const halfRate = () => 14;
+    changesOf(controller, 900, 120, halfRate);
+    const looks = changesOf(controller, 1200, 120, halfRate).changes.filter((c) => c.scale === 0.5);
+    expect(looks.length).toBeGreaterThan(0);
+    expect(looks.length).toBeLessThanOrEqual(5);
+  });
+});
+
 describe('the scale settles where the machine is smooth', () => {
   it('goes down a warm machine step by step, though each step only thins the late frames, and stays there', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
@@ -177,7 +208,8 @@ describe('the scale settles where the machine is smooth', () => {
       changesOf(controller, 90, 60, air(seed));
       expect(controller.scale).toBe(0.7);
       const machine = sharing(seed, WARM);
-      changesOf(controller, 30, 60, machine);
+      // The machine warms in an instant here: a first step, judged against cool time, may be taken back and wait.
+      changesOf(controller, 90, 60, machine);
       expect(controller.scale).toBeLessThanOrEqual(0.6);
       const rest = changesOf(controller, 180, 60, machine);
       // A try of 0.7 once in the three minutes at most, given up at once.

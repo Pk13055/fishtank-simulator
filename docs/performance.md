@@ -1,8 +1,8 @@
 # Performance
 
-The first tank, at 130 cm. Measured on 2026-12-25 against the budgets of `AGENTS.md` section 10.
+The tank with its whole cast. The figures of draws, triangles, download and memory were measured on 2026-12-25 against the budgets of `AGENTS.md` section 10; the sections on speed work and load time are from the earlier tank with two fish, and say so.
 
-**Still to be measured, on a quiet machine:** frame times with the dynamic scale in its final form, at 1920 x 1080, 2560 x 1440, Retina and 3440 x 1440, in both modes. Run `node scripts/frametimes.mjs` (add `--headed` on a real monitor, for its own refresh rate). Every time below is from before the picture filled the window and the surface mirror went.
+**Still to be measured:** frame times on a 144 Hz screen and on a desktop GPU. Run `node scripts/frametimes.mjs` (add `--headed` on a real monitor, for its own refresh rate).
 
 The picture fills a window from 5:4 to 2.4:1, so on a 3440 x 1440 screen the canvas is 3440 x 1440 pixels, a third more than 2560 x 1440.
 
@@ -15,9 +15,11 @@ The picture fills a window from 5:4 to 2.4:1, so on a 3440 x 1440 screen the can
 
 The scene is rendered at 1, 0.9, 0.8, 0.7, 0.6 or 0.5 of the frame and rebuilt to full size by TAAU (`renderer/dynamicScale.ts`, `steadyTaau.ts`).
 
-- `?mode=quality` (default): full resolution first. The scale steps down only where 60 fps cannot be held, and back up as soon as it can.
-- `?mode=performance`: the screen's refresh rate first (read from 30 undrawn frames once the tank is ready, and after a move to another screen), with the most resolution that holds it. Where not even 0.5 holds it, the highest scale with the best frame rate is kept, and 0.5 is looked at again after 30 seconds, then every minute, in case a passing load was the cause.
-- Under vsync a frame on time does not say how much time was left, so a step up is tried; a try that fails is repeated ever more rarely (2 s, 4 s, … 120 s).
+- `?mode=quality` (default): full resolution first. The scale steps down only where 60 fps cannot be held, and back up where frames leave room.
+- `?mode=performance`: the screen's refresh rate first (read from 30 undrawn frames once the tank is ready, and after a move to another screen), with the most resolution that holds it.
+- Frames are judged in windows of half a second. More than half late steps down at once. More than a tenth late, lasting 5 s, steps down for 5 s on trial, and is taken back unless late frames became clearly rarer.
+- Under vsync a frame on time does not say how much time was left, so a step up is tried, after 2 s of calm, for 1.5 s. After one that fails no step up is tried for a minute, and none to that scale for 1, 2, then 4 minutes.
+- Where not even 0.5 holds the target, the highest scale with the best frame rate is kept, and 0.5 is looked at again after 30 s, then ever more rarely, to 4 minutes.
 - A new canvas size or tank starts the waits over.
 - A change of scale makes render targets anew and compiles nothing (checked on both backends), and keeps the temporal history.
 - TAAU's history is always clipped, as TRAA's is (`renderer/clippedTaauNode.js`): left as three.js has it, caustics and fish shadows moving over gravel trailed about 3 frames against TRAA's 2.2.
@@ -26,7 +28,23 @@ The scene is rendered at 1, 0.9, 0.8, 0.7, 0.6 or 0.5 of the frame and rebuilt t
 
 `?mode=ultra` draws the `ultra` tier at full scale, supersampled 1.5 times and at the screen's own pixel ratio, within 24 million scene pixels and the device's largest texture. It holds no frame rate. On the M3 a frame took roughly 1.6 to 1.8 times as long as in Quality at full scale (measured under load; rough).
 
+## On the M3, as played
+
+Built page under vsync at 60 Hz, `sun=0.25`, the machine cool (idle for some minutes before each 60 s run).
+
+| Size | Mode | Scale it settles at | Late frames | Changes after 10 s |
+|---|---|---|---|---|
+| 2560 x 1440 | quality | 1 | 0 % | 0 |
+| 1512 x 945 at ratio 2 | quality | 0.9 | 2 to 4 % | 0 |
+| 3440 x 1440 | quality, performance | 0.9 | 3.5 % | 0 |
+
+The CPU takes 3.3 ms a frame at the median and 4.0 ms at p99 (2560 x 1440, about 2.9 ms of it encoding the draws). The Air slows as it warms: held at 0.8 on a Retina window it had no late frame for 90 s and then up to 48 %; the controller follows it down step by step (0.9, then 0.8 at 80 s, 0.7 at 132 s, 0.6 at 146 s in one 5 minute run).
+
+The gravel's anisotropic filtering (8) costs about 1 % of a frame at 2560 x 1440.
+
 ## What the speed work gave
+
+The tank with two fish, before the picture filled the window and the surface mirror went.
 
 Each change measured alone, both versions loaded at once and taking turns, uncapped. Milliseconds a frame at 2560 x 1440, full scale.
 
@@ -62,11 +80,15 @@ Tried and dropped, as they gave nothing: cheaper exact Worley noise (0.07 ms), b
 
 ## Where a frame goes
 
-Each turned off in turn, at 2560 x 1440 before the work above; the parts overlap, so they do not add up: ambient occlusion about 4 ms, light shafts 4, reef 1.2, plants 1.0, window pane 0.7, gravel bed 0.7, pebbles' material 0.4, mirrors about 1.
+The tank with two fish. Each turned off in turn, at 2560 x 1440 before the work above; the parts overlap, so they do not add up: ambient occlusion about 4 ms, light shafts 4, reef 1.2, plants 1.0, window pane 0.7, gravel bed 0.7, pebbles' material 0.4, mirrors about 1.
+
+## Download
+
+A first visit fetches, uncompressed: 38.8 MB in Quality and Performance (36.9 MB of models, 1.9 MB of code and transcoder), and 66.2 MB in Ultra, which adds 27.4 MB of sharper textures.
 
 ## Load time
 
-Built page from localhost, 1920 x 1080. "Cold" has the shaders' names changed, so that neither Chrome nor Metal has them cached.
+The tank with two fish. Built page from localhost, 1920 x 1080. "Cold" has the shaders' names changed, so that neither Chrome nor Metal has them cached.
 
 | | Cold | Warm |
 |---|---|---|
@@ -77,7 +99,13 @@ Cold, after: renderer ready at 0.05 s, leaf textures painted at 0.26, 27 MB of m
 
 What changed is that the page no longer stops for 0.9 s (now at most 0.4 s), the message pulses on the compositor while it does, the tree line paints in half the time, and leaves are painted while the models load. Nothing is compiled after the first picture, after a change of size, or when the sun first rises or sets.
 
+## Memory
+
+The whole cast, 1280 x 720, WebGPU: Quality 100 geometries, 143 textures, 34 render targets, 221 MB on the GPU; Ultra 155 textures and 423 MB; back in Quality the first figures again, over three round trips.
+
 ## Ten minutes
+
+The tank with two fish; not yet run with the whole cast.
 
 Headless Chrome Beta, 1920 x 1080, sampled every 30 s. `renderer.info.memory` did not move in either run: 62 geometries, 107 textures, 35 render targets. No console message.
 
@@ -94,7 +122,7 @@ Frozen for two minutes (CDP `Page.setWebLifecycleState`) and hidden for two minu
 
 | Item | Budget | Measured at most |
 |---|---|---|
-| Draw calls | 300 | 202 (`high`, `ultra`), 159 (`low`) |
-| Triangles | 1.5 million | 0.98 million (`high` by day), 0.85 (night), 0.79 (`low`) |
+| Draw calls | 300 | by day 255 (`high`), 259 (`ultra`), 208 (WebGL 2 at `low`); at night 220 and 169 |
+| Triangles | 1.5 million | by day 1.35 million (`high`, `ultra`), 1.16 (WebGL 2); at night 1.18 and 0.99 |
 | Dynamic lights | 3, 2 with shadows | 2, both with shadows |
 | Full-scene passes | pre-pass, beauty, shadows, mirrors | the same, plus the small pass of bubbles, specks and pectoral fins |

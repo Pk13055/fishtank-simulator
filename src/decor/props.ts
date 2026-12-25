@@ -49,10 +49,10 @@ export function createProps(
 } {
   const object = new THREE.Group();
   const volcano = createVolcano(parts.volcano);
-  /** Adds the piece of decor `id`, if this tank has it, as these meshes. */
+  /** Adds the piece of decor `id` as these meshes, where the layout places it. */
   const stand = (id: PropId, meshes: () => THREE.Mesh[]) => {
     const placement = placements.find((p) => p.id === id);
-    if (!placement) return;
+    if (!placement) throw new Error(`the layout places no ${id}`);
     const group = standOnGravel(placement, d);
     group.name = id;
     group.add(...meshes());

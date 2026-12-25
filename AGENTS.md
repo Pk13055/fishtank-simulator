@@ -151,7 +151,7 @@ Default order, one `RenderPipeline`:
 
 ## 10. Performance and memory
 
-Budgets per frame at high tier. The first tank measures 202 draw calls and 0.98 million triangles (130 cm, day):
+Budgets per frame at high tier. The tank measures 255 to 259 draw calls and 1.35 million triangles by day (220 and 1.18 million at night), which leaves room for about 40 draws and 0.15 million triangles:
 
 | Item | Budget |
 |---|---|
@@ -184,6 +184,7 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=`. Default is `high`.
 | Scene supersampling, resolved down by TAAU | 1 | 1 | 1.5 |
 | Caustics texture | 1024² | 1024² | 2048² |
 | Anisotropy of model and leaf textures | as loaded | as loaded | 16 |
+| Anisotropy of the floor's textures | 8 | 8 | 16 |
 
 Every effect reads its settings from one `quality.ts`. No effect hard-codes a resolution or sample count. The WebGL 2 backend starts at `low`.
 
@@ -209,6 +210,7 @@ src/
   scene/             the tank on the page, lamp, sun, window
   water/             ripple sim, side mirrors, caustics, volume
   fish/              species definitions, instanced material, behaviour
+  crawlers/          snails and the starfish on the glass, and their marks
   flora/  decor/     plants, substrate, rocks, glass
   sim/               fixed-timestep loop, seeded RNG, game state (no three.js imports)
   ui/                DOM overlay (no three.js imports)

@@ -2,6 +2,21 @@
 // temporal resolve rebuilds it to full size. Under vsync a frame on time says nothing about how much time was
 // left, so more scale is tried, not computed, and a try that fails is made again ever more rarely. (The GPU's own
 // timestamps would not do instead: a tile-based GPU runs passes over one another, so they do not add up.)
+//
+// The controller is in one of these states ("late" is a share of the frames, judged in windows):
+//
+//   State      Held in       Entered                               Left
+//   settled    none below    at the start, and from every other    late often or long: step down; calm long enough
+//                                                                  and nothing held back: trial
+//   trial      tried >= 0    one step up from settled              holds -> settled there; late -> back down, and no
+//                                                                  step up for minutes
+//   check      check         one step down for lasting, but not    rarer by enough -> settled, the scale left has
+//                            overwhelming, lateness                failed; else taken back, lateness is background
+//   stuck      stuck > 0     late even at the least scale          frames get shorter or calm -> settled; longer ->
+//                                                                  step down; every so often: look
+//   look       lookedFrom    from stuck, down to the least scale   better there -> settled; else back to stuck
+//
+// An overwhelming share steps down at once, from settled or check, without a check.
 import { snapRefresh } from './refreshRate';
 
 /**
@@ -35,6 +50,11 @@ const SUSTAINED = 10;
  */
 const CHECK_MS = 5000;
 const HELPED = 0.8;
+/**
+ * A step also has to make them rarer by this many standard errors of the difference: the windows that call for a
+ * step are picked for being late, so a background alone looks helped by the frames that follow.
+ */
+const CHANCE = 1.5;
 /** After one that did not help, the next waits this long, and twice as long after each further one, to a most. */
 const HOLD_MS = 60_000;
 const MAX_HOLD_MS = 240_000;
@@ -72,7 +92,7 @@ const WORSE = 1.15;
  * at the scale in use.
  */
 const LOOK_MS = 30_000;
-const MAX_LOOK_MS = 60_000;
+const MAX_LOOK_MS = 240_000;
 /**
  * An interval longer than `PAUSE_MS` is a pause, a hidden tab or a build, and says nothing. But this many in a row
  * are a machine that slow; longer than `AWAY_MS` never is.
@@ -156,6 +176,8 @@ export function createScaleController(
   let tried = -1;
   let triedFrames = 0;
   let triedLate = 0;
+  /** How late frames were where the try started. */
+  let shareBeforeTry = 0;
   let skip = RESUME_MS;
   let time = 0, frames = 0, late = 0;
   let quick = 0, quickTime = 0;
@@ -265,7 +287,7 @@ export function createScaleController(
     if (isLate) triedLate++;
     const mean = tried / triedFrames;
     if (stuck === 0) {
-      if (triedLate > (Math.min(MOST_CALM_SHARE, Math.max(TRIAL_LATE_SHARE, 2 * background)) * TRIAL_MS) / target()) return failTrial();
+      if (triedLate > (Math.min(MOST_CALM_SHARE, Math.max(TRIAL_LATE_SHARE, 2 * background, 1.5 * shareBeforeTry)) * TRIAL_MS) / target()) return failTrial();
     } else if (tried >= WINDOW_MS && mean > stuck * WORSE) {
       return failTrial();
     }
@@ -294,7 +316,9 @@ export function createScaleController(
     if (seen + length < CHECK_MS) return false;
     check = null;
     const now = lateOnes / all;
-    if (now <= HELPED * share) {
+    // Fewer by more than chance would give: the difference of two such samples of one background.
+    const chance = Math.sqrt((2 * share * (1 - share)) / all);
+    if (now <= HELPED * share && share - now > CHANCE * chance) {
       // It helped: the scale left is more than the machine holds, whenever it was reached.
       backOff(from);
       sinceUp = Infinity;
@@ -385,6 +409,8 @@ export function createScaleController(
     if (retry[index - 1]! > 0 && sinceUp < HELD_MS) return;
     onTime = 0;
     tried = triedFrames = triedLate = 0;
+    // Before the change, which forgets it. A background too small for a step down is learnt only here.
+    shareBeforeTry = recent(HISTORY);
     change(index - 1);
   }
 

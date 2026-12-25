@@ -54,7 +54,6 @@ export function readGravelModel(model: THREE.Group): GravelParts {
     if (!map || !normalMap || !aoMap) throw new Error(`gravel: ${name} lacks a texture`);
     for (const each of [map, normalMap, aoMap]) {
       each.wrapS = each.wrapT = THREE.RepeatWrapping;
-      each.anisotropy = 8; // the floor is seen at a grazing angle
     }
     return { colour: map, normal: normalMap, data: aoMap };
   };
