@@ -1,7 +1,7 @@
 import { mix, positionWorld, saturation, smoothstep, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { vividness } from '../scene/vividness';
-import type { TankDims } from '../sim/tank';
+import { cameraFrame, type TankDims } from '../sim/tank';
 import { LAYER_DIRECT, LAYER_MIRRORED } from '../water/mirrors';
 import { CLEAR_VIEW_CLARITY, type WaterTint } from '../water/waterTint';
 
@@ -73,6 +73,21 @@ export function createGlass(
     const seam = new THREE.Mesh(seamGeometry, seamMaterial);
     seam.position.set(side * halfWidth, d.waterHeight / 2, -halfDepth);
     group.add(seam);
+  }
+
+  if (mirroredSides) {
+    // A side mirror shows its corner's bead a second time, beside the bead itself. At less than full resolution
+    // that copy steps against the sharp bead, so a strip as wide as the camera sees it is drawn over it.
+    const beadImageWidth = SEAM_WIDTH * (1 + (cameraFrame(d).z + halfDepth) / halfWidth);
+    const beadImageGeometry = new THREE.PlaneGeometry(beadImageWidth, d.waterHeight);
+    for (const side of [-1, 1]) {
+      const beadImage = new THREE.Mesh(beadImageGeometry, seamMaterial);
+      // Just inside the pane, facing as it does.
+      beadImage.position.set(side * (halfWidth - 0.0002), d.waterHeight / 2, beadImageWidth / 2 - halfDepth);
+      beadImage.rotation.y = (-side * Math.PI) / 2;
+      beadImage.layers.set(LAYER_DIRECT);
+      group.add(beadImage);
+    }
   }
 
   if (!mirroredSides) {

@@ -57,12 +57,10 @@ const BEAM_PEAK = 3.4;
 const BEAM_BEND = 3;
 const BEAM_STIR_GAIN = 5;
 /**
- * Share of the lamp's shafts left at the floor, as the beams fade on the way down; the share of the framed height below
- * the surface over which they gather, and the share of the width over which they fade out toward each side pane,
- * so that their cut ends do not show on either as blobs.
+ * Share of the lamp's shafts left at the floor, as the beams fade on the way down, and the share of the width over
+ * which they fade out toward each side pane, so that their cut ends do not show on either as blobs.
  */
 const BEAM_AT_FLOOR = 0.3;
-const BEAM_GATHERS_OVER = 0.16;
 const BEAM_FADES_OVER = 0.2;
 /**
  * The shafts of a light with `atFloor` come to their full strength between these shares of the framed height:
@@ -180,12 +178,11 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
       .mul(waveAt(strength, swayed).mul(STRENGTH_SWING).add(1))
       .add(BEAM_GAP);
     const fallOff = smoothstep(0, d.framedHeight, positionWorld.y).mul(1 - BEAM_AT_FLOOR).add(BEAM_AT_FLOOR);
-    const gathered = smoothstep(0, d.framedHeight * BEAM_GATHERS_OVER, float(d.waterHeight).sub(positionWorld.y));
     const clearOfPanes = smoothstep(0, d.width * BEAM_FADES_OVER, float(d.width / 2).sub(abs(positionWorld.x)));
     // Above the framed height the water is nearer the lamp than the beams are tuned for: undone, so that they do not
     // flare toward the top of a tall picture.
     const nearness = min(fall.div(height - d.framedHeight), 1).pow2();
-    return beam.mul(fallOff).mul(gathered).mul(clearOfPanes).mul(nearness);
+    return beam.mul(fallOff).mul(clearOfPanes).mul(nearness);
   };
   const streaks = PANE_STREAKS.map(([perMetre, rate, strength]) => ({ perMetre, rate, strength, phase: uniform(0).setGroup(renderGroup) }));
   /**

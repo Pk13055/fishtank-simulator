@@ -52,6 +52,12 @@ const LAMP_FLOOR_LIGHT_FULL = 9;
  */
 const LAMP_SHARE_SUNLIT = 0.3;
 const LAMP_SHARE_UNLIT = 0.4;
+/**
+ * Factors on the lamp's shafts, per colour, without sun: against the dark window and water they would otherwise
+ * be the brightest thing in the upper picture, and grey-white.
+ */
+const UNLIT_SHAFTS = new THREE.Vector3(0.5, 0.65, 0.72);
+const FULL_SHAFTS = new THREE.Vector3(1, 1, 1);
 /** Factor on the environment's fill at full sun: light bounced about the sunlit tank, which keeps the near sides readable. */
 const SUNLIT_FILL_GAIN = 1.1;
 /** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */
@@ -263,6 +269,7 @@ export function createTankScene(ctx: {
     const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
     // Inverse-square falloff, so every tank size gets the same light on its floor.
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
+    lampGain.copy(UNLIT_SHAFTS).lerp(FULL_SHAFTS, sunState.strength).multiplyScalar(lampShaftGain(d, lampHeight, settings.lamp));
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
     scene.userData.daylight = sunState.daylight;
     scene.userData.billboardLight =
@@ -312,7 +319,6 @@ export function createTankScene(ctx: {
     },
     applySettings(s) {
       settings = s;
-      lampGain.setScalar(lampShaftGain(d, lampHeight, s.lamp));
       sun.setClarity(s.clarity);
       waterTint.update(s);
       specks.applySettings(s);
