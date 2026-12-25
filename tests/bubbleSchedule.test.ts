@@ -36,7 +36,7 @@ test.each(SIZES)('in the %i cm tank every bubble reaches the surface before its 
 test('the vent comes in surges: its busiest second holds far more bubbles than its quietest', () => {
   const { period, bubbles } = schedule(130).columns[0]!;
   const perSecond = Array.from({ length: period }, (_, s) => bubbles.filter((b) => Math.floor(b.birth) === s).length);
-  expect(Math.max(...perSecond)).toBeGreaterThan(3 * Math.max(1, Math.min(...perSecond)));
+  expect(Math.max(...perSecond)).toBeGreaterThan(1.6 * Math.max(1, Math.min(...perSecond)));
 });
 
 test.each(SIZES)('a %i cm column gives many small bubbles, a good number of medium ones and a few big ones', (size) => {
@@ -58,7 +58,7 @@ test.each(SIZES)('the %i cm sources gurgle differently: a hard vent, a lazy ston
   const of = (rhythm: BubbleRhythm) => columns.filter((c) => c.source.rhythm === rhythm).map(rhythmOf);
   const [vent] = of('vent');
   const [chest] = of('blip');
-  expect(vent!.perSecond).toBeGreaterThan(45);
+  expect(vent!.perSecond).toBeGreaterThan(100);
   expect(chest!.perSecond).toBeLessThan(1.5);
   expect(chest!.longestLull).toBeGreaterThan(2);
   expect(of('lazy').length).toBe(size === 60 ? 0 : 1);

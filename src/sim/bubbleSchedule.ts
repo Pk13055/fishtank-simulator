@@ -41,7 +41,7 @@ type Rhythm = {
 };
 
 const RHYTHMS: Record<BubbleRhythm, Rhythm> = {
-  vent: { period: 29, burst: [10, 24], burstSeconds: 0.35, bigShare: 0.5, mediumShare: 0.3, surge: 0.7, surges: 5 },
+  vent: { period: 29, burst: [16, 34], burstSeconds: 0.3, bigShare: 0.55, mediumShare: 0.4, surge: 0.4, surges: 7 },
   lazy: { period: 37, burst: [7, 12], burstSeconds: 0.6, bigShare: 0.65, mediumShare: 0.3, surge: 0, surges: 0 },
   blip: { period: 23, burst: [1, 2], burstSeconds: 0.25, bigShare: 0.15, mediumShare: 0.5, surge: 0, surges: 0 },
 };

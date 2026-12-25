@@ -69,7 +69,7 @@ test('the volcano bubbles at every size, hard; from 95 cm one air stone bubbles 
   for (const [size, stones] of [[60, 0], [95, 1], [130, 1]] as const) {
     const d = tankDims(size), sources = bubbleSources(size), items = layoutDecor(size);
     expect(sources.map((s) => s.rhythm)).toEqual(stones ? ['vent', 'lazy', 'blip'] : ['vent', 'blip']);
-    expect(sources[0]!.rate).toBeGreaterThan(45);
+    expect(sources[0]!.rate).toBeGreaterThan(100);
     for (const s of sources.slice(1, -1)) {
       expect(s.rate).toBeLessThan(sources[0]!.rate / 5);
       expect(s.z).toBeLessThan(0);

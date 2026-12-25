@@ -41,9 +41,9 @@ const SPOTS: readonly Spot[] = [
  */
 const PLANT_SPOTS: readonly Spot[] = [
   // Behind and beside the staircase, seen past and through its arch.
-  { id: 'plant', plant: 'eelgrass', x: 0.200, z: -0.897, rotY: 0, height: 0.44, radius: 0.032, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: 0.228, z: -0.900, rotY: 0, height: 0.36, radius: 0.028, minSize: 60 },
   { id: 'plant', plant: 'eelgrass', x: 0.438, z: -0.834, rotY: 0, height: 0.5, radius: 0.05, minSize: 60 },
-  { id: 'plant', plant: 'eelgrass', x: -0.018, z: -0.880, rotY: 0, height: 0.3, radius: 0.038, minSize: 95 },
+  { id: 'plant', plant: 'eelgrass', x: -0.018, z: -0.880, rotY: 0, height: 0.32, radius: 0.038, minSize: 95 },
   // At its flanks, wall foot and steps.
   { id: 'plant', plant: 'feather', x: 0.031, z: -0.429, rotY: 0, height: 0.17, radius: 0.045, minSize: 60 },
   { id: 'plant', plant: 'feather', x: 0.385, z: -0.371, rotY: 0, height: 0.18, radius: 0.042, minSize: 95 },
@@ -52,15 +52,15 @@ const PLANT_SPOTS: readonly Spot[] = [
   // Behind the chest.
   { id: 'plant', plant: 'feather', x: -0.054, z: -0.071, rotY: 0, height: 0.12, radius: 0.035, minSize: 130 },
   // At the tiki's back and foot.
-  { id: 'plant', plant: 'eelgrass', x: 0.592, z: -0.543, rotY: 0, height: 0.36, radius: 0.04, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: 0.542, z: -0.777, rotY: 0, height: 0.31, radius: 0.04, minSize: 60 },
   { id: 'plant', plant: 'feather', x: 0.662, z: -0.243, rotY: 0, height: 0.15, radius: 0.038, minSize: 95 },
   { id: 'plant', plant: 'red', x: 0.623, z: -0.063, rotY: 0, height: 0.075, radius: 0.032, minSize: 60 },
   // Round the volcano's foot and behind it.
   { id: 'plant', plant: 'feather', x: -0.785, z: -0.129, rotY: 0, height: 0.2, radius: 0.055, minSize: 60 },
   { id: 'plant', plant: 'red', x: -0.669, z: 0.100, rotY: 0, height: 0.095, radius: 0.045, minSize: 60 },
   { id: 'plant', plant: 'red', x: -0.831, z: 0.214, rotY: 0, height: 0.075, radius: 0.038, minSize: 60 },
-  { id: 'plant', plant: 'eelgrass', x: -0.769, z: -0.771, rotY: 0, height: 0.48, radius: 0.055, minSize: 95 },
-  { id: 'plant', plant: 'eelgrass', x: -0.146, z: -0.886, rotY: 0, height: 0.27, radius: 0.035, minSize: 130 },
+  { id: 'plant', plant: 'eelgrass', x: -0.843, z: -0.686, rotY: 0, height: 0.34, radius: 0.05, minSize: 95 },
+  { id: 'plant', plant: 'eelgrass', x: -0.100, z: -0.871, rotY: 0, height: 0.21, radius: 0.035, minSize: 130 },
   // Thinner than before at the sides and back corners.
   { id: 'plant', plant: 'eelgrass', x: 0.892, z: -0.300, rotY: 0, height: 0.55, radius: 0.06, minSize: 60 },
   { id: 'plant', plant: 'eelgrass', x: -0.900, z: -0.371, rotY: 0, height: 0.5, radius: 0.056, minSize: 60 },
@@ -141,10 +141,10 @@ export const AIR_STONE_HEIGHT = 0.02;
  * foot, before it is turned. The crater leans, as the whole rock does.
  */
 const VENT = { x: -0.035, y: 0.73, z: 0.01 };
-const VENT_RATE = 65;
+const VENT_RATE = 190;
 const CHEST_RATE = 0.6;
 /** Column radius at the start and at the surface, in the 130 cm tank. */
-const VENT_MOUTH = 0.008;
+const VENT_MOUTH = 0.014;
 const VENT_SPREAD = 0.05;
 const STONE_MOUTH = 0.01;
 const STONE_SPREAD = 0.04;

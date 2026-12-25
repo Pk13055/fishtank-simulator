@@ -43,7 +43,7 @@ const PUSH_HEIGHT = 0.0045;
 const PUSH_RADIUS_BASE = 0.012;
 const PUSH_STEPS = 8;
 const BIG_PUSH_STEPS = 12;
-const PUSH_SLOTS = 9;
+const PUSH_SLOTS = 14;
 const BIG_PUSH_SLOTS = 5;
 
 /**
