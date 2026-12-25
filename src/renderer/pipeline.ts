@@ -31,6 +31,7 @@ import { LAYER_BED, LAYER_LIGHT_DETAIL, LAYER_MIRRORED } from '../water/mirrors'
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
 import { litFlag, litOcclusion } from './litOcclusion';
+import { spreadBlur } from './shaftBlur';
 import { steadyTaau } from './steadyTaau';
 import { LAYER_UNRESOLVED, unresolvedPass } from './unresolvedPass';
 
@@ -65,22 +66,6 @@ function yieldToPage(): Promise<void> {
     };
     channel.port2.postMessage(null);
   });
-}
-
-/** The private members of `GaussianBlurNode` changed here; three.js is pinned, and a test watches for a change. */
-type Blur = { setSize(width: number, height: number): void; _invSize: { value: THREE.Vector2 } };
-
-/**
- * Keeps `blur`'s taps as far apart on screen whatever the scale of what it blurs: `spread.value` texels per texel
- * at full scale. A `directionNode` would do it too, but costs the merged taps even at full scale.
- */
-function spreadTaps(blur: object, spread: { value: number }): void {
-  const node = blur as Blur;
-  const setSize = node.setSize.bind(node);
-  node.setSize = (width, height) => {
-    setSize(width, height);
-    node._invSize.value.multiplyScalar(spread.value);
-  };
 }
 
 /**
@@ -175,8 +160,7 @@ export function createPipeline(
   const shaftLayers = new THREE.Layers();
   shaftLayers.set(LAYER_SHAFTS);
   let volumePass: THREE.PassNode | null = null;
-  /** The share of a texel between the taps of the shafts' blur, per texel at full scale. */
-  const shaftSpread = { value: 1 };
+  let spreadShaftBlur: ((spread: number) => void) | null = null;
   if (shafts) {
     const useDepth = (one: THREE.Node) => {
       shafts.material.depthNode = one;
@@ -191,7 +175,7 @@ export function createPipeline(
     volumePass.name = 'Shafts';
     volumePass.setLayers(shaftLayers);
     const blurred = gaussianBlur(volumePass.getTextureNode(), null, quality.shaftBlur);
-    spreadTaps(blurred, shaftSpread);
+    spreadShaftBlur = spreadBlur(blurred);
     beams = blurred.rgb;
     disposables.push(volumePass, blurred);
   }
@@ -272,7 +256,7 @@ export function createPipeline(
     if (ambient) ambient.resolutionScale = quality.aoScale * next;
     // The shafts and their blur follow, as they are much of what a frame costs.
     volumePass?.setResolutionScale(quality.shaftScale * next);
-    shaftSpread.value = next;
+    spreadShaftBlur?.(next);
   }
   setScale(quality.sceneScale.max);
 

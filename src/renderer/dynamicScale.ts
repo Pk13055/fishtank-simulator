@@ -47,8 +47,8 @@ const WORSE = 1.15;
  * that finds nothing, at most this long: what made the frames long may have passed without their length changing
  * at the scale in use.
  */
-const LOOK_MS = 120_000;
-const MAX_LOOK_MS = 240_000;
+const LOOK_MS = 30_000;
+const MAX_LOOK_MS = 60_000;
 /**
  * An interval longer than `PAUSE_MS` is a pause, a hidden tab or a build, and says nothing. But this many in a row
  * are a machine that slow; longer than `AWAY_MS` never is.
@@ -249,7 +249,7 @@ export function createScaleController(
       }
       sinceLook += length;
       if (sinceLook >= lookWait && index < least) {
-        sinceLook = onTime = 0;
+        sinceLook = 0;
         lookedFrom = index;
         change(least);
         return;
@@ -260,9 +260,10 @@ export function createScaleController(
         stepDown();
         return;
       }
-      // The floor does not hold it either. More pixels may cost no frames: see, from here up.
+      // The floor does not hold it either. More pixels may cost no frames: see, from here up; but at once only
+      // where the step above has not failed before.
       stuck = mean;
-      onTime = MAX_UP_WAIT_MS;
+      onTime = index > 0 && waits[index - 1] === UP_WAIT_MS ? MAX_UP_WAIT_MS : 0;
     } else if (share > CALM_SHARE) {
       // A few late frames, as ordinary hitches make, only hold the wait up.
       return;

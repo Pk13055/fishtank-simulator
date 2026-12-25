@@ -16,7 +16,7 @@ The picture fills a window from 5:4 to 2.4:1, so on a 3440 x 1440 screen the can
 The scene is rendered at 1, 0.9, 0.8, 0.7, 0.6 or 0.5 of the frame and rebuilt to full size by TAAU (`renderer/dynamicScale.ts`, `steadyTaau.ts`).
 
 - `?mode=quality` (default): full resolution first. The scale steps down only where 60 fps cannot be held, and back up as soon as it can.
-- `?mode=performance`: the screen's refresh rate first (read from 30 undrawn frames once the tank is ready, and after a move to another screen), with the most resolution that holds it. Where not even 0.5 holds it, the highest scale with the best frame rate is kept, and 0.5 is looked at again after 2 minutes, then every 4, in case a passing load was the cause.
+- `?mode=performance`: the screen's refresh rate first (read from 30 undrawn frames once the tank is ready, and after a move to another screen), with the most resolution that holds it. Where not even 0.5 holds it, the highest scale with the best frame rate is kept, and 0.5 is looked at again after 30 seconds, then every minute, in case a passing load was the cause.
 - Under vsync a frame on time does not say how much time was left, so a step up is tried; a try that fails is repeated ever more rarely (2 s, 4 s, … 120 s).
 - A new canvas size or tank starts the waits over.
 - A change of scale makes render targets anew and compiles nothing (checked on both backends), and keeps the temporal history.

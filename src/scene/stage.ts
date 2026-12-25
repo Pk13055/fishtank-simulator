@@ -256,8 +256,7 @@ export function createStage(ctx: {
     if (!frozen && onAnotherScreen()) {
       ctx.onScreenChange();
       drawOnce = true;
-      // Before the first tank is ready there is no reading to make again.
-      if (window.__ready) reader.start();
+      reader.again();
     }
     if (reader.reading) {
       const rate = reader.add(interval);
