@@ -1,8 +1,8 @@
-// The reef: every coral model drawn once, instanced over its pieces, with rubble about their feet.
+// The reef: every coral and rock model drawn once, instanced over its places, with rubble about the feet.
 import * as THREE from 'three/webgpu';
 import { bakeGeometry } from '../fish/fishMesh';
 import { LEAF_BEND, LEAF_MOTION } from '../flora/sway';
-import { groundHeight, type Placement, type ReefModel, type ReefPiece } from '../sim/layout';
+import { groundHeight, type Placement, type ReefModel, type ReefPiece, type ReefRock } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
 import {
@@ -10,6 +10,7 @@ import {
   CORAL_PALETTES,
   createCoralMaterial,
   createMantleMaterial,
+  createRockMaterial,
   MANTLE_SWAY_REACH,
   SWAY_REACH,
   type CoralContext,
@@ -17,14 +18,13 @@ import {
 
 /** The clam's second part: its mantle, drawn wherever the clam's shell is. */
 const MANTLE = 'clam_mantle';
-/** A piece's foot is sunk this share of its height into the gravel; domes more, so that they do not sit like balls. */
-const SINK_SHARE = 0.07;
-const DOME_SINK_SHARE = 0.22;
+/** A foot is sunk this share of its height into what it stands on; domes much more, to be bedded and not balls. */
+const SINK_SHARE = 0.1;
+const DOME_SINK_SHARE = 0.38;
+const ROCK_SINK_SHARE = 0.18;
 const DOMES: readonly ReefModel[] = ['brain', 'star'];
-/** The table's stem is drawn out this much, to lift its plate clear of what grows round it. */
-const TABLE_STRETCH = 1.5;
 /** Stones about each piece's foot, at most this many and this wide (130 cm tank, metres from their axis). */
-export const RUBBLE_PER_PIECE = 3;
+export const RUBBLE_PER_PIECE = 2;
 const RUBBLE_MIN = 0.008;
 const RUBBLE_MAX = 0.02;
 const RUBBLE_SEED = 7;
@@ -60,7 +60,7 @@ export type Reef = {
 };
 
 /** The mesh of each name `pieces` need, or an error naming the one `reef.glb` lacks. */
-function lookUp(source: THREE.Group, pieces: readonly ReefPiece[]): Map<string, THREE.Mesh> {
+function lookUp(source: THREE.Group, pieces: readonly (ReefPiece | ReefRock)[]): Map<string, THREE.Mesh> {
   const names = new Set<string>(['rubble', ...pieces.map((p) => p.model)]);
   if (names.has('clam')) names.add(MANTLE);
   source.updateMatrixWorld(true);
@@ -73,33 +73,73 @@ function lookUp(source: THREE.Group, pieces: readonly ReefPiece[]): Map<string, 
   );
 }
 
-/** Stands `geometry` as `piece` says, leaning, turned and as large as the piece's cylinder holds. */
-function place(geometry: THREE.BufferGeometry, piece: ReefPiece, d: TankDims): THREE.Matrix4 {
-  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(piece.tilt, piece.rotY, 0, 'YXZ'));
+/** The lowest gravel under the middle of a circle, so that no side of what stands on it floats. */
+function lowestGround(x: number, z: number, radius: number, d: TankDims): number {
+  let ground = groundHeight(x, z, d);
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    ground = Math.min(ground, groundHeight(x + Math.cos(angle) * radius * 0.6, z + Math.sin(angle) * radius * 0.6, d));
+  }
+  return ground;
+}
+
+/** How far `geometry`, turned by `turn`, reaches from its axis and above its foot. */
+function extent(geometry: THREE.BufferGeometry, turn: THREE.Quaternion): { reach: number; top: number } {
   const position = geometry.getAttribute('position');
-  const stretch = piece.model === 'table' ? TABLE_STRETCH : 1;
   const vertex = new THREE.Vector3();
   let reach = 0;
   let top = 0;
   for (let i = 0; i < position.count; i++) {
-    vertex.fromBufferAttribute(position, i);
-    vertex.y *= stretch;
-    vertex.applyQuaternion(turn);
+    vertex.fromBufferAttribute(position, i).applyQuaternion(turn);
     reach = Math.max(reach, Math.hypot(vertex.x, vertex.z));
     top = Math.max(top, vertex.y);
   }
-  const scale = Math.min(piece.radius / reach, piece.height / top);
-  // The lowest gravel under its foot, so that no side of it floats.
-  let ground = groundHeight(piece.x, piece.z, d);
-  for (let i = 0; i < 8; i++) {
-    const angle = (i / 8) * Math.PI * 2;
-    ground = Math.min(ground, groundHeight(piece.x + Math.cos(angle) * piece.radius * 0.6, piece.z + Math.sin(angle) * piece.radius * 0.6, d));
+  return { reach, top };
+}
+
+/** Stands a rock's `geometry` on the gravel, turned, and stretched to fill its cylinder. */
+function placeRock(geometry: THREE.BufferGeometry, rock: ReefRock, d: TankDims): THREE.Matrix4 {
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rock.rotY);
+  const { reach, top } = extent(geometry, turn);
+  const up = rock.height / (top * (1 - ROCK_SINK_SHARE));
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(rock.x, lowestGround(rock.x, rock.z, rock.radius, d) - top * up * ROCK_SINK_SHARE, rock.z),
+    turn,
+    new THREE.Vector3(rock.radius / reach, up, rock.radius / reach),
+  );
+}
+
+/**
+ * The height of the rock or gravel that a piece stands on: the rock's own surface under its middle, no higher
+ * than the piece's cylinder allows, so that what the fish steer round holds the coral.
+ */
+function footHeight(piece: ReefPiece, rocks: readonly THREE.Mesh[], d: TankDims): number {
+  const ground = lowestGround(piece.x, piece.z, piece.radius, d);
+  if (piece.lift === 0) return ground;
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
+  const above = new THREE.Vector3();
+  let sum = 0;
+  for (let i = 0; i < 5; i++) {
+    // The middle, then four points close about it.
+    const angle = (i / 4) * Math.PI * 2;
+    const out = i === 0 ? 0 : piece.radius * 0.25;
+    ray.set(above.set(piece.x + Math.cos(angle) * out, d.height, piece.z + Math.sin(angle) * out), down);
+    sum += ray.intersectObjects(rocks as THREE.Mesh[], false)[0]?.point.y ?? ground;
   }
+  return THREE.MathUtils.clamp(sum / 5, ground, groundHeight(piece.x, piece.z, d) + piece.lift);
+}
+
+/** Stands `geometry` as `piece` says, leaning, turned and as large as the piece's cylinder holds, on `foot`. */
+function place(geometry: THREE.BufferGeometry, piece: ReefPiece, foot: number): THREE.Matrix4 {
+  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(piece.tilt, piece.rotY, 0, 'YXZ'));
+  const { reach, top } = extent(geometry, turn);
+  const scale = Math.min(piece.radius / reach, piece.height / top);
   const sink = DOMES.includes(piece.model) ? DOME_SINK_SHARE : SINK_SHARE;
   return new THREE.Matrix4().compose(
-    new THREE.Vector3(piece.x, ground - top * scale * sink, piece.z),
+    new THREE.Vector3(piece.x, foot - top * scale * sink, piece.z),
     turn,
-    new THREE.Vector3(scale, scale * stretch, scale),
+    new THREE.Vector3().setScalar(scale),
   );
 }
 
@@ -149,23 +189,32 @@ function instanceColours(name: ReefModel | 'rubble', instances: readonly Instanc
 
 /**
  * The reef of one tank. `models` holds the loaded `reef.glb`, which is left unchanged; `ctx` is the tank's water
- * and sway, and `ruins` what else has rubble lying about it.
+ * and sway, the `rocks` of the mounds, and in `ruins` what else has rubble lying about it.
  */
 export function createReef(
   models: { reef: THREE.Group },
   pieces: ReefPiece[],
   d: TankDims,
-  { ruins, ...ctx }: CoralContext & { ruins: readonly Placement[] },
+  { rocks, ruins, ...ctx }: CoralContext & { rocks: readonly ReefRock[]; ruins: readonly Placement[] },
 ): Reef {
-  const meshes = lookUp(models.reef, pieces);
+  const meshes = lookUp(models.reef, [...rocks, ...pieces]);
   const geometries = new Map([...meshes].map(([name, mesh]) => [name, bakeGeometry(mesh)]));
 
   const instancesOf = new Map<string, Instance[]>();
+  const add = (model: string, matrix: THREE.Matrix4, tint: number) =>
+    instancesOf.set(model, [...(instancesOf.get(model) ?? []), { matrix, tint }]);
+  // The rocks as they will stand, for the corals to be seated on.
+  const standing = rocks.map((rock) => {
+    const matrix = placeRock(geometries.get(rock.model)!, rock, d);
+    add(rock.model, matrix, 0);
+    const mesh = new THREE.Mesh(geometries.get(rock.model)!);
+    mesh.matrixWorld.copy(matrix);
+    return mesh;
+  });
   for (const piece of pieces) {
-    const instance = { matrix: place(geometries.get(piece.model)!, piece, d), tint: piece.tint };
-    instancesOf.set(piece.model, [...(instancesOf.get(piece.model) ?? []), instance]);
+    add(piece.model, place(geometries.get(piece.model)!, piece, footHeight(piece, standing, d)), piece.tint);
   }
-  instancesOf.set('rubble', rubbleAbout([...pieces, ...ruins], d));
+  instancesOf.set('rubble', rubbleAbout([...rocks, ...pieces.filter((p) => p.lift === 0), ...ruins], d));
   if (instancesOf.has('clam')) instancesOf.set(MANTLE, instancesOf.get('clam')!);
 
   const object = new THREE.Group();
@@ -176,19 +225,22 @@ export function createReef(
     const reach = name === MANTLE ? MANTLE_SWAY_REACH : SWAY_REACH[name as ReefModel];
     if (reach !== undefined) addSway(geometry, reach, name === MANTLE);
     let material: THREE.Material;
+    const source = () => meshes.get(name)!.material as THREE.MeshStandardMaterial;
     if (name === MANTLE) material = createMantleMaterial(ctx);
+    else if (name.startsWith('rock_')) material = createRockMaterial(source(), ctx);
     else {
       const model = name as ReefModel | 'rubble';
       const colours = instanceColours(model, instances);
       CORAL_INSTANCE_ATTRIBUTES.forEach((attributeName, i) => {
         geometry.setAttribute(attributeName, new THREE.InterleavedBufferAttribute(colours, 3, i * 3));
       });
-      material = createCoralMaterial(meshes.get(name)!.material as THREE.MeshStandardMaterial, model, ctx);
+      material = createCoralMaterial(source(), model, ctx);
     }
     const mesh = new THREE.InstancedMesh(geometry, material, instances.length);
     mesh.name = name;
     instances.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
-    mesh.castShadow = true;
+    // The rubble's shadows are too small to see, and would be drawn twice over.
+    mesh.castShadow = name !== 'rubble';
     mesh.receiveShadow = true;
     object.add(mesh);
     materials.push(material);

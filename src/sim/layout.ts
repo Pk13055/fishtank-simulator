@@ -87,88 +87,147 @@ export function layoutDecor(size: TankSize): Placement[] {
  * The reef's models, by their names in `reef.glb`, each with its height over the radius of the circle it
  * stands in.
  */
-const REEF_SHAPES = {
+export const REEF_SHAPES = {
   brain: 1.76,
   bush: 1.48,
   cauliflower: 1.51,
-  clam: 1.3,
+  clam: 1.22,
   fan: 3.34,
   finger: 1.58,
   leaf: 1.48,
   lobe: 1.92,
   staghorn: 2.46,
   star: 1.2,
-  table: 1.4,
+  table: 0.9,
 } as const;
 
 export type ReefModel = keyof typeof REEF_SHAPES;
 
+/** The scanned stones the mounds are built on, by their names in `reef.glb`. */
+export type RockModel = 'rock_a' | 'rock_b' | 'rock_c';
+
 /**
  * One coral or clam. `tint` (0 to 1) picks its colouring and `tilt` leans it, in radians. Its cylinder holds it
- * leaning and all.
+ * leaning and all, and stands `lift` above the gravel at most, where the piece grows on a rock. Pieces of one
+ * `mound` crowd and overlap each other; null is a piece on its own.
  */
-export type ReefPiece = Placement & { id: 'coral'; model: ReefModel; tint: number; tilt: number };
-
-/** A reef piece in the 130 cm tank, placed as in `Spot`. */
-type ReefSpot = {
+export type ReefPiece = Placement & {
+  id: 'coral';
   model: ReefModel;
-  x: number;
-  z: number;
-  rotY: number;
-  tilt: number;
   tint: number;
-  radius: number;
-  minSize: TankSize;
+  tilt: number;
+  lift: number;
+  mound: number | null;
 };
 
-/**
- * The reef of the 130 cm tank: a group at the foot of the volcano and another from the hut to the right glass,
- * the big shapes low, the branching ones standing over them and small ones at the edges. The back corners, the
- * front middle and the places of the plants and air stones are left free.
- */
-const REEF_SPOTS: readonly ReefSpot[] = [
-  // At the volcano's foot.
-  { model: 'brain', x: -0.642, z: 0.347, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.073, minSize: 60 },
-  { model: 'star', x: -0.479, z: 0.369, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.044, minSize: 60 },
-  { model: 'finger', x: -0.768, z: 0.228, rotY: 1.2, tilt: 0.1, tint: 0.15, radius: 0.031, minSize: 95 },
-  { model: 'leaf', x: -0.536, z: 0.541, rotY: -0.5, tilt: 0.05, tint: 0.2, radius: 0.044, minSize: 95 },
-  { model: 'lobe', x: -0.139, z: 0.254, rotY: 1.9, tilt: -0.08, tint: 0.3, radius: 0.027, minSize: 130 },
-  { model: 'bush', x: -0.214, z: 0.236, rotY: 0.9, tilt: 0.06, tint: 0.55, radius: 0.034, minSize: 130 },
-  { model: 'cauliflower', x: -0.067, z: -0.068, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.039, minSize: 60 },
-  // Behind the chest and about the hut and the tiki.
-  { model: 'table', x: 0.460, z: 0.280, rotY: -0.25, tilt: 0.1, tint: 0.2, radius: 0.074, minSize: 60 },
-  { model: 'fan', x: 0.429, z: -0.846, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.05, minSize: 60 },
-  { model: 'bush', x: 0.412, z: 0.574, rotY: 2.6, tilt: 0.05, tint: 0.1, radius: 0.044, minSize: 60 },
-  { model: 'brain', x: 0.745, z: 0.303, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.053, minSize: 60 },
-  { model: 'cauliflower', x: 0.505, z: 0.518, rotY: 0.8, tilt: 0.08, tint: 0.25, radius: 0.035, minSize: 95 },
-  { model: 'leaf', x: 0.593, z: 0.544, rotY: 0.25, tilt: -0.04, tint: 0.7, radius: 0.037, minSize: 95 },
-  { model: 'star', x: 0.266, z: 0.231, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.035, minSize: 95 },
-  { model: 'staghorn', x: 0.505, z: -0.581, rotY: 1.6, tilt: 0.07, tint: 0.3, radius: 0.035, minSize: 60 },
-  { model: 'finger', x: 0.490, z: -0.021, rotY: 2.8, tilt: -0.1, tint: 0.8, radius: 0.033, minSize: 130 },
-  { model: 'clam', x: 0.613, z: 0.196, rotY: -0.35, tilt: -0.05, tint: 0.3, radius: 0.054, minSize: 95 },
-  { model: 'lobe', x: 0.014, z: -0.092, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.027, minSize: 130 },
+/** One rock of a mound: its cylinder stands on the gravel. */
+export type ReefRock = Placement & { id: 'coral'; model: RockModel; mound: number };
+
+/** A thing of the reef in the 130 cm tank, placed as in `Spot`. */
+type ReefSpot<Model> = { model: Model; x: number; z: number; rotY: number; radius: number; minSize: TankSize };
+
+/** The mound that leans against the volcano's foot, and the one between the ruin and the tiki. */
+const VOLCANO_MOUND = 0;
+const TIKI_MOUND = 1;
+
+const ROCK_SPOTS: readonly (ReefSpot<RockModel> & { mound: number; height: number })[] = [
+  { model: 'rock_a', mound: VOLCANO_MOUND, x: -0.618, z: 0.251, rotY: 0.6, radius: 0.095, height: 0.15, minSize: 60 },
+  { model: 'rock_b', mound: VOLCANO_MOUND, x: -0.434, z: 0.309, rotY: 2.3, radius: 0.055, height: 0.085, minSize: 60 },
+  { model: 'rock_c', mound: VOLCANO_MOUND, x: -0.685, z: 0.257, rotY: 4.0, radius: 0.05, height: 0.085, minSize: 95 },
+  { model: 'rock_b', mound: TIKI_MOUND, x: 0.523, z: 0.214, rotY: 5.1, radius: 0.075, height: 0.14, minSize: 60 },
+  { model: 'rock_c', mound: TIKI_MOUND, x: 0.415, z: 0.343, rotY: 1.4, radius: 0.05, height: 0.075, minSize: 60 },
+  { model: 'rock_a', mound: TIKI_MOUND, x: 0.665, z: 0.283, rotY: 3.2, radius: 0.065, height: 0.09, minSize: 95 },
 ];
 
-/** The reef of one tank size, placed and scaled as the decor is. */
-export function layoutReef(size: TankSize): ReefPiece[] {
+/**
+ * The corals of the 130 cm tank: two mounds, the branching and table corals on top of the rock, domes and the
+ * clam bedded about its foot, and a few pieces on their own. The back corners, the front middle and the places
+ * of the decor, plants and air stones are left free.
+ */
+const REEF_SPOTS: readonly (ReefSpot<ReefModel> & { mound: number | null; tilt: number; tint: number })[] = [
+  // Against the volcano's foot.
+  { model: 'brain', mound: VOLCANO_MOUND, x: -0.658, z: 0.400, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.064, minSize: 60 },
+  { model: 'table', mound: VOLCANO_MOUND, x: -0.612, z: 0.223, rotY: -0.3, tilt: 0.14, tint: 0.2, radius: 0.072, minSize: 60 },
+  { model: 'staghorn', mound: VOLCANO_MOUND, x: -0.534, z: 0.243, rotY: 0.2, tilt: -0.06, tint: 0.3, radius: 0.046, minSize: 60 },
+  { model: 'bush', mound: VOLCANO_MOUND, x: -0.477, z: 0.286, rotY: 0.9, tilt: 0.1, tint: 0.55, radius: 0.05, minSize: 60 },
+  { model: 'cauliflower', mound: VOLCANO_MOUND, x: -0.557, z: 0.386, rotY: 3.4, tilt: 0.18, tint: 0.25, radius: 0.04, minSize: 60 },
+  { model: 'star', mound: VOLCANO_MOUND, x: -0.415, z: 0.414, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.04, minSize: 60 },
+  { model: 'finger', mound: VOLCANO_MOUND, x: -0.508, z: 0.409, rotY: 1.2, tilt: 0.15, tint: 0.15, radius: 0.03, minSize: 60 },
+  { model: 'leaf', mound: VOLCANO_MOUND, x: -0.723, z: 0.257, rotY: -0.5, tilt: -0.12, tint: 0.2, radius: 0.036, minSize: 95 },
+  { model: 'lobe', mound: VOLCANO_MOUND, x: -0.385, z: 0.3, rotY: 1.9, tilt: 0.12, tint: 0.3, radius: 0.028, minSize: 95 },
+  // Between the ruin and the tiki.
+  { model: 'clam', mound: TIKI_MOUND, x: 0.515, z: 0.4, rotY: -0.3, tilt: -0.05, tint: 0.3, radius: 0.056, minSize: 60 },
+  { model: 'brain', mound: TIKI_MOUND, x: 0.692, z: 0.357, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.052, minSize: 60 },
+  { model: 'table', mound: TIKI_MOUND, x: 0.526, z: 0.200, rotY: 2.2, tilt: 0.16, tint: 0.6, radius: 0.068, minSize: 95 },
+  { model: 'bush', mound: TIKI_MOUND, x: 0.608, z: 0.229, rotY: 2.6, tilt: -0.08, tint: 0.1, radius: 0.048, minSize: 95 },
+  { model: 'staghorn', mound: TIKI_MOUND, x: 0.452, z: 0.154, rotY: 3.3, tilt: 0.1, tint: 0.8, radius: 0.04, minSize: 60 },
+  { model: 'cauliflower', mound: TIKI_MOUND, x: 0.6, z: 0.357, rotY: 0.8, tilt: 0.14, tint: 0.7, radius: 0.038, minSize: 60 },
+  { model: 'finger', mound: TIKI_MOUND, x: 0.415, z: 0.243, rotY: 2.8, tilt: -0.16, tint: 0.8, radius: 0.028, minSize: 60 },
+  { model: 'star', mound: TIKI_MOUND, x: 0.385, z: 0.429, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.032, minSize: 95 },
+  { model: 'leaf', mound: TIKI_MOUND, x: 0.738, z: 0.257, rotY: 0.25, tilt: 0.14, tint: 0.7, radius: 0.035, minSize: 95 },
+  { model: 'lobe', mound: TIKI_MOUND, x: 0.638, z: 0.143, rotY: 0.3, tilt: -0.1, tint: 0.8, radius: 0.025, minSize: 130 },
+  // On their own: the fan behind, and small growth about the foot of the ruin.
+  { model: 'fan', mound: null, x: 0.429, z: -0.846, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.05, minSize: 60 },
+  { model: 'staghorn', mound: null, x: 0.505, z: -0.581, rotY: 1.6, tilt: 0.07, tint: 0.3, radius: 0.035, minSize: 95 },
+  { model: 'cauliflower', mound: null, x: -0.067, z: -0.068, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.039, minSize: 60 },
+  { model: 'lobe', mound: null, x: 0.014, z: -0.092, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.027, minSize: 130 },
+];
+
+/** A spot of the reef at a tank size: placed and scaled as the decor is. */
+function reefPlace<Model>(spot: ReefSpot<Model>, size: TankSize) {
   const d = tankDims(size);
   const scale = d.depth / tankDims(130).depth;
-  return REEF_SPOTS.filter((spot) => size >= spot.minSize).map(({ model, x, z, rotY, tilt, tint, radius }) => ({
-    id: 'coral',
-    model,
-    x: (x * d.width) / 2,
-    z: (z * d.depth) / 2,
-    rotY,
-    tilt,
-    tint,
-    height: radius * REEF_SHAPES[model] * scale,
-    radius: radius * scale,
-  }));
+  return {
+    id: 'coral' as const,
+    model: spot.model,
+    x: (spot.x * d.width) / 2,
+    z: (spot.z * d.depth) / 2,
+    rotY: spot.rotY,
+    radius: spot.radius * scale,
+    scale,
+  };
 }
 
-/** The reef as the fish steer round it: each piece's height taken from the tank floor, gravel included. */
-export function reefObstacles(pieces: readonly ReefPiece[], d: TankDims): Placement[] {
-  return pieces.map((p) => ({ ...p, height: groundHeight(p.x, p.z, d) + p.height }));
+/** The rocks of the mounds of one tank size. */
+export function layoutRocks(size: TankSize): ReefRock[] {
+  return ROCK_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
+    const { scale, ...place } = reefPlace(spot, size);
+    return { ...place, mound: spot.mound, height: spot.height * scale };
+  });
+}
+
+/** How far up its rock a piece's foot may stand, at the share of the rock's radius it is out from the middle. */
+const ROCK_SHOULDER = 0.9;
+/** The massive corals grow from low on the rock, bedded against it, and not on top like the rest. */
+const BEDDED_SHOULDER = 0.35;
+const BEDDED: readonly ReefModel[] = ['brain', 'star', 'clam'];
+
+/** The corals of one tank size. Those over a rock of their mound stand on it, the higher the nearer its middle. */
+export function layoutReef(size: TankSize): ReefPiece[] {
+  const rocks = layoutRocks(size);
+  return REEF_SPOTS.filter((spot) => size >= spot.minSize).map((spot) => {
+    const { scale, ...place } = reefPlace(spot, size);
+    const lift = Math.max(
+      0,
+      ...rocks
+        .filter((rock) => rock.mound === spot.mound)
+        .map((rock) => {
+          const out = Math.hypot(place.x - rock.x, place.z - rock.z) / rock.radius;
+          const shoulder = BEDDED.includes(spot.model) ? BEDDED_SHOULDER : ROCK_SHOULDER;
+          return rock.height * shoulder * Math.sqrt(Math.max(0, 1 - out * out));
+        }),
+    );
+    const height = spot.radius * REEF_SHAPES[spot.model] * scale;
+    return { ...place, mound: spot.mound, tilt: spot.tilt, tint: spot.tint, height, lift };
+  });
+}
+
+/** The reef as the fish steer round it: every rock and coral, its height taken from the tank floor. */
+export function reefObstacles(pieces: readonly ReefPiece[], rocks: readonly ReefRock[], d: TankDims): Placement[] {
+  return [
+    ...rocks.map((r) => ({ ...r, height: groundHeight(r.x, r.z, d) + r.height })),
+    ...pieces.map((p) => ({ ...p, height: groundHeight(p.x, p.z, d) + p.lift + p.height })),
+  ];
 }
 
 /** Height of the gravel surface above the tank floor at (`x`, `z`): gently uneven and banked up toward the back. */

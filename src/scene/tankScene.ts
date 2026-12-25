@@ -11,7 +11,7 @@ import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, fishObstacles, layoutDecor, layoutReef, reefObstacles } from '../sim/layout';
+import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -150,6 +150,19 @@ export function createTankScene(ctx: {
   // fails the build with nothing to free.
   const angelfish = createFishMesh(ctx.models.angelfish, SPECIES.angelfish, 1, waterTint);
 
+  const leanNodes = createLeanNodes(d);
+  const sway = createSway(d, leanNodes);
+  const decor = layoutDecor(ctx.settings.size);
+  const reefPieces = layoutReef(ctx.settings.size);
+  const reefRocks = layoutRocks(ctx.settings.size);
+  const reef = createReef(ctx.models, reefPieces, d, {
+    water: waterTint,
+    sway,
+    rocks: reefRocks,
+    ruins: decor.filter((p) => p.id === 'hut'),
+  });
+  const obstacles = [...fishObstacles(decor), ...reefObstacles(reefPieces, reefRocks, d)];
+
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
   scene.fogNode = waterTint.fogNode;
@@ -163,21 +176,10 @@ export function createTankScene(ctx: {
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const stir = createStir(d);
   const lean = createLean();
-  const leanNodes = createLeanNodes(d);
-  const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
-  const decor = layoutDecor(ctx.settings.size);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
-  contents.add(glass, createDecorStandIns(decor, d), keyLight);
+  contents.add(glass, createDecorStandIns(decor, d), reef.object, keyLight);
 
-  const reefPieces = layoutReef(ctx.settings.size);
-  const reef = createReef(ctx.models, reefPieces, d, {
-    water: waterTint,
-    sway,
-    ruins: decor.filter((p) => p.id === 'hut'),
-  });
-  contents.add(reef.object);
-  const obstacles = [...fishObstacles(decor), ...reefObstacles(reefPieces, d)];
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, obstacles, createRng(FISH_SEED));
   const second = createSecondFishStandIn();
   contents.add(second);

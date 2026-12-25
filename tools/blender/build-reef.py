@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-MODELS = "bush staghorn table brain star cauliflower finger leaf lobe rubble fan clam".split()
+MODELS = "bush staghorn table brain star cauliflower finger leaf lobe rubble rock_a rock_b rock_c fan clam".split()
 STALL_SECONDS = 60
 # Processor seconds a working Blender adds, at the very least, in that time.
 STALL_GROWTH = 2

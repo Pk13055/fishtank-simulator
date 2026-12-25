@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
-import { fishObstacles, groundHeight, layoutDecor, layoutReef, reefObstacles } from '../src/sim/layout';
+import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
@@ -16,7 +16,7 @@ const specs: FishSpec[] = [
 /** Everything the fish of one tank size steer round: the decor (of plants, the cores) and the reef. */
 const furnishings = (size: TankSize) => [
   ...fishObstacles(layoutDecor(size)),
-  ...reefObstacles(layoutReef(size), tankDims(size)),
+  ...reefObstacles(layoutReef(size), layoutRocks(size), tankDims(size)),
 ];
 const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), furnishings(size), createRng(seed));
 

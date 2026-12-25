@@ -40,19 +40,19 @@ OUT = os.path.abspath("assets-src/reef")
 # its textures, whether it has growing tips, how many times it is smoothed before it is thinned out, and whether
 # its relief is too deep for the usual bake rays. `turn` (degrees about x, y, z) stands a scan up.
 MODELS = {
-    "bush": dict(scan="seriatopora_hystrix", cut=0.215, triangles=6500, size=512, tips=True, smooth=1),
-    "staghorn": dict(scan="acropora_valenciennesi", cut=0.0, triangles=3200, size=512, tips=True, smooth=2),
-    "table": dict(scan="madrepora_cytherea", cut=0.175, triangles=9000, size=1024, tips=True, smooth=2),
-    "brain": dict(scan="diploria_labyrinthiformis", cut=0.0, triangles=2400, size=1024, tips=False, smooth=30, deep=True),
-    "star": dict(scan="goniastrea_favulus", cut=0.0, triangles=1800, size=512, tips=False, smooth=25, deep=True),
-    "cauliflower": dict(scan="pocillopora_grandis", cut=0.0, triangles=3000, size=512, tips=True, smooth=8),
-    "finger": dict(scan="manopora_digitata", cut=0.29, triangles=1500, size=512, tips=True, smooth=4),
-    "leaf": dict(scan="leptoseris_gardineri", cut=0.0, triangles=2600, size=512, tips=True, smooth=2),
-    "lobe": dict(scan="porites_lobata", cut=0.0, triangles=1800, size=512, tips=False, smooth=10, deep=True),
+    "bush": dict(scan="seriatopora_hystrix", cut=0.215, triangles=4500, size=512, tips=True, smooth=1),
+    "staghorn": dict(scan="acropora_valenciennesi", cut=0.0, triangles=2700, size=512, tips=True, smooth=2),
+    "table": dict(scan="madrepora_cytherea", cut=0.175, triangles=5500, size=1024, tips=True, smooth=2),
+    "brain": dict(scan="diploria_labyrinthiformis", cut=0.0, triangles=2200, size=1024, tips=False, smooth=30, deep=True),
+    "star": dict(scan="goniastrea_favulus", cut=0.0, triangles=1500, size=512, tips=False, smooth=25, deep=True),
+    "cauliflower": dict(scan="pocillopora_grandis", cut=0.0, triangles=2400, size=512, tips=True, smooth=8),
+    "finger": dict(scan="manopora_digitata", cut=0.29, triangles=1200, size=512, tips=True, smooth=4),
+    "leaf": dict(scan="leptoseris_gardineri", cut=0.0, triangles=2000, size=512, tips=True, smooth=2),
+    "lobe": dict(scan="porites_lobata", cut=0.0, triangles=1400, size=512, tips=False, smooth=10, deep=True),
     "rubble": dict(scan="porites_lobata", cut=0.0, triangles=90, size=256, tips=False, smooth=20, deep=True),
 }
 FAN = dict(scan="stylaster_sanguineus", columns=16, rows=26, size=1024)
-CLAM = dict(scan="tridacna_squamosa", smooth=3, triangles=2000, size=512, open_degrees=23)
+CLAM = dict(scan="tridacna_squamosa", smooth=3, triangles=1600, size=512, open_degrees=9)
 
 # Lengths below are in the normalised model, which reaches 1 from its axis.
 # How far the short-range occlusion looks, which is what tells a valley from a ridge.
@@ -65,13 +65,23 @@ TIP_SPACING, TIP_REACH = 0.16, 0.24
 BAKE_THREADS = 4
 # Maps are baked at up to this size and averaged down to their own where that is smaller.
 BAKE_SIZE = 1024
+# The base rocks: one scanned stone each, roughened into porous live rock before it is baked.
+ROCK_SET = "rock_moss_set_01"
+ROCKS = {
+    "rock_a": dict(stone="rock_moss_set_01_rock04", triangles=1100),
+    "rock_b": dict(stone="rock_moss_set_01_rock01", triangles=900),
+    "rock_c": dict(stone="rock_moss_set_01_rock06", triangles=900),
+}
+ROCK_TEXTURE_SIZE = 512
+# Lumps and pits of live rock, as (size, depth) of two layers of noise, in the normalised stone.
+ROCK_LUMPS, ROCK_PITS = (0.45, 0.22), (0.13, 0.09)
 # Loose pieces with less than this share of the triangles are scan noise or slivers of the block.
 LOOSE_SHARE = 0.01
 
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1:]
-    scans, names = args[0], args[1:] or [*MODELS, "fan", "clam", "combine"]
+    scans, names = args[0], args[1:] or [*MODELS, *ROCKS, "fan", "clam", "combine"]
     os.makedirs(OUT, exist_ok=True)
     # The maps are averaged down from twice their size, which smooths out what fewer samples leave.
     common.AO_SAMPLES = 24
@@ -82,6 +92,8 @@ def main():
             prepare_fan(scans)
         elif name == "clam":
             prepare_clam(scans)
+        elif name in ROCKS:
+            prepare_rock(scans, name, ROCKS[name])
         elif name == "combine":
             combine()
         else:
@@ -402,6 +414,34 @@ def prepare(name, scans, config):
     print(f"REEF   {name}: {common.triangle_count(low)} triangles, size {size.round(3)}, height {height_share(low).max()}")
 
 
+def prepare_rock(scans, name, config):
+    """A scanned stone with lumps and pits pushed into it, which its own scan is too smooth to have."""
+    # The stones are Poly Haven's, which lie beside the coral scans.
+    path = os.path.join(scans, "..", "polyhaven", ROCK_SET, f"{ROCK_SET}_2k.gltf")
+    high = common.import_clean(path, only=config["stone"])
+    stand(high)
+    common._select([high], active=high)
+    subdivide = high.modifiers.new("subdivide", "SUBSURF")
+    subdivide.subdivision_type = "SIMPLE"
+    subdivide.levels = 3
+    bpy.ops.object.modifier_apply(modifier=subdivide.name)
+    for (size, depth), kind in ((ROCK_LUMPS, "CLOUDS"), (ROCK_PITS, "VORONOI")):
+        texture = bpy.data.textures.new(kind, kind)
+        texture.noise_scale = size
+        displace = high.modifiers.new(kind, "DISPLACE")
+        displace.texture = texture
+        displace.strength, displace.mid_level = depth, 0.5
+        bpy.ops.object.modifier_apply(modifier=displace.name)
+    stand(high)
+    low = low_copy(high, name, dict(smooth=4, triangles=config["triangles"]))
+    common.BAKE_EXTRUSION, common.BAKE_MAX_RAY_DISTANCE = 0.035, 0.07
+    paint, normal = bake_maps(name, high, low, ROCK_TEXTURE_SIZE)
+    set_vertex_colour(low, 0.0, 0.0, height_share(low))
+    material_for(low, name, paint, normal)
+    export_model(name, [low])
+    print(f"REEF   {name}: {common.triangle_count(low)} triangles, height {positions(low.data)[:, 2].max():.3f}")
+
+
 def prepare_fan(scans):
     """The red fan is nearly flat lace, far too fine to decimate: a bent card with the fan cut out of it."""
     high = common.import_clean(scan_path(scans, FAN))
@@ -549,7 +589,7 @@ def prepare_clam(scans):
     print(f"REEF   clam: {common.triangle_count(low)} + {common.triangle_count(mantle)} triangles")
 
 
-def rim_curve(co, samples=48):
+def rim_curve(co, samples=40):
     """The free edge of the front valve (its ribs toward -y): the highest point in each slice across it."""
     x0, x1 = np.quantile(co[:, 0], [0.06, 0.94])
     xs = np.linspace(x0, x1, samples)
@@ -566,7 +606,7 @@ def rim_curve(co, samples=48):
     return points
 
 
-def create_mantle(rim, across=16):
+def create_mantle(rim, across=12):
     """A soft, frilled sheet of flesh from the front valve's rim over to the back one's, bulging up between."""
     along = len(rim) - 1
     vertices, faces, uvs, colours = [], [], [], []
@@ -583,8 +623,8 @@ def create_mantle(rim, across=16):
             # A thick roll of flesh spilling over each lip, waving along the shell, and a low middle.
             lip = math.exp(-((edge - 0.74) / 0.2) ** 2)
             frill = math.sin(u * math.pi * 13 + (0 if v < 0.5 else 1.7))
-            point.z += ends * (0.11 * math.sin(math.pi * v) + 0.1 * lip * (1 + 0.45 * frill)) - 0.012 * edge**8
-            point.y += (1 if v > 0.5 else -1) * ends * lip * (0.022 + 0.03 * frill)
+            point.z += ends * (0.035 * math.sin(math.pi * v) + 0.028 * lip * (1 + 0.45 * frill)) - 0.012 * edge**8
+            point.y += (1 if v > 0.5 else -1) * ends * lip * (0.008 + 0.012 * frill)
             vertices.append(point)
             colours.append((u, v))
     for i in range(along):
@@ -609,7 +649,7 @@ def combine():
     """All the prepared models in one file, one object and material each."""
     bpy.data.batch_remove(list(bpy.data.objects))
     bpy.data.orphans_purge(do_recursive=True)
-    for name in [*MODELS, "fan", "clam"]:
+    for name in [*MODELS, *ROCKS, "fan", "clam"]:
         bpy.ops.import_scene.gltf(filepath=os.path.join(OUT, f"{name}.glb"))
     meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
     common.export_glb(
