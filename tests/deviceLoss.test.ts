@@ -40,13 +40,14 @@ describe('a lost graphics device', () => {
     const renderer = { onDeviceLost: three as (info: object) => void };
     const stop = vi.fn();
     const replace = vi.fn();
-    watchDeviceLoss(renderer, { message, memory, mode: () => mode, stop, href: () => 'http://host/?mode=ultra', replace });
+    const whenLost = watchDeviceLoss(renderer, { message, memory, mode: () => mode, href: () => 'http://host/?mode=ultra', replace });
     const said = () => page.body.textContent;
-    return { message, memory, renderer, three, stop, replace, said };
+    return { message, memory, renderer, three, stop, replace, said, whenLost };
   }
 
   it('says so for good, stops the stage and still lets three.js know', () => {
-    const { message, renderer, three, stop, said } = setUp('quality', 'quality');
+    const { message, renderer, three, stop, said, whenLost } = setUp('quality', 'quality');
+    whenLost(stop);
     renderer.onDeviceLost({ message: 'gone' });
     expect(three).toHaveBeenCalledWith({ message: 'gone' });
     expect(stop).toHaveBeenCalled();
@@ -69,6 +70,13 @@ describe('a lost graphics device', () => {
     memory.remember('ultra');
     expect(memory.remembered()).toBe('quality');
     expect(replace).toHaveBeenCalledWith('http://host/');
+  });
+
+  it('stops a stage that is only made after the loss, as one is that waited for the models', () => {
+    const { renderer, stop, whenLost } = setUp('quality', 'quality');
+    renderer.onDeviceLost({});
+    whenLost(stop);
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it('leaves a remembered performance mode alone', () => {

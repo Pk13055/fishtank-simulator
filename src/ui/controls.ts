@@ -20,6 +20,8 @@ export type TankControls = {
   mode?(): PictureMode;
   /** May answer, once the picture has changed, with the mode in force where that is not the one asked for. */
   setMode?(mode: PictureMode): void | Promise<PictureMode | void>;
+  /** The share, 0 to 1, of what the chosen picture needs that has arrived, or null when nothing is on its way. */
+  loading?(): number | null;
   /** The screen's refresh rate as measured, Hz. */
   refresh?(): number;
   /** The share of the frame that the scene is rendered at. */
@@ -271,7 +273,7 @@ export function createControls(
   /** Writes the figures that hold for the moment; neither reads nor forces layout. */
   function showFigures(): void {
     // The stage may have left a picture it could not hold.
-    if (picture && controls.mode) picture.show(controls.mode());
+    if (picture && controls.mode) picture.show(controls.mode(), controls.loading?.() ?? null);
     if (screenRate) screenRate.textContent = `${controls.refresh!()} Hz`;
     if (sceneScale) sceneScale.textContent = controls.scale!().toFixed(2);
     if (pixels) pixels.textContent = `${controls.canvas!.width} × ${controls.canvas!.height}`;
@@ -421,10 +423,12 @@ function createPictureSwitch(initial: PictureMode, setMode: NonNullable<TankCont
     parts.append(part);
     return { mode, radio };
   });
-  const show = (chosen: PictureMode) => {
+  const show = (chosen: PictureMode, loading: number | null = null) => {
     for (const { mode, radio } of radios) radio.checked = mode === chosen;
     parts.setAttribute('data-chosen', chosen);
-    line.textContent = MODES[chosen].line;
+    const text = loading === null ? MODES[chosen].line : `Loading Ultra textures… ${percent(loading)}`;
+    // Written only when it has changed, so that a screen reader does not speak twice a second.
+    if (line.textContent !== text) line.textContent = text;
   };
   /** Counts the choices, so that an answer to an earlier one does not undo a later one. */
   let chosen = 0;

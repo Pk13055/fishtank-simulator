@@ -44,6 +44,26 @@ describe('loading', () => {
     vi.useRealTimers();
   });
 
+  it('is given up at once when the signal says, freeing what has come and what comes later', async () => {
+    const early = texture(), late = texture();
+    const freed = [vi.spyOn(early, 'dispose'), vi.spyOn(late, 'dispose')];
+    let arrive: (texture: THREE.Texture) => void = () => {};
+    const from = loader((url) => (url.includes('volcano') ? Promise.resolve(early) : new Promise((done) => (arrive = done))));
+    const cancel = new AbortController();
+    const shares: number[] = [];
+    const loading = loadUltraTextures(files, () => from, 8192, (share) => shares.push(share), cancel.signal);
+    await new Promise((done) => setTimeout(done));
+    cancel.abort();
+    expect(await loading).toEqual([]);
+    expect(freed[0]).toHaveBeenCalledOnce();
+    // The loader is kept until its work is over.
+    expect(from.dispose).not.toHaveBeenCalled();
+    arrive(late);
+    await new Promise((done) => setTimeout(done));
+    expect(freed[1]).toHaveBeenCalledOnce();
+    expect(from.dispose).toHaveBeenCalledOnce();
+  });
+
   it('asks for nothing, and makes no loader, when there is nothing to load', async () => {
     const make = vi.fn();
     expect(await loadUltraTextures([], make, 8192, () => {})).toEqual([]);

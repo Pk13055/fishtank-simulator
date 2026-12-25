@@ -22,7 +22,7 @@ import type { createMessage } from '../ui/message';
 import type { Pointer } from '../ui/pointer';
 import { LAYER_MIRRORED } from '../water/mirrors';
 import { createSwitcher } from './switcher';
-import { createGrowthWatch, lifeToCarry, pinnedScale } from './switchRules';
+import { createGrowthWatch, leaveForQuality, lifeToCarry, modeOfShown, pinnedScale } from './switchRules';
 import { createTankScene, type Models, type TankScene } from './tankScene';
 
 declare global {
@@ -59,6 +59,9 @@ const ULTRA_TOO_LARGE = 'Ultra is too much for this screen. Staying in Quality.'
 /** How long a failed change of size is reported over the tank that stayed. */
 const NOTICE_MS = 6000;
 
+/** What an Ultra tank has fetched for itself; `dispose` frees it where no tank takes it. */
+type Fetched = { textures: readonly LoadedTexture[]; dispose(): void };
+
 /** A tank ready to be shown, and the way to draw it. */
 type Shown = {
   tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'> & Partial<Pick<TankScene, 'life'>>;
@@ -90,6 +93,8 @@ export type Stage = {
    */
   setMode(mode: ScaleMode): Promise<ScaleMode>;
   refresh(): number;
+  /** The share of Ultra's textures that have arrived while they are on their way, else null. */
+  loading(): number | null;
   /** The graphics device is gone: nothing more is drawn or built. */
   stop(): void;
   /** Where the day is as drawn, in seconds after sunrise; any number of whole days may be added. */
@@ -156,6 +161,9 @@ export function createStage(ctx: {
   resize();
   /** Set once the graphics device is lost. */
   let lost = false;
+  /** What the player last chose. The scale takes it on once a tank that can be drawn so is shown. */
+  let chosen = ctx.mode;
+  let loadingShare: number | null = null;
   const frozen = frozenAt !== null;
   let frozenTime = 0;
   let settings = ctx.settings;
@@ -259,26 +267,48 @@ export function createStage(ctx: {
   const keyOf = (size: TankSize, ultra: boolean): Key => (ultra ? `${size} ultra` : `${size}`);
 
   /**
+   * Fetches what only an Ultra tank shows, while the tank shown stays in view. At the start there is none, and the
+   * loading message says how far it has got: a remembered Ultra is waited for, as the browser has the files.
+   */
+  async function prepare(key: Key, signal: AbortSignal): Promise<Fetched | undefined> {
+    if (!key.endsWith('ultra') || inspect) return undefined;
+    const report = (share: number) => {
+      if (signal.aborted) return;
+      loadingShare = share;
+      if (!switcher.current()) preparing(share, 'Loading Ultra textures…');
+    };
+    signal.addEventListener('abort', () => (loadingShare = null), { once: true });
+    report(0);
+    const textures = await loadUltraTextures(ULTRA_TEXTURES, ctx.textureLoader, ctx.maxTexture, report, signal);
+    if (!signal.aborted) loadingShare = null;
+    return {
+      textures,
+      dispose() {
+        for (const { texture } of textures) texture.dispose();
+      },
+    };
+  }
+
+  /**
    * The tank of `key`, run up to the frozen time if there is one, with its shaders compiled. It sizes the canvas
    * and filters the textures for itself, which `useShown` puts right if another stays.
    */
-  async function buildTank(key: Key): Promise<Shown> {
+  async function buildTank(key: Key, fetched: Fetched | undefined): Promise<Shown> {
     const size = Number.parseInt(key, 10) as TankSize;
     const ultra = key.endsWith('ultra');
     preparing(0);
     // Building the tank holds the page, so the message goes on screen first.
     if (reporting) await nextFrame();
-    if (ultra && !inspect) preparing(0, 'Loading Ultra textures…');
-    const extra = ultra && !inspect
-      ? await loadUltraTextures(ULTRA_TEXTURES, ctx.textureLoader, ctx.maxTexture, (share) => preparing(share, 'Loading Ultra textures…'))
-      : [];
-    if (lost) throw new Error('the graphics device is gone');
+    if (lost) {
+      fetched?.dispose();
+      throw new Error('the graphics device is gone');
+    }
     sized = { ultra, asked: ctx.quality(ultra).supersample };
     resize();
     const unwatch = ultra && !frozen ? watchGpu(renderer) : null;
     let built: Shown;
     try {
-      built = inspect ? createInspected(inspect) : createShown(size, ultra, extra);
+      built = inspect ? createInspected(inspect) : createShown(size, ultra, fetched?.textures ?? []);
     } catch (error) {
       await unwatch?.().catch(() => {});
       throw error;
@@ -489,10 +519,11 @@ export function createStage(ctx: {
     sized = { ultra: shown.ultra, asked: ctx.quality(shown.ultra).supersample };
     resize();
     setAnisotropy(modelRoots, leafMaps, ctx.quality(shown.ultra).anisotropy);
-    if (shown.ultra !== (scaling.mode === 'ultra')) scaling.setMode(shown.ultra ? 'ultra' : 'quality');
+    chosen = modeOfShown(shown.ultra, chosen);
+    scaling.setMode(chosen);
   }
 
-  const switcher = createSwitcher(buildTank, fade, useShown);
+  const switcher = createSwitcher(buildTank, fade, useShown, prepare);
   // The canvas is filled again after a resize, which blanks it.
   window.addEventListener('resize', () => {
     resize();
@@ -509,29 +540,38 @@ export function createStage(ctx: {
   }
 
   async function setMode(mode: ScaleMode): Promise<ScaleMode> {
-    const previous = scaling.mode;
-    if (lost) return previous;
-    scaling.setMode(mode);
+    if (lost) return chosen;
+    chosen = mode;
     const shown = switcher.current();
-    if (!shown || inspect || (mode === 'ultra') === (previous === 'ultra')) {
-      redraw();
+    if (!shown || inspect) {
+      scaling.setMode(mode);
       return mode;
     }
+    const ultra = mode === 'ultra';
+    // A tank that can be drawn so is shown: at once. Else once one is.
+    if (ultra === shown.ultra) {
+      scaling.setMode(mode);
+      redraw();
+    }
     try {
-      await switcher.request(keyOf(shown.size, mode === 'ultra'));
+      // Of the size asked for last, which may still be on its way. This also ends a fetch no longer wanted.
+      await switcher.request(keyOf(Number.parseInt(switcher.wanted()!, 10) as TankSize, ultra));
     } catch (error) {
       // The tank shown stayed, and `useShown` has put the mode back to its own.
       switchFailed(error, switcher.current()!.ultra ? "Couldn't leave Ultra." : ULTRA_FAILED);
     }
-    return scaling.mode;
+    return chosen;
   }
 
   /** The GPU could not hold Ultra's targets at a new size of the canvas. */
   function leaveUltra(error: unknown): void {
-    void setMode('quality').then(() => {
-      ctx.onLeftUltra();
-      switchFailed(error, ULTRA_TOO_LARGE);
-    });
+    void leaveForQuality(
+      () => setMode('quality'),
+      () => {
+        ctx.onLeftUltra();
+        switchFailed(error, ULTRA_TOO_LARGE);
+      },
+    );
   }
 
   /** The change of size under way, so that its failure is reported once however many requests join it. */
@@ -540,12 +580,13 @@ export function createStage(ctx: {
   return {
     async start() {
       void renderer.setAnimationLoop(drawFrame);
-      const ultra = scaling.mode === 'ultra';
+      const ultra = chosen === 'ultra';
       try {
         await switcher.request(keyOf(settings.size, ultra));
       } catch (error) {
         if (!ultra) throw error;
-        scaling.setMode('quality');
+        chosen = 'quality';
+        scaling.setMode(chosen);
         await switcher.request(keyOf(settings.size, false));
         switchFailed(error, ULTRA_FAILED);
       }
@@ -557,7 +598,7 @@ export function createStage(ctx: {
       switcher.current()!.apply();
       redraw();
       // Against the switcher's and not the last settings', whose size may be one that failed.
-      const key = keyOf(next.size, scaling.mode === 'ultra');
+      const key = keyOf(next.size, chosen === 'ultra');
       if (key === switcher.wanted()) return;
       const change = switcher.request(key);
       if (change === changing) return;
@@ -565,8 +606,9 @@ export function createStage(ctx: {
       change.catch((error: unknown) => switchFailed(error));
     },
     scale: () => stats.scale,
-    mode: () => scaling.mode,
+    mode: () => chosen,
     setMode,
+    loading: () => loadingShare,
     stop() {
       lost = true;
       void renderer.setAnimationLoop(null);

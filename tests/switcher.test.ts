@@ -207,3 +207,80 @@ describe('the picture is told which tank is shown, before it fades in', () => {
     expect(log).toEqual(['fade 0', 'use quality', 'fade 1']);
   });
 });
+
+describe('what a tank needs is fetched before the picture goes', () => {
+  function fetching() {
+    const log: string[] = [];
+    const fetches: { key: string; signal: AbortSignal; arrive(): void }[] = [];
+    const switcher = createSwitcher(
+      async (key: string, ready: { dispose(): void } | undefined) => {
+        log.push(`build ${key}${ready ? ' with its own' : ''}`);
+        return { dispose() {} };
+      },
+      async (to) => {
+        log.push(`fade ${to}`);
+      },
+      () => {},
+      (key, signal) =>
+        key !== 'ultra'
+          ? Promise.resolve(undefined)
+          : // Like a download that may never end: only its arrival or the signal settles it.
+            new Promise<{ dispose(): void }>((resolve) => {
+              const made = { dispose: () => log.push('freed') };
+              signal.addEventListener('abort', () => resolve(made));
+              fetches.push({ key, signal, arrive: () => resolve(made) });
+            }),
+    );
+    const settle = () => new Promise((done) => setTimeout(done));
+    const show = async (key: string) => {
+      await switcher.request(key);
+      log.length = 0;
+    };
+    return { switcher, log, fetches, settle, show };
+  }
+
+  it('the tank shown stays until it has arrived', async () => {
+    const { switcher, log, fetches, settle, show } = fetching();
+    await show('quality');
+    const request = switcher.request('ultra');
+    await settle();
+    expect(log).toEqual([]);
+    fetches[0]!.arrive();
+    await request;
+    expect(log).toEqual(['fade 0', 'build ultra with its own', 'fade 1']);
+  });
+
+  it('ends at once, without a fade, when another is asked for, and frees what had come', async () => {
+    const { switcher, log, fetches, settle, show } = fetching();
+    await show('quality');
+    const request = switcher.request('ultra');
+    await settle();
+    void switcher.request('quality');
+    expect(fetches[0]!.signal.aborted).toBe(true);
+    await request;
+    expect(log).toEqual(['freed']);
+  });
+
+  it('starts over when the choice is taken back and made again', async () => {
+    const { switcher, log, fetches, settle, show } = fetching();
+    await show('quality');
+    const request = switcher.request('ultra');
+    await settle();
+    void switcher.request('quality');
+    void switcher.request('ultra');
+    await settle();
+    expect(fetches).toHaveLength(2);
+    fetches[1]!.arrive();
+    await request;
+    expect(log).toEqual(['freed', 'fade 0', 'build ultra with its own', 'fade 1']);
+  });
+
+  it('asking again for what is being fetched does not interrupt it', async () => {
+    const { switcher, fetches, settle, show } = fetching();
+    await show('quality');
+    void switcher.request('ultra');
+    await settle();
+    void switcher.request('ultra');
+    expect(fetches[0]!.signal.aborted).toBe(false);
+  });
+});

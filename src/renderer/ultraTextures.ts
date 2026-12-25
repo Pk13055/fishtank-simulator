@@ -29,15 +29,17 @@ export type TextureLoader = {
 
 /**
  * Loads `files`, telling how many are done as a share. One that fails, is larger than `maxSize` or does not come is
- * left out without a word: the model keeps its own.
+ * left out without a word: the model keeps its own. When `signal` says so, none is wanted any more: what has come
+ * is freed, and what comes later is too. (The downloads themselves run on, into the browser's cache.)
  */
 export async function loadUltraTextures(
   files: readonly UltraFile[],
   createLoader: () => TextureLoader,
   maxSize: number,
   onProgress: (share: number) => void,
+  signal?: AbortSignal,
 ): Promise<LoadedTexture[]> {
-  if (files.length === 0) return [];
+  if (files.length === 0 || signal?.aborted) return [];
   let loader: TextureLoader;
   try {
     loader = createLoader();
@@ -45,12 +47,14 @@ export async function loadUltraTextures(
     return [];
   }
   let done = 0;
+  const abandoned = new Promise<null>((give) => signal?.addEventListener('abort', () => give(null), { once: true }));
+  const pending: Promise<unknown>[] = [];
   const loaded = await Promise.all(
     files.map(async (file) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let late = false;
       const loading = loader.load(ultraPath(file)).then((texture) => {
-        if (!late) return texture;
+        if (!late && !signal?.aborted) return texture;
         texture.dispose();
         return null;
       });
@@ -60,14 +64,15 @@ export async function loadUltraTextures(
           give(null);
         }, TIMEOUT_MS);
       });
+      pending.push(loading);
       let texture: THREE.Texture | null = null;
       try {
-        texture = await Promise.race([loading, timeout]);
+        texture = await Promise.race([loading, timeout, abandoned]);
       } catch {
         // Missing or unreadable.
       }
       clearTimeout(timer);
-      onProgress(++done / files.length);
+      if (!signal?.aborted) onProgress(++done / files.length);
       if (!texture) return null;
       const { width, height } = texture.image as { width: number; height: number };
       if (Math.max(width, height) > maxSize) {
@@ -77,8 +82,15 @@ export async function loadUltraTextures(
       return { file, texture };
     }),
   );
+  const arrived = loaded.filter((one) => one !== null);
+  if (signal?.aborted) {
+    for (const { texture } of arrived) texture.dispose();
+    // Disposing the loader now would cut off its own work.
+    void Promise.allSettled(pending).then(() => loader.dispose());
+    return [];
+  }
   loader.dispose();
-  return loaded.filter((one) => one !== null);
+  return arrived;
 }
 
 /** How a texture is sampled, which a stand-in for it must be too. */
