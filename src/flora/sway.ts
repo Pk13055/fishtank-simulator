@@ -1,7 +1,7 @@
 // How plants move: a slow sway of their own, and a lean with the water the cursor stirs. Roots stay put.
 import { attribute, dot, float, Fn, max, normalLocal, positionLocal, positionPrevious, renderGroup, sin, uniform, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { tankDims, type TankDims } from '../sim/tank';
+import { tankScale, type TankDims } from '../sim/tank';
 import type { Lean } from '../water/lean';
 
 /** Metres a leaf of reach 1 in the 130 cm tank sways by itself at its tip, and how far the stir takes it at most. */
@@ -34,7 +34,7 @@ export type Sway = {
 };
 
 export function createSway(d: TankDims, lean: Lean): Sway {
-  const scale = d.height / tankDims(130).height;
+  const scale = tankScale(d);
   // The phases are wrapped here in full precision: the shader's 32-bit floats would lose it after hours.
   const phasesNow = uniform(new THREE.Vector2()).setName('swayPhases').setGroup(renderGroup);
   const phasesBefore = uniform(new THREE.Vector2()).setName('swayPreviousPhases').setGroup(renderGroup);

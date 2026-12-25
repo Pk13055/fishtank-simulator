@@ -3,7 +3,7 @@ import { attribute, float, mix, normalMap, positionWorld, smoothstep, texture, u
 import * as THREE from 'three/webgpu';
 import { tankBounce } from '../fish/fishMaterial';
 import type { WaterTint } from '../water/waterTint';
-import { LEAF_ALPHA_TEST } from './leafTextures';
+import { LEAF_ALPHA_TEST, type LeafTextures } from './leafTextures';
 import { LEAF_BEND, type Sway } from './sway';
 
 /** The vertex attribute that tells one leaf from the next: a factor on the painted colour. */
@@ -22,7 +22,7 @@ const TRANSLUCENCY = 1.1;
 const SHADOW_OFFSET = vec3(0, 0.008, -0.01);
 
 export function createLeafMaterial(
-  textures: { colour: THREE.Texture; normal: THREE.Texture },
+  textures: LeafTextures,
   water: WaterTint,
   sway: Sway,
 ): THREE.MeshSSSNodeMaterial {

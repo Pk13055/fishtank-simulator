@@ -4,6 +4,7 @@ import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
+import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
@@ -57,11 +58,12 @@ const FISH_SEED = 1;
  * The loaded models, by name: loaded once, and every tank is built from them.
  *
  * Ownership: a tank owns its geometries and materials, and disposes them with itself; a loaded model owns its
- * textures and source buffers, which live as long as the page. So nothing in a tank may share a geometry or a
+ * textures and source buffers, which live as long as the page, as do the painted leaf textures. So nothing in a tank may share a geometry or a
  * material with a loaded model: it takes a copy (attributes and index too), and only the textures are shared.
  */
 export type Models = {
   angelfish: THREE.Group;
+  leaves: LeafTextures;
 };
 
 export type TankScene = {
@@ -163,7 +165,7 @@ export function createTankScene(ctx: {
   const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
-  const plants = createPlants(decor, d, waterTint, sway);
+  const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   contents.add(glass, createDecorStandIns(decor, d), keyLight);
 
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, fishObstacles(decor), createRng(FISH_SEED));

@@ -3,7 +3,7 @@ import { tankDims, type TankDims } from './tank';
 
 export type DecorId = 'volcano' | 'tiki' | 'chest' | 'hut' | 'plant';
 
-/** What grows in a clump: a tall ribbon grass, a feathery green *Caulerpa*, or a low ruffled red alga. */
+/** What grows in a clump: a tall ribbon grass, a feathery green *Caulerpa*, or a low, finely branched red alga. */
 export type PlantSpecies = 'eelgrass' | 'feather' | 'red';
 
 /**

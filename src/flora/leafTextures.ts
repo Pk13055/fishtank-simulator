@@ -1,5 +1,5 @@
 // The leaves' colour, outline and relief, painted in code into one atlas, so that no photograph is needed.
-// Every column of the atlas is one leaf, root at v = 0: its alpha is the outline, with tears and lobes.
+// Every column of the atlas is one leaf, root at v = 0: its alpha is the outline, with tears and branches.
 import * as THREE from 'three/webgpu';
 import type { PlantSpecies } from '../sim/layout';
 import { createRng } from '../sim/rng';
@@ -67,28 +67,27 @@ const eelgrass: Painter = (texel, x, t, variant, noise) => {
   blend(texel, [70, 108, 30], 1);
   blend(texel, [128, 156, 48], noise(x * 1.5 + seed, t * 7));
   blend(texel, [52, 84, 30], smooth(0.45, 0.8, noise(x + seed + 9, t * 4)) * 0.7);
-  // The sheath at the foot is pale, going on fawn.
-  blend(texel, [176, 160, 108], 1 - smooth(0.02, 0.2, t));
+  // The sheath at the foot is a dull brown, unevenly high from blade to blade.
+  blend(texel, [78, 66, 36], 1 - smooth(0.04, 0.16 + 0.06 * variant, t + 0.1 * (noise(x + seed, 5) - 0.5)));
   const vein = Math.pow(Math.abs(Math.cos(x * Math.PI * 2.5)), 24);
   const midrib = Math.exp(-x * x * 90);
   blend(texel, [168, 186, 96], (vein * 0.45 + midrib * 0.5) * (0.5 + noise(x * 3, t * 40 + seed)));
   // Fine cross walls between the veins.
   blend(texel, [46, 70, 22], smooth(0.62, 0.85, noise(x * 9 + seed, t * 260)) * 0.35);
   // Old tips and edges go brown; small growths speckle the upper leaf.
-  const old = smooth(1.05 - 0.14 * variant, 1.2 - 0.1 * variant, t + (blotch - 0.5) * 0.5 + x * x * 0.08);
+  const old = smooth(1.12 - 0.1 * variant, 1.3 - 0.08 * variant, t + (blotch - 0.5) * 0.5 + x * x * 0.08);
   blend(texel, [132, 96, 40], old);
   blend(texel, [74, 46, 24], old * smooth(0.55, 0.8, noise(x * 5, t * 90 + seed)));
-  blend(texel, [70, 48, 22], smooth(0.8, 0.95, noise(x * 3 + seed, t * 34)) * 0.6);
+  blend(texel, [70, 48, 22], smooth(0.84, 0.97, noise(x * 3 + seed, t * 34)) * 0.4);
   blend(texel, [184, 178, 140], smooth(0.8, 0.92, noise(x * 8 + seed, t * 190)) * smooth(0.45, 0.9, t));
   texel.height = midrib * 1.4 + vein * 0.6 + noise(x * 6, t * 120) * 0.4;
 
-  const ragged = variant === 2;
-  const tip = ragged
-    ? t < 0.93 + 0.06 * noise(x * 4 + seed, 3) - 0.05 * smooth(0, 1, x)
-    : t < 0.95 || x * x + ((t - 0.95) / 0.05) ** 2 < 0.81;
+  // The blade draws in to a rounded point; one variant has lost its tip.
+  const point = Math.sqrt(Math.max(0, 1 - Math.max(0, (t - 0.82) / 0.18) ** 2));
+  const tip = variant === 2 ? t < 0.91 + 0.05 * noise(x * 4 + seed, 3) - 0.04 * smooth(0, 1, x) : true;
   // Nibbled notches along the edge of some blades.
   const edge = 0.86 - (variant % 2 === 1 ? 0.6 * smooth(0.72, 0.9, noise(seed, t * 22)) * (x > 0 ? 1 : 0) : 0);
-  texel.inside = tip && Math.abs(x) < edge;
+  texel.inside = tip && Math.abs(x) < edge * (variant === 2 ? 1 : point);
 };
 
 /** A feathery *Caulerpa* frond: a stalk with two close rows of small pointed leaflets that sweep up. */
@@ -119,35 +118,83 @@ const feather: Painter = (texel, x, t, variant, noise) => {
   texel.height = inStalk ? 3 * Math.sqrt(1 - (out / stalk) ** 2) : 2 * Math.max(0, 1 - (fromSpine / 0.47) ** 2);
 };
 
-/** A thin red blade on a short stalk, forked and lobed, with a wavy margin and faint branching veins. */
-const red: Painter = (texel, x, t, variant, noise) => {
-  const seed = 211 + variant * 71;
-  const lobes = 0.11 * Math.sin(t * 19 + seed + (x > 0 ? 2 : 0)) + 0.14 * (noise(seed + (x > 0 ? 40 : 0), t * 14) - 0.5);
-  const round = Math.sqrt(Math.max(0, 1 - smooth(0.7, 1, t) ** 2));
-  const half = (0.12 + 0.8 * smooth(0.04, 0.55, t)) * round * (1 + lobes) + 0.02 * noise(x * 20, t * 80);
-  // A fork: a notch from the tip downward, a little off the middle and not straight.
-  const forkAt = (variant === 0 ? 0.12 : -0.2) + 0.12 * (noise(seed, t * 6) - 0.5);
-  const gap = smooth(variant === 0 ? 0.52 : 0.66, 1, t) * 0.4;
-  const hole = noise(x * 6 + seed, t * 16) > 0.89 && t > 0.45;
-  texel.inside = Math.abs(x) < half && Math.abs(x - forkAt) > gap && !hole;
+/** A piece of a red alga's branch, in units of the spray's length: from and to, and its radius at each end. */
+type Branch = { x0: number; y0: number; x1: number; y1: number; r0: number; r1: number };
 
-  const margin = smooth(0.45, 1, Math.abs(x) / Math.max(half, 0.1));
-  blend(texel, variant === 0 ? [132, 40, 48] : [124, 62, 40], 1);
-  blend(texel, variant === 0 ? [170, 62, 66] : [158, 88, 46], noise(x * 2 + seed, t * 6));
-  blend(texel, [92, 28, 36], smooth(0.4, 0.95, noise(x * 3 + seed, t * 8)) * 0.6);
-  blend(texel, [226, 104, 84], margin * smooth(0.35, 1, t) * 0.75);
-  // Veins fan out from the stalk.
-  const fan = (x / (t * 0.9 + 0.12) + 0.25 * noise(x * 3, t * 9 + seed)) * 2.6;
-  const vein = Math.pow(Math.abs(Math.cos(fan * Math.PI)), 18) * (1 - smooth(0.35, 0.95, t));
-  const midrib = Math.exp(-((x / (0.07 * (1.1 - t))) ** 2)) * (1 - smooth(0.4, 0.75, t));
-  blend(texel, [206, 100, 92], Math.min(1, vein * 0.45 + midrib * 0.8));
-  blend(texel, [88, 58, 30], smooth(0.72, 0.9, noise(x * 7 + seed, t * 24)) * smooth(0.5, 1, t));
-  blend(texel, [236, 170, 150], smooth(0.82, 0.93, noise(x * 24 + seed, t * 90)) * 0.6);
-  blend(texel, [96, 40, 30], 1 - smooth(0.02, 0.16, t));
-  texel.height = midrib * 2 + vein * 0.9 + noise(x * 9 + seed, t * 40) * 1.6;
-};
+/** Half the width of a red alga's spray, as a share of its length. */
+const SPRAY_HALF_WIDTH = 0.4;
 
-const PAINTERS: Record<PlantSpecies, Painter> = { eelgrass, feather, red };
+/** A spray of forking branches from a short stalk, as *Gracilaria* grows. */
+function growSpray(random: () => number): Branch[] {
+  const branches: Branch[] = [];
+  const between = (low: number, high: number) => low + (high - low) * random();
+  /** Grows from (x, y) at `angle` from upright, then forks `forks` more times. */
+  const grow = (x: number, y: number, angle: number, radius: number, forks: number) => {
+    const length = between(0.1, 0.2);
+    // In two halves, so that a branch is not dead straight.
+    for (let half = 0; half < 2; half++) {
+      angle += between(-0.25, 0.25);
+      const x1 = x + (Math.sin(angle) * length) / 2;
+      const y1 = y + (Math.cos(angle) * length) / 2;
+      // A branch ends where it would leave the spray's rounded outline, a little unevenly.
+      if (Math.hypot(x1 / (SPRAY_HALF_WIDTH * 0.92), (y1 - 0.45) / 0.53) > between(0.85, 1)) return;
+      branches.push({ x0: x, y0: y, x1, y1, r0: radius, r1: radius * 0.9 });
+      x = x1;
+      y = y1;
+      radius *= 0.9;
+    }
+    if (forks === 0) return;
+    const spread = between(0.3, 0.6);
+    grow(x, y, angle - spread, radius, forks - 1);
+    // Now and then one side of a fork stays short.
+    grow(x, y, angle + spread, radius, random() < 0.25 ? 0 : forks - 1);
+  };
+  for (const lean of [-0.6, 0.05, 0.65]) grow(0, 0.02, lean + between(-0.15, 0.15), 0.027, 4);
+  return branches;
+}
+
+/** How deep inside a branch each texel of a red column lies: 0 outside, up to 1 on a branch's midline. */
+function drawSpray(branches: readonly Branch[], width: number): Float32Array {
+  const field = new Float32Array(width * HEIGHT);
+  const columnOf = (x: number) => ((x / SPRAY_HALF_WIDTH + 1) / 2) * width;
+  for (const { x0, y0, x1, y1, r0, r1 } of branches) {
+    const reach = Math.max(r0, r1);
+    const dx = x1 - x0, dy = y1 - y0, squared = dx * dx + dy * dy || 1;
+    const lastRow = Math.min(HEIGHT - 1, Math.ceil((Math.max(y0, y1) + reach) * HEIGHT));
+    const lastColumn = Math.min(width - 1, Math.ceil(columnOf(Math.max(x0, x1) + reach)));
+    for (let row = Math.max(0, Math.floor((Math.min(y0, y1) - reach) * HEIGHT)); row <= lastRow; row++) {
+      for (let column = Math.max(0, Math.floor(columnOf(Math.min(x0, x1) - reach))); column <= lastColumn; column++) {
+        const x = (((column + 0.5) / width) * 2 - 1) * SPRAY_HALF_WIDTH, y = (row + 0.5) / HEIGHT;
+        const along = THREE.MathUtils.clamp(((x - x0) * dx + (y - y0) * dy) / squared, 0, 1);
+        const depth = 1 - Math.hypot(x - x0 - dx * along, y - y0 - dy * along) / (r0 + (r1 - r0) * along);
+        const at = row * width + column;
+        if (depth > field[at]!) field[at] = depth;
+      }
+    }
+  }
+  return field;
+}
+
+/** A finely branched red alga: wine at the foot, going to a dusty rose or rust at the tips. */
+function paintRed(): Painter {
+  const width = COLUMNS.red.width;
+  const sprays = Array.from({ length: COLUMNS.red.count }, (_, variant) => drawSpray(growSpray(createRng(SEED + 1 + variant)), width));
+  return (texel, x, t, variant, noise) => {
+    const seed = 211 + variant * 71;
+    const depth = sprays[variant]![Math.floor(t * HEIGHT) * width + Math.floor(((x + 1) / 2) * width)]!;
+    texel.inside = depth > 0;
+    blend(texel, variant === 0 ? [142, 56, 66] : [144, 74, 50], 1);
+    blend(texel, variant === 0 ? [188, 106, 94] : [182, 122, 76], smooth(0.35, 1, t + 0.3 * (noise(x * 3 + seed, t * 8) - 0.5)));
+    blend(texel, [96, 36, 46], smooth(0.45, 0.9, noise(x * 4 + seed, t * 13)) * 0.5);
+    blend(texel, [76, 30, 34], 1 - smooth(0.05, 0.45, t));
+    // A round branch: its rim is darker than its midline.
+    blend(texel, [66, 24, 32], (1 - smooth(0, 0.6, depth)) * 0.45);
+    // A few small knots, gathered in patches.
+    const patch = smooth(0.65, 0.82, noise(x * 1.5 + seed + 7, t * 6));
+    blend(texel, [182, 128, 104], smooth(0.9, 0.97, noise(x * 11 + seed, t * 41)) * patch * 0.5);
+    texel.height = Math.sqrt(Math.max(0, depth)) * 2.5;
+  };
+}
 
 /** The mip chain of an RGBA image, each level a box filter of the one above. */
 function mipChain(base: Uint8Array, alphaGain: number): { data: Uint8Array; width: number; height: number }[] {
@@ -189,14 +236,17 @@ function atlasTexture(data: Uint8Array, alphaGain: number): THREE.DataTexture {
   return map;
 }
 
-/** The colour and normal atlases. The caller disposes of both. */
-export function createLeafTextures(): { colour: THREE.DataTexture; normal: THREE.DataTexture } {
+export type LeafTextures = { colour: THREE.DataTexture; normal: THREE.DataTexture };
+
+/** The colour and normal atlases. Painting them takes a while, so the page does it once, as it loads a model. */
+export function createLeafTextures(): LeafTextures {
   const noise = createNoise(createRng(SEED));
   const colour = new Uint8Array(WIDTH * HEIGHT * 4);
   const heights = new Float32Array(WIDTH * HEIGHT);
   const texel: Texel = { r: 0, g: 0, b: 0, inside: false, height: 0 };
+  const painters: Record<PlantSpecies, Painter> = { eelgrass, feather, red: paintRed() };
   for (const [species, { first, width, count }] of Object.entries(COLUMNS)) {
-    const paint = PAINTERS[species as PlantSpecies];
+    const paint = painters[species as PlantSpecies];
     for (let variant = 0; variant < count; variant++) {
       for (let row = 0; row < HEIGHT; row++) {
         for (let column = 0; column < width; column++) {
