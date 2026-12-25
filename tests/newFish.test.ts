@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { getBounds, NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
 import { expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 
@@ -40,5 +43,16 @@ for (const name of Object.keys(CAPS) as (keyof typeof CAPS)[]) {
     for (const full of names.filter((part) => !part.endsWith('_far'))) expect(names).toContain(`${full}_far`);
     // The fish's shaders are chosen by the end of each material's name.
     for (const material of gltf.materials) expect(material.name).toMatch(/_(skin|eye|fin|veil)$/);
+  });
+}
+
+for (const name of Object.keys(CAPS) as (keyof typeof CAPS)[]) {
+  test(`${name}: 1 unit long, with KTX2 textures`, async () => {
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    const document = await io.read(`public/assets/${SPECIES[name].asset}.glb`);
+    const { min, max } = getBounds(document.getRoot().listScenes()[0]!);
+    expect(max[0] - min[0]).toBeCloseTo(1, 2);
+    for (const texture of document.getRoot().listTextures()) expect(texture.getMimeType()).toBe('image/ktx2');
   });
 }

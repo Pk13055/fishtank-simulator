@@ -2,6 +2,8 @@
 // tip a fish is 1 long, head toward +x, +y up, its left side toward -z.
 import {
   attribute,
+  cameraFar,
+  cameraNear,
   cos,
   float,
   Fn,
@@ -15,6 +17,7 @@ import {
   normalView,
   positionGeometry,
   positionPrevious,
+  positionView,
   positionViewDirection,
   positionWorld,
   renderGroup,
@@ -29,6 +32,7 @@ import {
   uv,
   vec3,
   vec4,
+  viewZToPerspectiveDepth,
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { DEFAULT_FILL } from '../scene/lamp';
@@ -123,6 +127,8 @@ const BACK_RIM = 0.7;
 export const THIN_SHADOW_OFFSET = vec3(0, 0.006, -0.008);
 /** Brightness of the catch-light in the eye, per unit of environment intensity. */
 const CATCH_LIGHT = 1.35;
+/** How much nearer a median fin's depth is taken to be than it is, in body lengths. */
+const FIN_HOLD = 0.04;
 
 type Masks = THREE.Node<'vec4'>;
 
@@ -378,6 +384,17 @@ export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THR
 }
 
 /**
+ * Tests a median fin's depth as if it were a little nearer than it is, without moving it on the screen. It grows out
+ * of the body, and is tested against a depth drawn with the temporal resolve's jitter, which it is not: without this,
+ * the pixels of the body's outline reject the fin and let the background through, as a row of bright dots over pale
+ * gravel.
+ */
+function holdOverBody(material: THREE.NodeMaterial, species: Species): void {
+  const hold = FIN_HOLD * species.spec.length;
+  material.depthNode = viewZToPerspectiveDepth(positionView.z.add(hold), cameraNear, cameraFar);
+}
+
+/**
  * The pectorals, and with `median` the median fins of a fish with see-through ones: a clear membrane on soft rays.
  * They are blended, so they write no depth and no motion vectors.
  */
@@ -428,6 +445,7 @@ function createClearFin(
     opacity = opacity.mul(overPixel(masks.a)).mul(overPixel(outward.oneMinus()));
   }
   material.opacityNode = opacity;
+  if (median) holdOverBody(material, species);
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
@@ -450,6 +468,7 @@ function createVeil(source: THREE.MeshStandardMaterial, species: Species, water:
   const colour = livingColour(painted.rgb, species.skin);
   material.colorNode = colour;
   material.opacityNode = painted.a;
+  holdOverBody(material, species);
   material.emissiveNode = tankBounce(colour, water);
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);

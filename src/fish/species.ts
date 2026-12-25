@@ -166,9 +166,10 @@ export const SPECIES = {
       cursor: { manner: 'curious', keep: 0.06, notice: 1, startled: 0.09 },
     },
     wave: { amplitude: 0.016, waves: 0.5, beatsPerMetre: 30, glide: 0.5, curve: 0.15, rudder: 0.16, bank: 0.02, swing: 0.065, fan: 0.028, finRipple: 2.6 },
-    // The living colours are painted in the texture. Iridescence would grey the dark saddles.
-    skin: { saturation: 1.05, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0 },
-    pectoral: { root: [0.42, 0.24, 0.03], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.35, rays: 11, rayOpacity: 0.46, membraneOpacity: 0.08 },
+    // The living colours are painted in the texture. Iridescence would grey the dark saddles, and a strong coat would
+    // glare white on them.
+    skin: { saturation: 1.05, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0, clearcoat: 0.2 },
+    pectoral: { root: [0.42, 0.24, 0.03], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.35, rays: 11, rayOpacity: 0.56, membraneOpacity: 0.08 },
   },
   // Red naped wrasse: forages low, rowing, with darts of the tail.
   wrasse: {
@@ -181,7 +182,9 @@ export const SPECIES = {
       cursor: { manner: 'hide', keep: 0.24, notice: 0.35, startled: 0.18 },
     },
     wave: { amplitude: 0.07, waves: 0.8, beatsPerMetre: 13, glide: 0.92, curve: 0.45, bank: 0.12, swing: 0.055, fan: 0.024 },
-    skin: { saturation: 1.05, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0.1 },
+    // A weak coat and no iridescence, or glare veils the scales and the red turns crimson against the blue water; the
+    // tint leans to orange for the same reason.
+    skin: { saturation: 1.05, tint: [1.03, 1.12, 0.9], bluishTint: [1.03, 1.12, 0.9], iridescence: 0, clearcoat: 0.2 },
     // Clear, or the fan lies over the scales as an orange patch.
     pectoral: { root: [0.4, 0.07, 0.015], rootShare: 0.4, rootEnd: 0.14, rootSoftness: 0.45, rays: 10, rayOpacity: 0.42, membraneOpacity: 0.06 },
   },

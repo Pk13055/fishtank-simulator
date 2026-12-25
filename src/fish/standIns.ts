@@ -1,4 +1,4 @@
-// Development only, behind `?life`: the species whose models are not made yet, drawn with the two that are,
+// Development only, behind `?life`: the species whose models are not made yet, drawn with a model that is,
 // reshaped and recoloured, so that the whole cast can be watched swimming. Delete when the last model arrives.
 import * as THREE from 'three/webgpu';
 import { SPECIES, type Species, type SpeciesName } from './species';
@@ -15,9 +15,6 @@ type StandIn = {
 };
 
 const STAND_INS: Partial<Record<SpeciesName, StandIn>> = {
-  // Pale, with the coralfish's dark bands for stripes.
-  cardinalfish: { of: 'coralfish', tall: 0.55, wide: 0.9, saturation: 0.15, tint: [1.05, 1.1, 1.15] },
-  fusilier: { of: 'angelfish', tall: 0.48, wide: 0.9, saturation: 0.5, tint: [0.45, 0.85, 1.7] },
   lionfish: { of: 'coralfish', tall: 0.85, wide: 1.6, streamer: true, saturation: 1.1, tint: [1.2, 0.55, 0.45] },
 };
 
