@@ -131,7 +131,7 @@ Default order, one `RenderPipeline`:
 2. Ambient occlusion: `ao()` from `GTAONode.js` at `resolutionScale = 0.5`, fed into the beauty pass with `beautyPass.contextNode = builtinAOContext(...)`. Do **not** multiply AO over the final image.
 3. Beauty pass: `pass(scene, camera)`.
 4. Light shafts pass (section 6), added to the beauty colour.
-5. TAAU (`renderer/steadyTaau.ts`, on `TAAUNode.js`) for anti-aliasing, to denoise GTAO and to rebuild the frame from a lower render scale. It replaced `traa()`, whose history is lost on every change of scale.
+5. TAAU (`renderer/steadyTaau.ts`, on `clippedTaauNode.js`, our copy of `TAAUNode.js` that always clips its history) for anti-aliasing, to denoise GTAO and to rebuild the frame from a lower render scale. It replaced `traa()`, whose history is lost on every change of scale.
 6. Optional and off by default: gentle `bloom()`, shallow `dof()`. Agreed exception: a very gentle bloom for the sun and glints is on at `high` and `ultra`. Tone mapping and colour space are applied by the pipeline, not by hand.
 
 - Reference for steps 1, 2, 3 and 5 together: `webgpu_postprocessing_ao`. Copy its structure.
@@ -151,7 +151,7 @@ Default order, one `RenderPipeline`:
 
 ## 10. Performance and memory
 
-Budgets per frame at high tier. The first tank measures 218 draw calls and 1.0 million triangles (130 cm, day):
+Budgets per frame at high tier. The first tank measures 202 draw calls and 0.98 million triangles (130 cm, day):
 
 | Item | Budget |
 |---|---|
@@ -204,7 +204,7 @@ src/
   main.ts            bootstrap only
   renderer/          renderer setup, pipeline, quality tiers, dynamic resolution
   scene/             the tank on the page, lamp, sun, window
-  water/             ripple sim, surface mirror, caustics, volume
+  water/             ripple sim, side mirrors, caustics, volume
   fish/              species definitions, instanced material, behaviour
   flora/  decor/     plants, substrate, rocks, glass
   sim/               fixed-timestep loop, seeded RNG, game state (no three.js imports)

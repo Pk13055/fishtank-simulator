@@ -2,7 +2,9 @@
 
 The first tank, at 130 cm. Measured on 2026-12-25 against the budgets of `AGENTS.md` section 10.
 
-**Still to be measured, on a quiet machine:** frame times with the dynamic scale in its final form, at 1920 x 1080, 2560 x 1440, Retina and 3440 x 1440, in both modes. Run `node scripts/frametimes.mjs` (add `--headed` on a real monitor, for its own refresh rate).
+**Still to be measured, on a quiet machine:** frame times with the dynamic scale in its final form, at 1920 x 1080, 2560 x 1440, Retina and 3440 x 1440, in both modes. Run `node scripts/frametimes.mjs` (add `--headed` on a real monitor, for its own refresh rate). Every time below is from before the picture filled the window and the surface mirror went.
+
+The picture fills a window from 5:4 to 2.4:1, so on a 3440 x 1440 screen the canvas is 3440 x 1440 pixels, a third more than 2560 x 1440.
 
 ## Setup
 
@@ -14,9 +16,11 @@ The first tank, at 130 cm. Measured on 2026-12-25 against the budgets of `AGENTS
 The scene is rendered at 1, 0.9, 0.8, 0.7, 0.6 or 0.5 of the frame and rebuilt to full size by TAAU (`renderer/dynamicScale.ts`, `steadyTaau.ts`).
 
 - `?mode=quality` (default): full resolution first. The scale steps down only where 60 fps cannot be held, and back up as soon as it can.
-- `?mode=performance`: the screen's refresh rate first (read at load and after a move to another screen), with the most resolution that holds it. Where not even 0.5 holds it, the highest scale with the best frame rate is kept.
+- `?mode=performance`: the screen's refresh rate first (read from 30 undrawn frames once the tank is ready, and after a move to another screen), with the most resolution that holds it. Where not even 0.5 holds it, the highest scale with the best frame rate is kept, and 0.5 is looked at again after 2 minutes, then every 4, in case a passing load was the cause.
 - Under vsync a frame on time does not say how much time was left, so a step up is tried; a try that fails is repeated ever more rarely (2 s, 4 s, … 120 s).
+- A new canvas size or tank starts the waits over.
 - A change of scale makes render targets anew and compiles nothing (checked on both backends), and keeps the temporal history.
+- TAAU's history is always clipped, as TRAA's is (`renderer/clippedTaauNode.js`): left as three.js has it, caustics and fish shadows moving over gravel trailed about 3 frames against TRAA's 2.2.
 
 ## What the speed work gave
 
@@ -86,7 +90,7 @@ Frozen for two minutes (CDP `Page.setWebLifecycleState`) and hidden for two minu
 
 | Item | Budget | Measured at most |
 |---|---|---|
-| Draw calls | 300 | 218 (`high`, `ultra`), 173 (`low`) |
-| Triangles | 1.5 million | 1.0 million (`high` by day), 0.86 (night), 0.81 (`low`) |
+| Draw calls | 300 | 202 (`high`, `ultra`), 159 (`low`) |
+| Triangles | 1.5 million | 0.98 million (`high` by day), 0.85 (night), 0.79 (`low`) |
 | Dynamic lights | 3, 2 with shadows | 2, both with shadows |
 | Full-scene passes | pre-pass, beauty, shadows, mirrors | the same, plus the small pass of bubbles, specks and pectoral fins |
