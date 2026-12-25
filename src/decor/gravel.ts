@@ -27,7 +27,7 @@ import { bedHeight } from '../sim/bed';
 import type { Placement } from '../sim/layout';
 import { grainScale, PEBBLE_SHAPES, scatterPebbles, scatterStones, STONE_SHAPES, type Stone } from '../sim/scatter';
 import type { TankDims } from '../sim/tank';
-import { LAYER_DIRECT } from '../water/mirrors';
+import { LAYER_BED, LAYER_DIRECT } from '../water/mirrors';
 import { bakedGeometry, meshNamed } from '../renderer/modelParts';
 
 /** Gravel grid cells per metre: enough for the bed's mounds and drifts. */
@@ -136,6 +136,7 @@ function createBed(d: TankDims, placements: readonly Placement[], parts: GravelP
   geometry.computeVertexNormals();
   const bed = new THREE.Mesh(geometry, createBedMaterial(parts.bed, grainScale(d)));
   bed.name = 'gravel bed';
+  bed.layers.set(LAYER_BED);
   bed.receiveShadow = true;
   return bed;
 }

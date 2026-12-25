@@ -17,6 +17,11 @@ export const LAYER_FULL_DETAIL = 4;
 export const LAYER_LIGHT_DETAIL = 5;
 /** `LAYER_FULL_DETAIL` for what is drawn after the temporal resolve, whose pass the mirrors' layers would share. */
 export const LAYER_UNRESOLVED_FULL_DETAIL = 6;
+/**
+ * Layer of the gravel bed, which the surface mirror leaves out: seen from the front, that mirror reaches no lower
+ * than about two thirds of the way down the back pane.
+ */
+export const LAYER_BED = 7;
 
 /** Share of each colour a side pane reflects. */
 const GLASS_TINT = vec3(0.8, 0.9, 0.88);
@@ -58,6 +63,7 @@ export function createMirrors(
 ): Mirrors {
   camera.layers.enable(LAYER_DIRECT);
   camera.layers.enable(LAYER_FULL_DETAIL);
+  camera.layers.enable(LAYER_BED);
   const objects: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicNodeMaterial>[] = [];
   const reflections: { dispose(): void }[] = [];
 
@@ -80,7 +86,7 @@ export function createMirrors(
     mesh.add(image.target);
     objects.push(mesh);
     reflections.push(image);
-    return { mesh, material, image };
+    return { mesh, material, image, mirrorCamera };
   }
 
   const glint = uniform(GLINT_FULL).setName('surfaceGlint');
@@ -115,6 +121,7 @@ export function createMirrors(
       pane.mesh.position.set((side * d.width) / 2, d.height / 2, 0);
       pane.mesh.rotation.y = (-side * Math.PI) / 2;
       pane.material.colorNode = pane.image.rgb.mul(GLASS_TINT);
+      pane.mirrorCamera.layers.enable(LAYER_BED);
     }
   }
 
