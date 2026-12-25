@@ -17,6 +17,7 @@ import { fitFrame } from './sim/tank';
 import { createControls } from './ui/controls';
 import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
+import { createModeMemory, watchDeviceLoss } from './ui/modeMemory';
 import { demoPointer, trackPointer } from './ui/pointer';
 
 const canvas = document.querySelector('canvas');
@@ -104,26 +105,15 @@ const mouse = demo || frozen ? null : trackPointer(canvas);
 /** The pointer for the step `time` seconds into the simulation. */
 const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
-/** Where the mode chosen in the controls is remembered. */
-const MODE_KEY = 'fishtank.mode';
-/** A browser may refuse to keep anything, which costs no more than the memory of the mode. */
-function rememberedMode(): string | null {
-  try {
-    return localStorage.getItem(MODE_KEY);
-  } catch {
-    return null;
-  }
-}
-function rememberMode(mode: string): void {
-  try {
-    localStorage.setItem(MODE_KEY, mode);
-  } catch {
-    // Refused: the mode holds until the page is closed.
-  }
-}
+/** The mode chosen in the controls. A browser may refuse even the storage itself. */
+const memory = createModeMemory({
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+});
 
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
+const mode = parseMode(params.get('mode'), memory.remembered());
 const stage = createStage({
   canvas,
   renderer,
@@ -139,18 +129,22 @@ const stage = createStage({
   inspect: inspect ? params : null,
   frozenAt: frozen ? frozenAt : null,
   scalePin: parseScale(params.get('scale')),
-  mode: parseMode(params.get('mode'), rememberedMode()),
+  mode,
   sizeCanvas,
+  onLeftUltra: () => memory.remember('quality'),
   pointerAt,
 });
-/** A device that is lost draws no more; the next visit must not ask the same of it. */
-const deviceLost = renderer.onDeviceLost.bind(renderer);
-renderer.onDeviceLost = (info) => {
-  deviceLost(info);
-  if (stage.mode() === 'ultra') rememberMode('quality');
-  message.show('The graphics device stopped. Reload to carry on.');
-};
+watchDeviceLoss(renderer, {
+  message,
+  memory,
+  mode: stage.mode,
+  stop: stage.stop,
+  href: () => location.href,
+  replace: (href) => history.replaceState(null, '', href),
+});
 await stage.start().catch((error: unknown) => fail(error));
+// An Ultra that could not be had at the start is not asked for again on every visit.
+if (mode === 'ultra' && stage.mode() !== 'ultra') memory.remember(stage.mode());
 
 // Frozen and inspected pictures stay clean for screenshots, unless `?debug` asks for the controls, open.
 const debug = params.has('debug');
@@ -171,7 +165,7 @@ if (debug || (!frozen && !inspect)) {
       async setMode(mode) {
         // Only what could be had is remembered.
         const inForce = await stage.setMode(mode);
-        rememberMode(inForce);
+        memory.remember(inForce);
         return inForce;
       },
       refresh: stage.refresh,

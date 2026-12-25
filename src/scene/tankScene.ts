@@ -219,7 +219,10 @@ export function createTankScene(ctx: {
   scene.background = new THREE.Color(0);
 
   const sources = bubbleSources(ctx.settings.size);
-  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
+  // As old as the bubbles of the life it carries on, so that it rings where and when they surface.
+  const ripples = createRipples(
+    ctx.renderer, d, ctx.quality.ripple, sources, ctx.life ? ctx.life.stepped * ctx.life.stepSeconds : 0,
+  );
   const mirrors = createMirrors(d, camera, ctx.quality);
   const backWindow = createBackWindow(ctx.renderer, d, waterTint);
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);

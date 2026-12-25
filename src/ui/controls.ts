@@ -270,6 +270,8 @@ export function createControls(
 
   /** Writes the figures that hold for the moment; neither reads nor forces layout. */
   function showFigures(): void {
+    // The stage may have left a picture it could not hold.
+    if (picture && controls.mode) picture.show(controls.mode());
     if (screenRate) screenRate.textContent = `${controls.refresh!()} Hz`;
     if (sceneScale) sceneScale.textContent = controls.scale!().toFixed(2);
     if (pixels) pixels.textContent = `${controls.canvas!.width} × ${controls.canvas!.height}`;
@@ -436,5 +438,5 @@ function createPictureSwitch(initial: PictureMode, setMode: NonNullable<TankCont
   }
   element.append(make('legend', 'fc-name', 'Picture'), parts, line);
   show(initial);
-  return { element, set };
+  return { element, set, show };
 }

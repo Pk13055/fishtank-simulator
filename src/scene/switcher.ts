@@ -6,10 +6,14 @@
  * The tank shown is disposed only once its successor is built, so a failed build leaves it in place:
  * `request` then fades back in and rejects. A tank built for a key that is no longer wanted is disposed
  * unshown, and its failure is ignored. `request` resolves once the key asked for last is shown.
+ *
+ * `use` is told which tank is shown before each fade in, so that what a tank left unshown or unbuilt had set up
+ * for itself does not stay in force.
  */
 export function createSwitcher<K, T extends { dispose(): void }>(
   build: (key: K) => Promise<T>,
   fade: (to: 0 | 1) => Promise<void>,
+  use: (tank: T) => void = () => {},
 ): {
   current(): T | null;
   /** The key asked for last; once a build of it has failed, that of the tank shown, if there is one. */
@@ -53,6 +57,7 @@ export function createSwitcher<K, T extends { dispose(): void }>(
           failure = { error };
           wanted = shown?.key;
         }
+        if (shown) use(shown.tank);
         await fade(1);
       }
     } finally {

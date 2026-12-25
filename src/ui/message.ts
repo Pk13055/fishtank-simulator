@@ -10,6 +10,8 @@ export function createMessage(): {
    */
   show(text: string, busy?: boolean): void;
   hide(): void;
+  /** Shows `text` for good: no later call changes or hides it. */
+  fix(text: string): void;
 } {
   const element = document.createElement('div');
   element.setAttribute('role', 'status');
@@ -22,8 +24,10 @@ export function createMessage(): {
 
   let pulse: Animation | null = null;
 
-  return {
-    show(text, busy = false) {
+  let fixed = false;
+  const messages = {
+    show(text: string, busy = false) {
+      if (fixed) return;
       element.textContent = text;
       if (!element.isConnected) document.body.append(element);
       if (busy) pulse ??= element.animate(PULSE, { duration: PULSE_MS, iterations: Infinity });
@@ -33,8 +37,14 @@ export function createMessage(): {
       }
     },
     hide() {
+      if (fixed) return;
       // An inline `display` outranks `hidden`, so the element is removed instead.
       element.remove();
     },
+    fix(text: string) {
+      messages.show(text);
+      fixed = true;
+    },
   };
+  return messages;
 }
