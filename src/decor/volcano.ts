@@ -50,6 +50,19 @@ const HAZE_HEIGHT = 0.42;
 const HAZE_Y = 0.9;
 const HAZE_OPACITY = 0.1;
 
+/**
+ * The drift of the lava's crust and haze starts over this often, to keep the shader's 32-bit clock exact, and
+ * fades over to its start in this many seconds before, so that it never jumps.
+ */
+const FLOW_PERIOD = 3600;
+const FLOW_FADE = 20;
+
+/** The two times the drift is drawn at, `seconds` into the game, and the share of the earlier one. */
+export function flowClock(seconds: number): { time: number; earlier: number; blend: number } {
+  const time = seconds % FLOW_PERIOD;
+  return { time, earlier: time - FLOW_PERIOD, blend: THREE.MathUtils.smoothstep(time, FLOW_PERIOD - FLOW_FADE, FLOW_PERIOD) };
+}
+
 /** Slow and uneven: beats that never fall into step, so no two breaths are alike. */
 const pulseAt = (time: number) => 0.86 + 0.13 * Math.sin(time * 0.83) + 0.08 * Math.sin(time * 1.97 + 1.3) + 0.05 * Math.sin(time * 3.41);
 
@@ -70,6 +83,10 @@ export function createVolcano(part: ScannedPart): Volcano {
   // In the render group, so that they reach the mirrors' renders of an otherwise unchanged object too.
   const strength = uniform(GLOW_DAY).setName('lavaStrength').setGroup(renderGroup);
   const time = uniform(0).setName('lavaTime').setGroup(renderGroup);
+  const earlier = uniform(-FLOW_PERIOD).setName('lavaEarlierTime').setGroup(renderGroup);
+  const fade = uniform(0).setName('lavaFade').setGroup(renderGroup);
+  /** Noise that drifts with the time, as `flowClock` has it. */
+  const drifting = (noise: (time: THREE.Node<'float'>) => THREE.Node<'float'>) => mix(noise(time), noise(earlier), fade);
   const light = uniform(new THREE.Vector3()).setName('lavaLight').setGroup(renderGroup);
 
   const at = positionGeometry;
@@ -98,9 +115,9 @@ export function createVolcano(part: ScannedPart): Volcano {
   });
 
   // The pool's skin: dark crust drifting slowly over it, bright where it has torn.
-  const flow = vec3(0, 0, time.mul(0.012));
-  const torn = smoothstep(0.3, 0, abs(mx_noise_float(at.mul(17).add(flow))));
-  const patches = mx_noise_float(at.mul(8).sub(flow.mul(2.5)));
+  const flow = (t: THREE.Node<'float'>) => vec3(0, 0, t.mul(0.012));
+  const torn = smoothstep(0.3, 0, abs(drifting((t) => mx_noise_float(at.mul(17).add(flow(t))))));
+  const patches = drifting((t) => mx_noise_float(at.mul(8).sub(flow(t).mul(2.5))));
   // The pool's edge is torn too: taken straight from the vertices it would follow the mesh's triangles.
   const ragged = smoothstep(0.12, 0.95, pool.add(mx_noise_float(at.mul(38)).mul(0.45)).add(mx_noise_float(at.mul(90)).mul(0.18))).mul(pool.min(0.25).mul(4));
   const molten = ragged.mul(ragged).mul(torn.mul(0.4).add(patches.mul(0.25)).add(0.72));
@@ -125,7 +142,7 @@ export function createVolcano(part: ScannedPart): Volcano {
   // Additive: the water's tint would add water instead of dimming the haze.
   hazeMaterial.fog = false;
   const fromMiddle = uv().sub(vec2(0.5, 0.42)).mul(vec2(2.2, 1.9));
-  const wisps = mx_noise_float(uv().mul(vec2(5, 3.5)).sub(vec2(0, time.mul(0.22)))).mul(0.45).add(0.75);
+  const wisps = drifting((t) => mx_noise_float(uv().mul(vec2(5, 3.5)).sub(vec2(0, t.mul(0.22))))).mul(0.45).add(0.75);
   const soft = exp(fromMiddle.dot(fromMiddle).mul(-3.2)).mul(smoothstep(0.5, 0.3, abs(uv().x.sub(0.5)))).mul(smoothstep(0, 0.2, uv().y));
   hazeMaterial.colorNode = light;
   hazeMaterial.opacityNode = soft.mul(wisps).mul(HAZE_OPACITY);
@@ -147,7 +164,10 @@ export function createVolcano(part: ScannedPart): Volcano {
       apply();
     },
     update(seconds) {
-      time.value = seconds % 3600;
+      const clock = flowClock(seconds);
+      time.value = clock.time;
+      earlier.value = clock.earlier;
+      fade.value = clock.blend;
       pulse = pulseAt(seconds);
       apply();
     },
