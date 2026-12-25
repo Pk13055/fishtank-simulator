@@ -68,6 +68,8 @@ const FIN_RIPPLE_WAVES = 2.3;
 /** How far a pectoral's tip swings out and fans forward, for a species that names neither. */
 const PECTORAL_SWING = 0.028;
 const PECTORAL_FAN = 0.014;
+/** Radians of the stroke by which a pectoral's rim lags its root. */
+const PECTORAL_WAVE = 2.2;
 /** Share of the swing that holds the fin away from the flank, so the inward stroke does not sink into it. */
 const PECTORAL_STAND_OFF = 0.35;
 /** How much farther a braking fin is held out and forward, as shares of its swing and fan. */
@@ -213,7 +215,7 @@ function swim(
   sideways = sideways.sub(bend.mul(curve).mul(behind.mul(behind).add(ahead.mul(ahead).mul(BEND_HEAD_SHARE))));
   slope = slope.sub(bend.mul(curve).mul(ahead.mul(2 * BEND_HEAD_SHARE).sub(behind.mul(2))));
   if (wave.rudder) {
-    // A stiff body steers with its tail alone, swung to the outside of the turn's curve.
+    // A stiff body steers with its tail alone, swung into the turn the way a supple body curves into it.
     sideways = sideways.sub(bend.mul(wave.rudder).mul(reach.mul(reach)));
     slope = slope.add(bend.mul(wave.rudder).mul(reach).mul(2 / (1 - STILL_HEAD)));
   }
@@ -249,13 +251,18 @@ function swim(
 
   // The pectorals scull: the tip swings in and out, the wave running from the root out and across the rays.
   const side = at.z.sign();
-  const stroke = fins.y.add(side.mul(1.3)).sub(finEdge.mul(2.2)).add(uv().x.mul(1.6));
+  const stroke = fins.y.add(side.mul(1.3)).sub(finEdge.mul(PECTORAL_WAVE)).add(uv().x.mul(1.6));
   const width = fins.z, braking = fins.w;
   const lever = pectoral.mul(finEdge).mul(finEdge.add(1)).mul(0.5);
   const flank = wave.swing ?? PECTORAL_SWING, fan = wave.fan ?? PECTORAL_FAN;
   const swing = side.mul(flank).mul(sin(stroke).add(PECTORAL_STAND_OFF).mul(width).add(braking.mul(BRAKE_FLARE)));
   sideways = sideways.add(lever.mul(swing));
-  slope = slope.sub(pectoral.mul(swing).div(PECTORAL_SPAN));
+  // The mask runs from the root back to the rim, so it falls by one for each `PECTORAL_SPAN` of x. Along x the
+  // lever changes, and so does the swing, with the wave that runs out along the fin. The stroke's run across the
+  // rays is left out: what it is along y the model does not say.
+  const leverSlope = pectoral.mul(finEdge.add(0.5)).div(PECTORAL_SPAN).negate();
+  const swingSlope = side.mul(flank).mul(cos(stroke)).mul(width).mul(PECTORAL_WAVE / PECTORAL_SPAN);
+  slope = slope.add(leverSlope.mul(swing)).add(lever.mul(swingSlope));
 
   const forward = cos(stroke).mul(width).add(braking.mul(BRAKE_REACH));
   const bent = vec3(at.x.add(lever.mul(fan).mul(forward)), at.y, at.z.add(sideways));

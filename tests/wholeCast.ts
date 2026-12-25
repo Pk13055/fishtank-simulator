@@ -1,5 +1,6 @@
 // Shared by the tests of the whole cast: the 130 cm tank it swims in, and how close anything came to anything.
 import { rosterOf, SPECIES, type SpeciesName } from '../src/fish/species';
+import type { Sight } from '../src/sim/cursor';
 import { createFishSim, type FishState } from '../src/sim/fishMotion';
 import {
   fishObstacles,
@@ -11,7 +12,7 @@ import {
   reefObstacles,
 } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { tankDims } from '../src/sim/tank';
+import { cameraFrame, tankDims } from '../src/sim/tank';
 
 export const DT = 1 / 60;
 export const d = tankDims(130);
@@ -51,4 +52,82 @@ export function measureMargins(fish: FishState[], margins: Margins): void {
       margins.apart = Math.min(margins.apart, distance(f, fish[j]!) - (length + other) / 2);
     }
   }
+}
+
+/** `npm run test:long` sets it: every seed, ten minutes each, and what only a quiet machine can judge. */
+export const LONG = !!process.env.LONG;
+export const SEEDS = LONG ? [1, 2, 3, 11, 29] : [1, 2, 3];
+
+const camera = cameraFrame(d);
+/** The viewer's line of sight through (`x`, `y`) on the plane at mid-depth, the camera's drift aside. */
+export const sightThrough = (x: number, y: number): Sight => ({
+  origin: { x: 0, y: camera.y, z: camera.z },
+  direction: { x, y: y - camera.y, z: -camera.z },
+});
+/** Where on the plane at mid-depth the viewer sees a point. */
+export const onScreen = (p: { x: number; y: number; z: number }) => ({
+  x: (p.x * camera.z) / (camera.z - p.z),
+  y: camera.y + ((p.y - camera.y) * camera.z) / (camera.z - p.z),
+});
+
+export type Sim = ReturnType<typeof make>;
+
+/** Metres from a fish to the nearest point of that line. */
+export function off(f: FishState, x: number, y: number): number {
+  const dx = x, dy = y - camera.y, dz = -camera.z;
+  const t = ((f.x * dx + (f.y - camera.y) * dy + (f.z - camera.z) * dz) / (dx * dx + dy * dy + dz * dz));
+  return Math.hypot(f.x - dx * t, f.y - camera.y - dy * t, f.z - camera.z - dz * t);
+}
+
+export const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+export const report = (name: string, figures: Record<string, number>) => {
+  if (process.env.CURSOR_REPORT) console.log(name, JSON.stringify(figures, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
+};
+
+/** Steps `sim` for `seconds`, with the cursor where `at` says, and calls `each` after every step. */
+export function run(
+  sim: Sim,
+  seconds: number,
+  at: (time: number) => Sight | null,
+  each?: (time: number) => void,
+  clicks = 0,
+): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    sim.step(DT, at(i * DT), clicks);
+    each?.(i * DT);
+  }
+}
+export const away = () => null;
+
+export const middle = (sim: Sim, name: SpeciesName) => {
+  const members = of(name);
+  return {
+    x: mean(members.map((k) => sim.fish[k]!.x)),
+    y: mean(members.map((k) => sim.fish[k]!.y)),
+    z: mean(members.map((k) => sim.fish[k]!.z)),
+  };
+};
+export const shoalOff = (sim: Sim, x: number, y: number) => mean(of('cardinalfish').map((k) => off(sim.fish[k]!, x, y)));
+export const shoalRadius = (sim: Sim) => {
+  const c = middle(sim, 'cardinalfish');
+  return mean(of('cardinalfish').map((k) => Math.hypot(sim.fish[k]!.x - c.x, sim.fish[k]!.y - c.y, sim.fish[k]!.z - c.z)));
+};
+/** A place for the cursor to rest: well to one side of where the shoal is, and a little above it. */
+export const beside = (sim: Sim) => {
+  const c = middle(sim, 'cardinalfish');
+  return { x: c.x > 0 ? c.x - 0.3 : c.x + 0.3, y: 0.3 };
+};
+
+/** The tank of each seed with no cursor ever, simulated once, as far as asked, and remembered. */
+const undisturbed = new Map<number, { sim: Sim; steps: FishState[][] }>();
+/** Every fish of seed `seed`'s undisturbed tank, `seconds` after its start. */
+export function alone(seed: number, seconds: number): FishState[] {
+  let tank = undisturbed.get(seed);
+  if (!tank) undisturbed.set(seed, (tank = { sim: make(seed), steps: [] }));
+  const step = Math.round(seconds / DT);
+  while (tank.steps.length <= step) {
+    tank.steps.push(tank.sim.fish.map((f) => ({ ...f })));
+    tank.sim.step(DT);
+  }
+  return tank.steps[step]!;
 }

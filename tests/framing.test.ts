@@ -1,14 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { FramedCamera } from '../src/scene/framedCamera';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import { cameraFrame, fitFrame, NARROWEST_ASPECT, pictureWindow, tankDims, viewTopAt, WIDEST_ASPECT } from '../src/sim/tank';
-
-// Ten simulated minutes take a while.
-vi.setConfig({ testTimeout: 180_000 });
 
 const d = tankDims(130);
 const TAN = Math.tan((18.5 * Math.PI) / 180);

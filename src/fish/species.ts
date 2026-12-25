@@ -23,7 +23,7 @@ export type Species = {
     glide: number;
     /** Share of the body's curve into a turn; 1 if not given, less for a stiff body. */
     curve?: number;
-    /** How much the tail alone swings out of a turn, to steer a stiff body, in body lengths. */
+    /** How much the tail alone swings into a turn, to steer a stiff body, in body lengths. */
     rudder?: number;
     /** Radians of roll into the tightest turn. */
     bank?: number;
@@ -147,7 +147,7 @@ export const SPECIES = {
       length: 0.11, height: 0.034, cruise: 0.165, maxTurn: 2.4, depthBand: [0.55, 0.8], style: 'cruise',
       burst: { boost: 1.3, beat: [0.6, 1.3], glide: [0.6, 1.4] }, acceleration: 0.13, braking: 0.35,
       fin: { rest: 0.8, perMetre: 4 },
-      cursor: { manner: 'dodge', keep: 0.2, notice: 0.35, startled: 0.3 },
+      cursor: { manner: 'dodge', keep: 0.2, notice: 0.35, startled: 0.32 },
     },
     wave: { amplitude: 0.075, waves: 0.9, beatsPerMetre: 15, glide: 0.92, curve: 0.7, bank: 0.4, swing: 0.012, fan: 0.006 },
     // The blue and yellow lines are painted in the texture: more coat or iridescence would whiten them.

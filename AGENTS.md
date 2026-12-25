@@ -212,7 +212,7 @@ src/
 public/assets/       .glb, .ktx2, .hdr
 ```
 
-`package.json` **must** provide: `dev`, `build`, `preview`, `typecheck` (`tsc --noEmit`), `lint`, `test`. Simulation code in `src/sim` has unit tests. Rendering code is verified by screenshot (section 14).
+`package.json` **must** provide: `dev`, `build`, `preview`, `typecheck` (`tsc --noEmit`), `lint`, `test` and `test:long`. `test` is the quick run while working: a few minutes of swimming at a few seeds. `test:long` adds every seed, ten minutes each, and the wall-clock step cost; it **must** pass, on a quiet machine, before a merge. Simulation code in `src/sim` has unit tests. Rendering code is verified by screenshot (section 14).
 
 ## 14. Definition of done for any visual change
 

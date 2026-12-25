@@ -1,14 +1,16 @@
-// Every species swims in its own way, and a shoal swims together: the whole cast of the 130 cm tank, ten minutes
-// at several seeds. Set STYLES_REPORT=1 to print the signature table and the step's cost.
-import { beforeAll, describe, expect, test, vi } from 'vitest';
+// Every species swims in its own way, and a shoal swims together: the whole cast of the 130 cm tank, three minutes
+// at three seeds, or with `npm run test:long` ten at five. Set STYLES_REPORT=1 to print the signature table.
+import { beforeAll, describe, expect, test } from 'vitest';
 import { SPECIES, type SpeciesName } from '../src/fish/species';
 import { createFishSim } from '../src/sim/fishMotion';
 import { createRng } from '../src/sim/rng';
-import { createMargins, d, decor, distance, DT, interests, make, measureMargins, of, schools, specs } from './wholeCast';
+import type { Sight } from '../src/sim/cursor';
+import {
+  createMargins, d, decor, distance, DT, interests, LONG, make, measureMargins, of, onScreen, schools, SEEDS, sightThrough,
+  specs,
+} from './wholeCast';
 
-vi.setConfig({ testTimeout: 180_000, hookTimeout: 600_000 });
-
-const SEEDS = [1, 2, 3, 11, 29];
+const STEPS = LONG ? 36000 : 10800;
 /** Below this, in m/s, a fish counts as still. */
 const STILL = 0.008;
 
@@ -30,7 +32,7 @@ const quantile = (sorted: ArrayLike<number>, q: number) => sorted[Math.min(sorte
 /** Margins and signatures gathered from one run of ten minutes. */
 function run(seed: number) {
   const sim = make(seed);
-  const steps = 36000;
+  const steps = STEPS;
   const margins = createMargins();
   const speeds = specs.map(() => new Float32Array(steps));
   const heights = specs.map(() => new Float32Array(steps));
@@ -42,8 +44,54 @@ function run(seed: number) {
   const stragglerSeconds = shoal.map(() => 0);
   let longestStraggle = 0;
 
+  const fusilier = of('fusilier')[0]!;
+  let leftmost = 9, rightmost = -9;
+  const visitors = [of('wrasse')[0]!, of('puffer')[0]!];
+  const from = visitors.map((k) => ({ ...sim.fish[k]! }));
+  const idle = visitors.map(() => 0);
+  let longestIdle = 0;
+  // Each time the shoal turns about, the seconds from the first head to swing across to the last.
+  const spreads: number[] = [];
+  const facing = shoal.map((k) => Math.sign(Math.cos(sim.fish[k]!.yaw)));
+  let first = -1, last = -1, turned = 0;
+  const coralfish = of('coralfish')[0]!;
+  const rhythm = { beating: 0, gliding: 0, gained: 0, lost: 0 };
+
   for (let i = 0; i < steps; i++) {
     sim.step(DT);
+    if (i < 3600) {
+      leftmost = Math.min(leftmost, sim.fish[fusilier]!.x);
+      rightmost = Math.max(rightmost, sim.fish[fusilier]!.x);
+    }
+    visitors.forEach((k, n) => {
+      const f = sim.fish[k]!;
+      if (distance(f, from[n]!) > 0.01 || Math.abs(f.pitch - from[n]!.pitch) > 0.15 || Math.abs(f.yaw - from[n]!.yaw) > 0.8) {
+        Object.assign(from[n]!, f);
+        idle[n] = 0;
+      } else longestIdle = Math.max(longestIdle, (idle[n] = idle[n]! + DT));
+    });
+    shoal.forEach((k, n) => {
+      const cos = Math.cos(sim.fish[k]!.yaw);
+      // Well across, not wavering about broadside.
+      if (cos * facing[n]! > -0.5) return;
+      facing[n] = Math.sign(cos);
+      if (first < 0) first = i;
+      last = i;
+      turned++;
+    });
+    if (first >= 0 && i - first >= 360) {
+      if (turned >= shoal.length * 0.7) spreads.push((last - first) * DT);
+      first = -1;
+      turned = 0;
+    }
+    const swimmer = sim.fish[coralfish]!, gain = swimmer.speed - sim.previous[coralfish]!.speed;
+    if (swimmer.beat > 0.8) {
+      rhythm.beating++;
+      rhythm.gained += gain;
+    } else if (swimmer.beat < 0.2) {
+      rhythm.gliding++;
+      rhythm.lost += gain;
+    }
     measureMargins(sim.fish, margins);
     for (let k = 0; k < specs.length; k++) {
       const f = sim.fish[k]!, p = sim.previous[k]!, spec = specs[k]!;
@@ -105,13 +153,18 @@ function run(seed: number) {
       low: quantile(height, 0.05),
       high: quantile(height, 0.95),
       steepest: s.steepest,
-      metresPerMinute: s.path / 10,
+      metresPerMinute: s.path / ((steps * DT) / 60),
     };
   };
   const length = SPECIES.cardinalfish.spec.length;
   return {
     seed,
     margins,
+    /** Metres of the tank the first fusilier covered from side to side in its first minute. */
+    across: rightmost - leftmost,
+    longestIdle,
+    spreads,
+    rhythm,
     snap: Math.max(...sums.map((s) => s.snap)),
     signatures: specs.map((_, k) => signature(k)),
     shoal: {
@@ -158,16 +211,7 @@ describe('ten minutes of the whole cast', () => {
     expect(mean('fusilier', 'still')).toBeLessThan(0.01);
     expect(mean('fusilier', 'low')).toBeGreaterThan(0.45);
     expect(mean('fusilier', 'metresPerMinute')).toBeGreaterThan(6);
-    for (const r of runs) {
-      const sim = make(r.seed);
-      let lo = 9, hi = -9;
-      for (let i = 0; i < 3600; i++) {
-        sim.step(DT);
-        lo = Math.min(lo, sim.fish[of('fusilier')[0]!]!.x);
-        hi = Math.max(hi, sim.fish[of('fusilier')[0]!]!.x);
-      }
-      expect(hi - lo).toBeGreaterThan(0.7);
-    }
+    for (const r of runs) expect(r.across, `seed ${r.seed}`).toBeGreaterThan(0.7);
   });
 
   test('the puffer hovers: mostly still, turns on the spot, backs off, tilts to look', () => {
@@ -211,6 +255,26 @@ describe('ten minutes of the whole cast', () => {
       expect(shoal.travel, at).toBeGreaterThan(0.25);
     }
     expect(mean('cardinalfish', 'speed')).toBeLessThan(mean('angelfish', 'speed'));
+  });
+
+  test('the visiting fish never sit idle: something of them moves in any twelve seconds', () => {
+    for (const r of runs) expect(r.longestIdle, `seed ${r.seed}`).toBeLessThan(12);
+  });
+
+  test('a turn runs through the shoal rather than all at once', () => {
+    const spreads = runs.flatMap((r) => r.spreads);
+    expect(spreads.length).toBeGreaterThan(3);
+    expect(spreads.reduce((a, b) => a + b, 0) / spreads.length).toBeGreaterThan(0.6);
+  });
+
+  test('the coralfish beats and glides, and its speed follows', () => {
+    for (const { rhythm, seed } of runs) {
+      // At least a tenth of the time each.
+      expect(rhythm.beating, `seed ${seed}`).toBeGreaterThan(STEPS / 10);
+      expect(rhythm.gliding, `seed ${seed}`).toBeGreaterThan(STEPS / 10);
+      expect(rhythm.gained / rhythm.beating, `seed ${seed}`).toBeGreaterThan(0);
+      expect(rhythm.lost / rhythm.gliding, `seed ${seed}`).toBeLessThan(0);
+    }
   });
 });
 
@@ -289,87 +353,26 @@ test('the shoal bunches and moves off from a big fish, and loosens again after',
   expect(loosened).toBeGreaterThan(1.15);
 });
 
-test('a turn runs through the shoal rather than all at once', () => {
-  const shoal = of('cardinalfish');
-  // Each time the shoal turns about, the seconds from the first head to swing across to the last.
-  const spreads: number[] = [];
-  for (const seed of SEEDS) {
-    const sim = make(seed);
-    const facing = shoal.map((k) => Math.sign(Math.cos(sim.fish[k]!.yaw)));
-    let first = -1, last = -1, turned = 0;
-    for (let i = 0; i < 18000; i++) {
-      sim.step(DT);
-      shoal.forEach((k, n) => {
-        const cos = Math.cos(sim.fish[k]!.yaw);
-        // Well across, not wavering about broadside.
-        if (cos * facing[n]! > -0.5) return;
-        facing[n] = Math.sign(cos);
-        if (first < 0) first = i;
-        last = i;
-        turned++;
-      });
-      if (first >= 0 && i - first >= 360) {
-        if (turned >= shoal.length * 0.7) spreads.push((last - first) * DT);
-        first = -1;
-        turned = 0;
-      }
-    }
-  }
-  expect(spreads.length).toBeGreaterThan(3);
-  expect(spreads.reduce((a, b) => a + b, 0) / spreads.length).toBeGreaterThan(0.6);
-});
-
-test('the visiting fish never sit idle: something of them moves in any twelve seconds', () => {
-  for (const seed of SEEDS) {
-    const sim = make(seed);
-    for (const name of ['wrasse', 'puffer'] as const) expect(of(name)).toHaveLength(1);
-    const watched = [of('wrasse')[0]!, of('puffer')[0]!];
-    const from = watched.map((k) => ({ ...sim.fish[k]! }));
-    const idle = watched.map(() => 0);
-    let longest = 0;
-    for (let i = 0; i < 36000; i++) {
-      sim.step(DT);
-      watched.forEach((k, n) => {
-        const f = sim.fish[k]!;
-        if (distance(f, from[n]!) > 0.01 || Math.abs(f.pitch - from[n]!.pitch) > 0.15 || Math.abs(f.yaw - from[n]!.yaw) > 0.8) {
-          Object.assign(from[n]!, f);
-          idle[n] = 0;
-        } else longest = Math.max(longest, (idle[n] = idle[n]! + DT));
-      });
-    }
-    expect(longest, `seed ${seed}`).toBeLessThan(12);
-  }
-}, 600_000);
-
-test('the coralfish beats and glides, and its speed follows', () => {
-  const sim = make(1), k = of('coralfish')[0]!;
-  let beating = 0, gliding = 0, gained = 0, lost = 0;
-  for (let i = 0; i < 36000; i++) {
-    sim.step(DT);
-    const f = sim.fish[k]!, change = f.speed - sim.previous[k]!.speed;
-    if (f.beat > 0.8) {
-      beating++;
-      gained += change;
-    } else if (f.beat < 0.2) {
-      gliding++;
-      lost += change;
-    }
-  }
-  expect(beating).toBeGreaterThan(3600);
-  expect(gliding).toBeGreaterThan(3600);
-  expect(gained / beating).toBeGreaterThan(0);
-  expect(lost / gliding).toBeLessThan(0);
-});
-
-test('a step of the whole cast takes under a millisecond', () => {
+// Wall-clock, so only a quiet machine can judge it.
+test.skipIf(!LONG)('a step of the whole cast takes under a millisecond, with the cursor or without', () => {
   const sim = make(1);
   for (let i = 0; i < 1200; i++) sim.step(DT);
-  let best = Infinity;
-  for (let round = 0; round < 8; round++) {
-    const from = performance.now();
-    for (let i = 0; i < 1200; i++) sim.step(DT);
-    best = Math.min(best, (performance.now() - from) / 1200);
+  const wrasse = sim.fish[of('wrasse')[0]!]!;
+  const cursors: Record<string, (i: number) => Sight | null> = {
+    none: () => null,
+    resting: () => sightThrough(-0.1, 0.3),
+    moving: (i) => sightThrough(0.4 * Math.sin(i / 90), 0.3),
+    // Held on the wrasse wherever it goes, so that it is for ever looking for somewhere to hide.
+    cornering: () => sightThrough(onScreen(wrasse).x, onScreen(wrasse).y),
+  };
+  for (const [name, at] of Object.entries(cursors)) {
+    let best = Infinity;
+    for (let round = 0; round < 8; round++) {
+      const from = performance.now();
+      for (let i = 0; i < 600; i++) sim.step(DT, at(i), 0);
+      best = Math.min(best, (performance.now() - from) / 600);
+    }
+    if (process.env.STYLES_REPORT) console.log(`step, ${name}: ${best.toFixed(3)} ms for ${specs.length} fish`);
+    expect(best, name).toBeLessThan(1);
   }
-  if (process.env.STYLES_REPORT) console.log(`step: ${best.toFixed(3)} ms for ${specs.length} fish`);
-  expect(best).toBeLessThan(1);
 });

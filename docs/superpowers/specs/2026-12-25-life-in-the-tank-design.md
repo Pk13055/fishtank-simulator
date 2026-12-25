@@ -27,10 +27,10 @@ The fish notice the mouse, each in its own way. The cursor is not a point but th
 | Fish | What it does |
 |---|---|
 | Cardinalfish | **Curious.** The shoal drifts to a slow or resting cursor and mills loosely round it, 6 to 10 cm off, heads mostly toward it, and follows when it moves on. |
-| Puffer | **Boldest.** Comes close, hovers, tilts up to look, follows slowly. |
+| Puffer | **Boldest.** Comes close, hovers beside and in front of the pointer (not under the hand cursor), tilts up to look, follows slowly. |
 | Angelfish | **Passive.** Keeps its calm and bends its path to leave room. |
 | Coralfish | **Wary.** Turns away early, unhurried. |
-| Fusiliers | **Dodge.** A burst away when it comes near or fast, then back to their laps. |
+| Fusiliers | **Dodge.** A burst of speed swerving past it when they come upon it, or away from a swipe, then back to their laps. |
 | Wrasse | **Shy.** Slips into a pocket among the rocks and corals, and peeks out after a while. |
 | Lionfish | **Unmoved.** Turns slowly to face it. |
 
