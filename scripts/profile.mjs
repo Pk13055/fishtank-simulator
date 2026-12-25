@@ -4,7 +4,8 @@
 //   node scripts/profile.mjs "<query>" --time [--size WxH] [--root <repo>]     frame, CPU and GPU time per pass
 //
 // The first freezes the picture, so give it `t=`; the second lets the game run, uncapped by the display, so leave
-// `t=` out. `--root` profiles another checkout, to compare with. The page is served unchanged but for one line
+// `t=` out. A pass's CPU time is that of recording its draws; a pass drawn inside another is counted for itself
+// only. A tile-based GPU runs passes over one another, so their GPU times overlap and do not add up. `--root` profiles another checkout, to compare with. The page is served unchanged but for one line
 // that hands the renderer to this script.
 import { rmSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
@@ -35,7 +36,9 @@ const [query = ''] = args;
 /** Runs in the page: labels every render pass and records what it draws and, if timed, what the GPU takes. */
 function installHooks(timed) {
   window.__onRenderer = (renderer) => {
-    const profile = (window.__profile = { frame: {}, last: {}, gpu: {}, cpu: [], intervals: [], recording: false });
+    const profile = (window.__profile = { frame: {}, last: {}, gpu: {}, passCpu: {}, cpu: [], intervals: [], recording: false });
+    /** The passes being drawn, innermost last, each with its start and the time of those drawn inside it. */
+    const open = [];
     let scene = null;
     const infoBeginRender = renderer.info.beginRender.bind(renderer.info);
     renderer.info.beginRender = (...renderArgs) => {
@@ -69,6 +72,7 @@ function installHooks(timed) {
       context.profileLabel = label(context);
       // A timer holds the queries made while it is open: this pass's alone.
       const timer = timed && profile.recording ? backend.beginTimer() : null;
+      open.push({ start: performance.now(), inside: 0 });
       beginRender(context);
       if (timer) {
         const name = context.profileLabel;
@@ -76,6 +80,15 @@ function installHooks(timed) {
           if (time) (profile.gpu[name] ??= []).push(time.delta);
         });
       }
+    };
+
+    const finishRender = backend.finishRender.bind(backend);
+    backend.finishRender = (context) => {
+      finishRender(context);
+      const { start, inside } = open.pop();
+      const whole = performance.now() - start;
+      if (open.length > 0) open.at(-1).inside += whole;
+      if (profile.recording) (profile.passCpu[context.profileLabel] ??= []).push(whole - inside);
     };
 
     const nameOf = (object) => {
@@ -170,7 +183,8 @@ try {
     await new Promise((done) => setTimeout(done, MEASURE_MS));
     await page.evaluate('window.__profile.recording = false');
     await new Promise((done) => setTimeout(done, 500));
-    const { cpu, intervals, gpu } = await page.evaluate('window.__profile');
+    const { cpu, intervals, gpu, passCpu } = await page.evaluate('window.__profile');
+    const medians = (times) => Object.fromEntries(Object.entries(times).map(([name, values]) => [name, median(values)]));
     console.log(
       JSON.stringify({
         query,
@@ -179,7 +193,8 @@ try {
         frames: cpu.length,
         frameMs: { median: median(intervals), p90: share(intervals, 0.9) },
         cpuMs: { median: median(cpu), p90: share(cpu, 0.9) },
-        gpuMs: Object.fromEntries(Object.entries(gpu).map(([name, times]) => [name, median(times)])),
+        passCpuMs: medians(passCpu),
+        gpuMs: medians(gpu),
         load: [load, loadavg()[0]],
       }),
     );
