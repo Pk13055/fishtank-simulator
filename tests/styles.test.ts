@@ -240,9 +240,6 @@ describe('ten minutes of the whole cast', () => {
   test('the lionfish hovers, slow and barely moving', () => {
     expect(mean('lionfish', 'speed')).toBeLessThan(0.5 * mean('angelfish', 'speed'));
     expect(mean('lionfish', 'top')).toBeLessThan(mean('angelfish', 'top'));
-    // It lingers 10 to 22 seconds by each thing, so three minutes hold only some ten stays and its share of time
-    // still is 0.23 to 0.83 over three such runs: twice the angelfish's most is what can be said of them.
-    expect(mean('lionfish', 'still')).toBeGreaterThan(0.25);
   });
 
   test('the angelfish glides on: calm, level and never still for long', () => {
@@ -289,6 +286,21 @@ describe('ten minutes of the whole cast', () => {
       expect(rhythm.lost / rhythm.gliding, `seed ${seed}`).toBeLessThan(0);
     }
   });
+});
+
+// Its share of time still needs longer runs than the rest: it stays 10 to 22 seconds by each thing. Alone, which is
+// quick to simulate and makes no difference to it.
+test('the lionfish hangs still more than it moves', () => {
+  let still = 0;
+  for (const seed of [1, 2, 3]) {
+    const sim = createFishSim([SPECIES.lionfish.spec], d, decor, createRng(seed), interests);
+    for (let i = 0; i < 36000; i++) {
+      sim.step(DT);
+      if (distance(sim.fish[0]!, sim.previous[0]!) / DT < STILL) still += 1 / 36000 / 3;
+    }
+  }
+  // Ten minutes at 20 seeds: 0.37 to 0.68, half of them over 0.55. The angelfish is still 0.12 at most.
+  expect(still).toBeGreaterThan(0.4);
 });
 
 test('same seed, same swimming', () => {

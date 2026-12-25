@@ -352,7 +352,12 @@ export function createFishSim(
     if (dug > 0) {
       const was = Math.max(0, water.tips(k, fromX, fromY, fromZ, yawBefore, pitchBefore)) + 1e-9;
       if (dug > was) f.yaw = yawBefore;
-      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) f.pitch = pitchBefore;
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) {
+        // Levelling out would put an end into the floor or a coral, and a fish tilted far does not swim: its fins
+        // lift it until there is room, or it would hang there for good.
+        if (Math.abs(f.pitch) < Math.abs(pitchBefore)) intent.driftY = LIFT;
+        f.pitch = pitchBefore;
+      }
       if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) {
         f.x = fromX;
         f.y = fromY;

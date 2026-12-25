@@ -154,3 +154,18 @@ test('a fish that was rising out of a pocket stops rising once it only wants to 
   for (let i = 0; i < 480; i++) sim.step(1 / 60, sight);
   expect(f.y - from).toBeLessThan(0.07);
 });
+
+test('a forager nose down where levelling would put its tail in the floor still gets away', () => {
+  const tank = [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), d)];
+  const sim = createFishSim([SPECIES.wrasse.spec], d, tank, createRng(1), pointsOfInterest());
+  const f = sim.fish[0]!;
+  // Found in the corner test: it hung here for good.
+  Object.assign(f, { x: -0.3245, y: 0.0937, z: 0.145, yaw: -11.894, pitch: -0.898, speed: 0 });
+  const from = { x: f.x, z: f.z };
+  let out = 0;
+  for (let i = 0; i < 1800; i++) {
+    sim.step(1 / 60);
+    out = Math.max(out, Math.hypot(f.x - from.x, f.z - from.z));
+  }
+  expect(out).toBeGreaterThan(0.08);
+});

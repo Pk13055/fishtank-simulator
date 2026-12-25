@@ -1,7 +1,7 @@
 // Each of the other fish takes the cursor in its own way, told by comparing with the same tank left alone.
 // Set CURSOR_REPORT=1 to print the figures.
-// The bounds come from those figures over 20 seeds: each holds for any three of them drawn together, with room to
-// spare, and fails if the reaction it names is taken away.
+// The bounds come from those figures over 20 seeds: each holds for any such few of them drawn together as its test
+// takes, and fails if the reaction it names is taken away.
 import { expect, test } from 'vitest';
 import { SPECIES, type SpeciesName } from '../src/fish/species';
 import { createCursor } from '../src/sim/cursor';
@@ -16,6 +16,9 @@ import {
 } from './wholeCast';
 
 const starts = [20, 25, 30, 35];
+// The fusiliers', the coralfish's, the angelfish's and the wrasse's figures differ by a few centimetres with the
+// reaction, and by as much from seed to seed: eight seeds, so that the margins can be near the effect.
+const EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /**
  * Brings the cursor up to a species' first fish and holds it there, and the same fish with no cursor: how far it
@@ -24,8 +27,8 @@ const starts = [20, 25, 30, 35];
 function approach(name: SpeciesName, seconds: number) {
   const k = of(name)[0]!;
   const figures = { with: 0, without: 0, top: 0, topWithout: 0 };
-  const runs = SEEDS.length * starts.length;
-  for (const seed of SEEDS) {
+  const runs = EIGHT.length * starts.length;
+  for (const seed of EIGHT) {
     for (const start of starts) {
       const sim = make(seed);
       run(sim, start, away);
@@ -54,8 +57,8 @@ function approach(name: SpeciesName, seconds: number) {
 test('the fusiliers dodge: swimming up to a waiting cursor, a burst past it, and then back to their laps', () => {
   const k = of('fusilier')[0]!;
   const figures = { dash: 0, ordinary: 0, kept: 0, keptAlone: 0, lap: 9 };
-  const runs = SEEDS.length * starts.length;
-  for (const seed of SEEDS) for (const start of starts) {
+  const runs = EIGHT.length * starts.length;
+  for (const seed of EIGHT) for (const start of starts) {
     const sim = make(seed);
     run(sim, start, away);
     // Where it will be two seconds on, left alone, is where the cursor waits.
@@ -85,9 +88,9 @@ test('the fusiliers dodge: swimming up to a waiting cursor, a burst past it, and
   report('fusilier', figures);
   // Faster than it would have gone here: 0.23 m/s or more, by 0.035 or more.
   expect(figures.dash).toBeGreaterThan(0.22);
-  expect(figures.dash).toBeGreaterThan(figures.ordinary + 0.025);
-  // It swerves past rather than turning back, so it need not miss the line by much; left alone it swims through it.
-  expect(figures.kept).toBeGreaterThan(figures.keptAlone + 0.005);
+  expect(figures.dash).toBeGreaterThan(figures.ordinary + 0.05);
+  // It swerves past rather than turning back, so it misses the line by only some 2 cm; left alone it swims through.
+  expect(figures.kept).toBeGreaterThan(figures.keptAlone + 0.012);
   // And laps on: in ten seconds, twice what an angelfish covers at the least.
   expect(figures.lap).toBeGreaterThan(0.7);
 });
@@ -97,7 +100,7 @@ test('the coralfish turns away early, unhurried; the angelfish only leaves room'
   expect(wary.with).toBeGreaterThan(wary.without + 0.025);
   expect(wary.top).toBeLessThan(SPECIES.coralfish.spec.cruise * 1.5);
   const calm = approach('angelfish', 6);
-  expect(calm.with).toBeGreaterThan(calm.without + 0.005);
+  expect(calm.with).toBeGreaterThan(calm.without + 0.015);
   expect(calm.top).toBeLessThan(SPECIES.angelfish.spec.cruise * 1.25);
 });
 
@@ -107,8 +110,8 @@ test('the wrasse is shy: it goes farther off than it would have, in among the ro
   /** Solid things close about the fish: within their radius and its length. */
   const about = (f: FishState) =>
     decor.filter((o) => o.height > f.y - 0.02 && Math.hypot(o.x - f.x, o.z - f.z) < o.radius + specs[k]!.length).length;
-  const runs = SEEDS.length * starts.length;
-  for (const seed of SEEDS) {
+  const runs = EIGHT.length * starts.length;
+  for (const seed of EIGHT) {
     for (const start of starts) {
       const sim = make(seed);
       run(sim, start, away);
@@ -129,9 +132,9 @@ test('the wrasse is shy: it goes farther off than it would have, in among the ro
     }
   }
   report('wrasse', figures);
-  expect(figures.gone).toBeGreaterThan(figures.goneAlone + 0.005);
-  // It is often among things anyway, so this only says that it does not flee into the open.
-  expect(figures.sheltered).toBeGreaterThan(2);
+  expect(figures.gone).toBeGreaterThan(figures.goneAlone + 0.02);
+  // It is often among things anyway: more so than left alone.
+  expect(figures.sheltered).toBeGreaterThan(figures.shelteredAlone + 0.25);
   expect(figures.peek).toBeGreaterThan(0.03);
 });
 
@@ -143,9 +146,9 @@ test('the lionfish is unmoved, and turns slowly to face the cursor', () => {
     run(sim, 20, away);
     const f = sim.fish[k]!;
     const x = f.x + (f.x > 0 ? -0.18 : 0.18), y = f.y;
-    const from = { x: f.x, z: f.z };
+    const from = { x: f.x, y: f.y, z: f.z };
     run(sim, 14, () => sight(x, y));
-    moved += Math.hypot(f.x - from.x, f.z - from.z) / SEEDS.length;
+    moved += Math.hypot(f.x - from.x, f.y - from.y, f.z - from.z) / SEEDS.length;
     const toX = x * (1 - f.z / cameraFrame(d).z) - f.x;
     facing += (Math.cos(f.yaw) * Math.sign(toX)) / SEEDS.length;
   }
