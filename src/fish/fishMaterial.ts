@@ -37,10 +37,18 @@ import type { WaterTint } from '../water/waterTint';
 import type { Species } from './species';
 
 /**
- * Per-instance attributes of one frame: `fishPose` is (x, y, z, yaw) and `fishShape` (pitch, swim phase, bend,
- * scale). The same two with `Previous` appended hold the frame drawn before, for motion vectors.
+ * Per-instance attributes of one frame: `fishPose` is (x, y, z, yaw), `fishShape` (pitch, swim phase, bend,
+ * scale) and `fishFin` (tail beat strength, pectoral phase, pectoral stroke, braking). The same three with
+ * `Previous` appended hold the frame drawn before, for motion vectors.
  */
-export const FISH_INSTANCE_ATTRIBUTES = ['fishPose', 'fishShape', 'fishPosePrevious', 'fishShapePrevious'] as const;
+export const FISH_INSTANCE_ATTRIBUTES = [
+  'fishPose',
+  'fishShape',
+  'fishFin',
+  'fishPosePrevious',
+  'fishShapePrevious',
+  'fishFinPrevious',
+] as const;
 
 /** This much of the body behind the nose holds still, as a share of the length. */
 const STILL_HEAD = 0.3;
@@ -50,19 +58,23 @@ const BEND_PIVOT = 0.1;
 const BEND_CURVE = 0.32;
 /** The head leans into a turn this much less than the tail. */
 const BEND_HEAD_SHARE = 0.35;
-/** Radians of roll into the tightest turn. */
+/** Radians of roll into the tightest turn, for a species that names none. */
 const BANK = 0.09;
 /** The swim phase comes wrapped at this. The shader may multiply it only by whole tenths, which this leaves unbroken. */
 export const SWIM_PHASE_PERIOD = 20 * Math.PI;
 /** Ripple along the dorsal, anal and tail fins: sweep at the very edge, waves along the body. */
 const FIN_RIPPLE = 0.011;
 const FIN_RIPPLE_WAVES = 2.3;
-/** Pectoral strokes per tail beat, and how far the tip swings out and fans forward. */
-const PECTORAL_BEATS = 1.8;
+/** How far a pectoral's tip swings out and fans forward, for a species that names neither. */
 const PECTORAL_SWING = 0.028;
 const PECTORAL_FAN = 0.014;
 /** Share of the swing that holds the fin away from the flank, so the inward stroke does not sink into it. */
 const PECTORAL_STAND_OFF = 0.35;
+/** How much farther a braking fin is held out and forward, as shares of its swing and fan. */
+const BRAKE_FLARE = 0.8;
+const BRAKE_REACH = 1.5;
+/** The widest stroke the simulation asks for, against the usual one. */
+const WIDEST_STROKE = 1.55;
 /** Length of a pectoral along x, for the slope its swing gives the surface. */
 const PECTORAL_SPAN = 0.1;
 /** How far a pectoral's modelled ridges are flattened toward a plain sheet. */
@@ -88,8 +100,6 @@ const STREAMER_TRAIL = 0.12;
 const STREAMER_SPAN = 0.8;
 /** How far a pelvic fin runs along x and y from its base to its tip, for the slopes its sway gives the surface. */
 const PELVIC_RUN = [-0.12, -0.18] as const;
-/** Radians of the tail beat that one glide-and-beat cycle takes, as a multiple: a whole tenth. */
-const GLIDE_RATE = 0.2;
 /** Brightness of the tank's bounce light on the fish, as a share of its colour, per unit of environment intensity. */
 const TANK_BOUNCE = 0.45;
 /**
@@ -117,10 +127,17 @@ type Masks = THREE.Node<'vec4'>;
  * wave, the curve into a turn, the streamer's sway and trail, and the small strokes of the fins. `rearmost` is the
  * model's least x.
  */
-export const swimReach = (wave: Species['wave'], rearmost: number) =>
-  wave.amplitude +
-  BEND_CURVE * (BEND_PIVOT - rearmost) ** 2 +
-  STREAMER_SWAY + STREAMER_TRAIL + PELVIC_SWAY * 1.8 + FIN_RIPPLE + PECTORAL_SWING * (1 + PECTORAL_STAND_OFF) + PECTORAL_FAN;
+export const swimReach = (wave: Species['wave'], rearmost: number) => {
+  const swing = wave.swing ?? PECTORAL_SWING, fan = wave.fan ?? PECTORAL_FAN;
+  return (
+    wave.amplitude +
+    BEND_CURVE * (wave.curve ?? 1) * (BEND_PIVOT - rearmost) ** 2 +
+    (wave.rudder ?? 0) * Math.max(1, (0.5 - rearmost - STILL_HEAD) / (1 - STILL_HEAD)) ** 2 +
+    STREAMER_SWAY + STREAMER_TRAIL + PELVIC_SWAY * 1.8 + FIN_RIPPLE +
+    swing * (WIDEST_STROKE * (1 + PECTORAL_STAND_OFF) + BRAKE_FLARE) +
+    fan * (WIDEST_STROKE + BRAKE_REACH)
+  );
+};
 
 /** `v` turned by `angle` about the x, y or z axis, as three.js rotations turn. */
 const aboutX = (v: THREE.Node<'vec3'>, angle: THREE.Node<'float'>) => {
@@ -141,9 +158,17 @@ type Part = 'body' | 'pelvic' | 'streamer';
 
 /**
  * The vertex and its normal in one frame's pose: a travelling wave that grows toward the tail, a curve into
- * turns, fin flutter, then bank, pitch, yaw and place. `masks` is the model's `color` attribute.
+ * turns, fin flutter and the pectorals' stroke, then bank, pitch, yaw and place. `masks` is the model's `color`
+ * attribute.
  */
-function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
+function swim(
+  wave: Species['wave'],
+  part: Part,
+  masks: Masks,
+  pose: THREE.Node<'vec4'>,
+  shape: THREE.Node<'vec4'>,
+  fins: THREE.Node<'vec4'>,
+) {
   const pitch = shape.x, bend = shape.z, scale = shape.w;
   const phase = shape.y;
   const finEdge = masks.r, pectoral = masks.b;
@@ -173,8 +198,8 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
   /** The slope of the sideways shift along y; only the pelvics have one worth turning the normal by. */
   let rise: THREE.Node<'float'> | null = null;
   if (wave.glide > 0) {
-    // Beats a few strokes, then holds its tail nearly still and glides.
-    const beating = float(1).sub(smoothstep(-0.3, 0.6, sin(phase.mul(GLIDE_RATE))).mul(wave.glide));
+    // Holds its tail nearly still while it glides or rows: `fins.x` is how hard the simulation has it beating.
+    const beating = float(1).sub(fins.x.oneMinus().mul(wave.glide));
     sideways = sideways.mul(beating);
     slope = slope.mul(beating);
   }
@@ -182,8 +207,14 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
   // Into a turn: head and tail toward the inside, which is -z for a turn to the left (`bend` > 0).
   const behind = max(float(BEND_PIVOT).sub(at.x), 0);
   const ahead = max(at.x.sub(BEND_PIVOT), 0);
-  sideways = sideways.sub(bend.mul(BEND_CURVE).mul(behind.mul(behind).add(ahead.mul(ahead).mul(BEND_HEAD_SHARE))));
-  slope = slope.sub(bend.mul(BEND_CURVE).mul(ahead.mul(2 * BEND_HEAD_SHARE).sub(behind.mul(2))));
+  const curve = BEND_CURVE * (wave.curve ?? 1);
+  sideways = sideways.sub(bend.mul(curve).mul(behind.mul(behind).add(ahead.mul(ahead).mul(BEND_HEAD_SHARE))));
+  slope = slope.sub(bend.mul(curve).mul(ahead.mul(2 * BEND_HEAD_SHARE).sub(behind.mul(2))));
+  if (wave.rudder) {
+    // A stiff body steers with its tail alone, swung to the outside of the turn's curve.
+    sideways = sideways.sub(bend.mul(wave.rudder).mul(reach.mul(reach)));
+    slope = slope.add(bend.mul(wave.rudder).mul(reach).mul(2 / (1 - STILL_HEAD)));
+  }
 
   if (part === 'streamer') {
     const swaying = trailing.mul(STREAMER_SWAY_PHASE).sub(phase.mul(0.4));
@@ -216,20 +247,23 @@ function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<
 
   // The pectorals scull: the tip swings in and out, the wave running from the root out and across the rays.
   const side = at.z.sign();
-  const stroke = phase.mul(PECTORAL_BEATS).add(side.mul(1.3)).sub(finEdge.mul(2.2)).add(uv().x.mul(1.6));
+  const stroke = fins.y.add(side.mul(1.3)).sub(finEdge.mul(2.2)).add(uv().x.mul(1.6));
+  const width = fins.z, braking = fins.w;
   const lever = pectoral.mul(finEdge).mul(finEdge.add(1)).mul(0.5);
-  const swing = side.mul(PECTORAL_SWING).mul(sin(stroke).add(PECTORAL_STAND_OFF));
+  const flank = wave.swing ?? PECTORAL_SWING, fan = wave.fan ?? PECTORAL_FAN;
+  const swing = side.mul(flank).mul(sin(stroke).add(PECTORAL_STAND_OFF).mul(width).add(braking.mul(BRAKE_FLARE)));
   sideways = sideways.add(lever.mul(swing));
   slope = slope.sub(pectoral.mul(swing).div(PECTORAL_SPAN));
 
-  const bent = vec3(at.x.add(lever.mul(PECTORAL_FAN).mul(cos(stroke))), at.y, at.z.add(sideways));
+  const forward = cos(stroke).mul(width).add(braking.mul(BRAKE_REACH));
+  const bent = vec3(at.x.add(lever.mul(fan).mul(forward)), at.y, at.z.add(sideways));
   // The pectorals' normals are eased toward a flat sheet, which softens the ridges between the rays.
   const modelled = attribute('normal', 'vec3');
   const normal = mix(modelled, vec3(0, 0, modelled.z.sign()), pectoral.mul(PECTORAL_FLATNESS));
   const tiltedY = rise ? normal.y.sub(rise.mul(normal.z)) : normal.y;
   const bentNormal = vec3(normal.x.sub(slope.mul(normal.z)), tiltedY, normal.z).normalize();
 
-  const roll = bend.mul(-BANK);
+  const roll = bend.mul(-(wave.bank ?? BANK));
   const turned = (v: THREE.Node<'vec3'>) => aboutY(aboutZ(aboutX(v, roll), pitch), pose.w);
   return { position: turned(bent).mul(scale).add(pose.xyz), normal: turned(bentNormal) };
 }
@@ -240,13 +274,15 @@ const writesMotion = (builder: THREE.NodeBuilder) =>
 
 /** `positionNode` for a fish part, which also moves the normal and, for motion vectors, `positionPrevious`. */
 function swimPosition(species: Species, masks: Masks, part: Part = 'body'): THREE.Node<'vec3'> {
-  const [pose, shape, posePrevious, shapePrevious] = FISH_INSTANCE_ATTRIBUTES.map((name) => attribute(name, 'vec4'));
+  const [pose, shape, fins, posePrevious, shapePrevious, finsPrevious] = FISH_INSTANCE_ATTRIBUTES.map((name) =>
+    attribute(name, 'vec4'),
+  );
   return Fn((_inputs: unknown, builder: THREE.NodeBuilder) => {
-    const now = swim(species.wave, part, masks, pose!, shape!);
+    const now = swim(species.wave, part, masks, pose!, shape!, fins!);
     normalLocal.assign(now.normal);
     // Only a pass with a velocity output reads it, as with three's own instancing.
     if (writesMotion(builder)) {
-      positionPrevious.assign(swim(species.wave, part, masks, posePrevious!, shapePrevious!).position);
+      positionPrevious.assign(swim(species.wave, part, masks, posePrevious!, shapePrevious!, finsPrevious!).position);
     }
     return now.position;
   })() as THREE.Node<'vec3'>;

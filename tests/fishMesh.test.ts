@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { expect, test } from 'vitest';
+import { SWIM_PHASE_PERIOD } from '../src/fish/fishMaterial';
 import { createFishMesh } from '../src/fish/fishMesh';
-import { SPECIES } from '../src/fish/species';
+import { SPECIES, type Species } from '../src/fish/species';
 import type { FishState } from '../src/sim/fishMotion';
 import { tankDims } from '../src/sim/tank';
 import { LAYER_FULL_DETAIL, LAYER_LIGHT_DETAIL, LAYER_UNRESOLVED_FULL_DETAIL } from '../src/water/mirrors';
@@ -44,6 +45,42 @@ test('one instanced mesh draws its own `count` fish of the simulation', () => {
     const pose = part.geometry.getAttribute('fishPose');
     expect([0, 1, 2].map((i) => pose.getX(i))).toEqual([2, 3, 4].map((i) => Math.fround(i / 10)));
   }
+});
+
+test('each fish is drawn at its own size, with its own fins and tail, this frame and the last', () => {
+  const fish = build(2);
+  const before = [state(0, 0.2, 0), state(0.1, 0.2, 0)];
+  const now = [
+    { ...before[0]!, scale: 0.9, beat: 0.5, finPhase: 200, stroke: 1.2, brake: 0.4 },
+    { ...before[1]!, scale: 1.1 },
+  ];
+  fish.write(before, before, 1);
+  fish.write(now, before, 1);
+  const { body } = parts(fish);
+  const at = (name: string, i: number) => {
+    const attribute = body!.geometry.getAttribute(name);
+    return [attribute.getX(i), attribute.getY(i), attribute.getZ(i), attribute.getW(i)];
+  };
+  const length = SPECIES.coralfish.spec.length;
+  expect(at('fishShape', 0)[3]).toBeCloseTo(0.9 * length);
+  expect(at('fishShape', 1)[3]).toBeCloseTo(1.1 * length);
+  const [beat, finPhase, stroke, brake] = at('fishFin', 0);
+  expect(beat).toBeCloseTo(0.5);
+  // Wrapped, so that 32-bit floats keep its fraction.
+  expect(finPhase).toBeCloseTo(200 % SWIM_PHASE_PERIOD, 4);
+  expect(stroke).toBeCloseTo(1.2);
+  expect(brake).toBeCloseTo(0.4);
+  expect(at('fishFinPrevious', 0)).toEqual([1, 0, 1, 0]);
+});
+
+test('the bounds grow with the swim: a species that sweeps wider reaches farther', () => {
+  const wide = { ...SPECIES.coralfish, wave: { ...SPECIES.coralfish.wave, swing: 0.08, fan: 0.04, rudder: 0.2 } };
+  const radius = (species: Species) => {
+    const fish = createFishMesh(model(), species, 1, water());
+    fish.write([state(0, 0.3, 0)], [state(0, 0.3, 0)], 1);
+    return parts(fish).body!.geometry.boundingSphere!.radius;
+  };
+  expect(radius(wide)).toBeGreaterThan(radius(SPECIES.coralfish) + 0.15 * SPECIES.coralfish.spec.length);
 });
 
 test('the light parts stand in for the full ones in the mirrors and shadows', () => {
