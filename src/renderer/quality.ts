@@ -27,6 +27,8 @@ export type Quality = {
 
 /** Texels per side of the caustics texture, on every tier. */
 export const CAUSTICS_RESOLUTION = 1024;
+/** Texels per side of the map of what the window lets through of the sun, on every tier. */
+export const SUN_MAP_RESOLUTION = 256;
 /** Lamp rays across the width of the grid that makes the caustics, on every tier; its cells are square. */
 export const CAUSTICS_GRID = 256;
 

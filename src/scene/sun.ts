@@ -18,7 +18,8 @@ export const SUN_LOW_COLOUR = new THREE.Color(1, 0.45, 0.12);
 const DISTANCE = 5;
 /**
  * The light is aimed where the ray through the middle of the window comes down to `AIM_Y` above the floor; its
- * cone, of radius `CONE_RADIUS` there, holds all of the window. Metres, for the 130 cm tank.
+ * cone, of radius `CONE_RADIUS` there, holds the window but for this: at a low sun the lower corner on the sun's
+ * side falls up to about 2 cm outside it, within the soft edge of clear water. Metres, for the 130 cm tank.
  */
 const AIM_Y = 0.03;
 const CONE_RADIUS = 0.44;

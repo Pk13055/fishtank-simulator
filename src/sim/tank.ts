@@ -14,7 +14,7 @@ const TANK_DIMS: Record<TankSize, Readonly<TankDims>> = {
   130: { width: 1.3, height: 0.74, depth: 0.7 },
 };
 
-export function tankDims(size: TankSize): TankDims {
+export function tankDims(size: TankSize): Readonly<TankDims> {
   return TANK_DIMS[size];
 }
 
@@ -46,7 +46,10 @@ export function fitFrame(winW: number, winH: number): { width: number; height: n
   return { width, height };
 }
 
-/** Length of the line from `cam` to `p` that lies behind the front pane (z < `frontZ`), where the water is. */
+/**
+ * Length of the line from `cam` to `p` that lies behind the front pane (z < `frontZ`), where the water is. `cam`
+ * must be in front of the pane (z > `frontZ`); behind it the result means nothing.
+ */
 export function waterPath(p: Vec3, cam: Vec3, frontZ: number): number {
   if (p.z >= frontZ) return 0;
   const distance = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);

@@ -60,7 +60,7 @@ type Noise = ReturnType<typeof createNoise>;
 /** Paints the texel at `x`, -1 to 1 across the leaf, and `t`, 0 at its root to 1 at its tip. */
 type Painter = (texel: Texel, x: number, t: number, variant: number, noise: Noise) => void;
 
-/** A strap with fine parallel veins, pale at the root, browning and grown over toward an old tip. */
+/** A strap with fine parallel veins, from a dull brown sheath, browning and grown over toward an old tip. */
 const eelgrass: Painter = (texel, x, t, variant, noise) => {
   const seed = variant * 37;
   const blotch = noise(x * 2 + seed, t * 26);

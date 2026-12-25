@@ -25,8 +25,8 @@ function parseSize(param: string | null): TankSize {
 }
 
 function parseUnit(param: string | null, fallback: number): number {
-  // `Number('')` is 0, so an empty value has to be caught before converting.
-  if (!param) return fallback;
+  // `Number('')` is 0, and so is `Number(' ')`: a blank value has to be caught before converting.
+  if (!param?.trim()) return fallback;
   const value = Number(param);
   return Number.isNaN(value) ? fallback : Math.min(1, Math.max(0, value));
 }

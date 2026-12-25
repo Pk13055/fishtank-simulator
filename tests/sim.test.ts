@@ -10,6 +10,10 @@ describe('settings', () => {
     expect(parseSettings(new URLSearchParams('clarity=7&lamp=-2&size=60'))).toEqual({ size: 60, clarity: 1, lamp: 0 });
   });
 
+  test('a blank value is no value, not 0', () => {
+    expect(parseSettings(new URLSearchParams('clarity=%20&lamp=+%09&size=%20'))).toEqual(DEFAULT_SETTINGS);
+  });
+
   test('no URL values give the defaults', () => {
     expect(DEFAULT_SETTINGS).toEqual({ size: 130, clarity: 0.75, lamp: 0.7 });
     expect(parseSettings(new URLSearchParams())).toEqual(DEFAULT_SETTINGS);
@@ -18,6 +22,13 @@ describe('settings', () => {
 
 describe('tank', () => {
   test('130 cm tank', () => expect(tankDims(130)).toEqual({ width: 1.3, height: 0.74, depth: 0.7 }));
+
+  test('the shared dimensions are not to be written to', () => {
+    const dims = tankDims(130);
+    // @ts-expect-error `tankDims` hands out its own table's entry.
+    const write = () => (dims.width = 1);
+    expect(write).toBeTypeOf('function');
+  });
 
   test('60 and 95 cm tanks', () => {
     expect(tankDims(60)).toEqual({ width: 0.6, height: 0.35, depth: 0.32 });
@@ -55,6 +66,19 @@ describe('loop', () => {
   test('a long pause does not fast-forward', () => {
     let n = 0; const loop = createLoop(() => { n++; });
     loop.advance(300); expect(n).toBeLessThanOrEqual(6);
+  });
+
+  test('a clock that runs backwards counts as no time', () => {
+    let n = 0; const loop = createLoop(() => { n++; });
+    expect(loop.advance(-5)).toBe(0);
+    loop.advance(1 / 60);
+    expect(n).toBe(1);
+  });
+
+  test('a second of 144 Hz frames makes 60 steps', () => {
+    let n = 0; const loop = createLoop(() => { n++; });
+    for (let i = 0; i < 144; i++) loop.advance(1 / 144);
+    expect(n).toBe(60);
   });
 
   test('two 1/120 s frames make one step', () => {

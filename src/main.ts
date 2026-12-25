@@ -78,7 +78,7 @@ window.addEventListener('resize', resize);
 
 /** `?t=<seconds>` freezes the picture at that simulation time, for reproducible screenshots. */
 const frozenParam = params.get('t');
-const frozenAt = frozenParam ? Number(frozenParam) : NaN;
+const frozenAt = frozenParam?.trim() ? Number(frozenParam) : NaN;
 const frozen = Number.isFinite(frozenAt) && frozenAt >= 0;
 /** `?stir=demo` plays a fixed sweep and a click instead of following the mouse. */
 const demo = params.get('stir') === 'demo';

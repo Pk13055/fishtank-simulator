@@ -114,8 +114,8 @@ export function sunAt(seconds: number, out: SunState): SunState {
  */
 export function parseSunPin(param: string | null): number | null {
   if (param === 'night') return DAY_SECONDS + EVENING_SECONDS / 2;
-  // `Number('')` is 0, so an empty value has to be caught before converting.
-  if (!param) return null;
+  // `Number('')` is 0, and so is `Number(' ')`: a blank value has to be caught before converting.
+  if (!param?.trim()) return null;
   const share = Number(param);
   return Number.isNaN(share) ? null : Math.min(1, Math.max(0, share)) * DAY_SECONDS;
 }
