@@ -65,8 +65,9 @@ export function createFishMesh(
       radius = Math.max(radius, Math.hypot(position.getX(i), position.getY(i), position.getZ(i)));
       rearmost = Math.min(rearmost, position.getX(i));
     }
-    // Set by `write`, which knows where the fish are.
-    geometry.boundingSphere = new THREE.Sphere();
+    // Set by `write`, which knows where the fish are. Until then without end, so that compiling ahead, which
+    // skips what is culled, prepares the fish too.
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
     let material = materials.get(source);
     if (!material) materials.set(source, (material = createFishMaterial(source, species, water)));
 

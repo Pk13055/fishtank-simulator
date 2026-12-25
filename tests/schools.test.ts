@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import { tankDims } from '../src/sim/tank';
+
+// Ten simulated minutes take a while.
+vi.setConfig({ testTimeout: 120_000 });
 
 const DT = 1 / 60;
 const little: FishSpec = { length: 0.035, cruise: 0.05, maxTurn: 2.5, depthBand: [0.45, 0.8] };

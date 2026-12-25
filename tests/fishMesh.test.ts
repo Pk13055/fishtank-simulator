@@ -76,3 +76,13 @@ test('the bounds hold every fish, where it is and where it was, with its pennant
     expect(sphere.radius).toBeLessThan(0.75);
   }
 });
+
+test('a fish that has not been placed yet is never culled, so that its shaders are compiled while loading', () => {
+  const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.05, 10);
+  camera.position.set(0, 0.3, 1);
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  );
+  for (const part of Object.values(parts(build(1)))) expect(view.intersectsObject(part)).toBe(true);
+});
