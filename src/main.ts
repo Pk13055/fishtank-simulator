@@ -1,4 +1,4 @@
-import { loadAngelfish } from './fish/angelfishModel';
+import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
 import { SPECIES } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
@@ -28,9 +28,23 @@ function fail(error: unknown, file?: string): never {
 }
 message.show('Loading the tank…');
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
-const angelfish = await loadAngelfish(assets, (fraction) =>
-  message.show(`Loading the tank… ${Math.round(fraction * 100)}%`),
-).catch((error: unknown) => fail(error, `assets/${SPECIES.angelfish.asset}.glb`));
+/** How much of each model being loaded has arrived, for the one progress figure. */
+const arrived = new Map<string, number>();
+/** Set by the first load that fails: from then on no progress may write over its message. */
+let loadFailed = false;
+const loadFish = (name: keyof typeof SPECIES) => {
+  arrived.set(name, 0);
+  return loadFishModel(assets, SPECIES[name], (fraction) => {
+    arrived.set(name, fraction);
+    if (loadFailed) return;
+    const total = [...arrived.values()].reduce((sum, share) => sum + share, 0);
+    message.show(`Loading the tank… ${Math.round((total / arrived.size) * 100)}%`);
+  }).catch((error: unknown) => {
+    loadFailed = true;
+    return fail(error, `assets/${SPECIES[name].asset}.glb`);
+  });
+};
+const [angelfish, coralfish] = await Promise.all([loadFish('angelfish'), loadFish('coralfish')]);
 assets.dispose();
 
 /** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
@@ -55,14 +69,15 @@ const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
-/** `?inspect=angelfish` shows the model alone, in place of the tank. */
-const inspect = params.get('inspect') === 'angelfish';
+/** `?inspect=angelfish` or `?inspect=coralfish` shows that model alone, in place of the tank. */
+const inspected = params.get('inspect');
+const inspect = inspected === 'angelfish' || inspected === 'coralfish' ? inspected : null;
 const stage = createStage({
   canvas,
   renderer,
   isWebGPU,
   message,
-  models: { angelfish, leaves: createLeafTextures() },
+  models: { angelfish, coralfish, leaves: createLeafTextures() },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

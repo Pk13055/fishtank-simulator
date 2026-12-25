@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { SPECIES } from '../src/fish/species';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
@@ -9,10 +10,7 @@ import { tankDims } from '../src/sim/tank';
 vi.setConfig({ testTimeout: 120_000 });
 
 const DT = 1 / 60;
-const specs: FishSpec[] = [
-  { length: 0.12, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75] },
-  { length: 0.07, cruise: 0.06, maxTurn: 1.8, depthBand: [0.2, 0.55] },
-];
+const specs: FishSpec[] = [SPECIES.angelfish.spec, SPECIES.coralfish.spec];
 const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), fishObstacles(layoutDecor(size)), createRng(seed));
 
 test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touching anything', (size) => {
@@ -27,7 +25,7 @@ test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touchin
       expect(f.y).toBeLessThan(d.height - 0.03);
       for (const o of decor) if (f.y < o.height) expect(Math.hypot(f.x - o.x, f.z - o.z)).toBeGreaterThan(o.radius);
     });
-    const [a, b] = sim.fish; expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(0.06);
+    const [a, b] = sim.fish; expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan((specs[0].length + specs[1].length) / 2);
   }
 });
 test('no snapping', () => {
@@ -48,12 +46,18 @@ test('fish actually explore', () => {
   expect(hi - lo).toBeGreaterThan(0.6);
 });
 
-/** Half the body height of a fish whose spec gives no `height`. */
-const halfHeight = (spec: FishSpec) => spec.length * 0.3;
+const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
+
+/**
+ * Where the coralfish's long streamer can reach, in body lengths from the fish's centre: the model's tip is 0.70
+ * behind and 0.53 above, and the swim and a turn sweep it at most 0.2 to either side.
+ */
+const PENNANT_TIP = { back: 0.7, up: 0.53, side: 0.2 };
 
 // The single seed above could pass by luck, above all in the small tank. The smallest margin by which each
 // limit holds is collected over several seeds and asserted once, which is much quicker than asserting every step.
-// These limits are for the whole body: the centre, the nose and the tail, and half the height above and below.
+// These limits are for the whole body: the centre, the nose and the tail, and half the height above and below; and
+// for the tip of the coralfish's streamer, at both ends of its sideways sweep.
 test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i cm tank and never get stuck', (size) => {
   // Fish may pass through a clump's soft outer leaves and tips (`fishObstacles`), never through its core.
   const d = tankDims(size), decor = fishObstacles(layoutDecor(size));
@@ -77,6 +81,19 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
           gravel = Math.min(gravel, y - tall - groundHeight(x, z, d));
           surface = Math.min(surface, d.height - y - tall);
           for (const o of decor) if (o.id !== 'plant' && y - tall < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
+        }
+        if (specs[k] === SPECIES.coralfish.spec) {
+          const length = specs[k].length;
+          const along = -PENNANT_TIP.back * length, up = PENNANT_TIP.up * length;
+          const level = along * Math.cos(f.pitch) - up * Math.sin(f.pitch);
+          for (const side of [-PENNANT_TIP.side * length, PENNANT_TIP.side * length]) {
+            const x = f.x + Math.cos(f.yaw) * level + Math.sin(f.yaw) * side;
+            const y = f.y + along * Math.sin(f.pitch) + up * Math.cos(f.pitch);
+            const z = f.z - Math.sin(f.yaw) * level + Math.cos(f.yaw) * side;
+            wall = Math.min(wall, d.width / 2 - Math.abs(x), d.depth / 2 - Math.abs(z));
+            surface = Math.min(surface, d.height - y);
+            for (const o of decor) if (o.id !== 'plant' && y < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
+          }
         }
         // A plant's core holds off the fish's middle; its nose and tail may brush in among the stems.
         for (const o of decor) if (o.id === 'plant' && f.y < o.height) stems = Math.min(stems, Math.hypot(f.x - o.x, f.z - o.z) - o.radius);
@@ -196,4 +213,22 @@ test('decor with only a sliver of water past it is swum over, not around', () =>
     // Everywhere in the tank, not only over the ornament.
     expect(lowest).toBeGreaterThan(ornament.height);
   }
+});
+
+test.each([60, 95, 130] as const)('in the %i cm tank the coralfish keeps lower and now and then comes by the angelfish', (size) => {
+  const d = tankDims(size);
+  let angelfishHeight = 0, coralfishHeight = 0, near = 0;
+  const steps = 36000;
+  const sim = make(size);
+  for (let i = 0; i < steps; i++) {
+    sim.step(DT);
+    const [a, b] = sim.fish;
+    angelfishHeight += a.y / d.height / steps;
+    coralfishHeight += b.y / d.height / steps;
+    // Within one and a half angelfish lengths.
+    if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1.5 * specs[0].length) near += 1 / steps;
+  }
+  expect(coralfishHeight).toBeLessThan(angelfishHeight);
+  expect(near).toBeGreaterThan(0.02);
+  expect(near).toBeLessThan(0.5);
 });

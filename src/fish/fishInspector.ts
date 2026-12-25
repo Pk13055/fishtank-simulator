@@ -1,9 +1,12 @@
 import { color, mix, positionLocal, smoothstep, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { TankScene } from '../scene/tankScene';
+import type { Species } from './species';
 
-/** Length of the fish in the tank, in metres. */
-const FISH_LENGTH = 0.12;
+/** Width of the picture at `zoom` 1, in fish lengths, if the model's height does not need more. */
+const FRAMED_LENGTHS = 1.25;
+/** Room left above and below a tall model. */
+const HEIGHT_MARGIN = 1.05;
 const FOV_DEGREES = 20;
 
 /** A grey studio dome, bright above, with one soft lamp up and to the front for the eyes to catch. */
@@ -25,13 +28,14 @@ function createStudioEnvironment(renderer: THREE.WebGPURenderer): THREE.RenderTa
 }
 
 /**
- * `?inspect=angelfish`: the model alone in neutral light. `yaw` turns it (degrees; 0 shows the left side
+ * `?inspect=<model>`: the model alone in neutral light. `yaw` turns it (degrees; 0 shows the left side
  * with the head to the left of the picture, 90 the face), `zoom` moves in, and `x`, `y` pick the point
  * looked at, in fish lengths from the centre along the screen axes.
  */
-export function createAngelfishInspector(
+export function createFishInspector(
   renderer: THREE.WebGPURenderer,
-  angelfish: THREE.Group,
+  model: THREE.Group,
+  species: Species,
   params: URLSearchParams,
 ): Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'> {
   const number = (name: string, fallback: number) => Number(params.get(name) ?? fallback);
@@ -44,15 +48,18 @@ export function createAngelfishInspector(
   scene.add(key);
 
   // At yaw 0 the head points to -x, so the camera on +z sees the fish's left side (-z in the model).
-  angelfish.scale.setScalar(FISH_LENGTH);
-  angelfish.rotation.y = Math.PI + THREE.MathUtils.degToRad(number('yaw', 0));
-  scene.add(angelfish);
+  const length = species.spec.length;
+  const bounds = new THREE.Box3().setFromObject(model);
+  const tallest = 2 * Math.max(bounds.max.y, -bounds.min.y);
+  model.scale.setScalar(length);
+  model.rotation.y = Math.PI + THREE.MathUtils.degToRad(number('yaw', 0));
+  scene.add(model);
 
   const camera = new THREE.PerspectiveCamera(FOV_DEGREES, 16 / 9, 0.01, 10);
-  const framed = (FISH_LENGTH * 1.25) / number('zoom', 1);
+  const framed = (length * Math.max(FRAMED_LENGTHS, tallest * camera.aspect * HEIGHT_MARGIN)) / number('zoom', 1);
   const distance = framed / (2 * Math.tan(THREE.MathUtils.degToRad(FOV_DEGREES / 2)) * camera.aspect);
-  const x = number('x', 0) * FISH_LENGTH;
-  const y = number('y', 0) * FISH_LENGTH;
+  const x = number('x', 0) * length;
+  const y = number('y', 0) * length;
   camera.position.set(x, y, distance);
   camera.lookAt(x, y, 0);
 

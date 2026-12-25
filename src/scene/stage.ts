@@ -1,6 +1,7 @@
 // The tank on the page: builds it at the size asked for, draws it, and fades from one size to the next.
 import * as THREE from 'three/webgpu';
-import { createAngelfishInspector } from '../fish/angelfishInspector';
+import { createFishInspector } from '../fish/fishInspector';
+import { SPECIES } from '../fish/species';
 import { createPipeline, type Pipeline, type View } from '../renderer/pipeline';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START } from '../sim/dayCycle';
@@ -108,7 +109,8 @@ export function createStage(ctx: {
   const nextFrame = () => new Promise((painted) => requestAnimationFrame(painted));
 
   function createInspected(params: URLSearchParams): Shown {
-    const inspector = createAngelfishInspector(renderer, models.angelfish, params);
+    const name = params.get('inspect') as keyof typeof SPECIES;
+    const inspector = createFishInspector(renderer, models[name], SPECIES[name], params);
     return {
       tank: inspector,
       picture: {

@@ -14,14 +14,63 @@ export type Species = {
      * idle stroke; the drawn beat is scaled from that, idle stroke included.
      */
     beatsPerMetre: number;
+    /** Share of the sweep that dies away while the fish glides, every few beats; 0 for a steady beat. */
+    glide: number;
+  };
+  /** What the skin needs to look alive: the specimens' colours have faded in different ways. */
+  skin: {
+    /** Factors on the scan's saturation and on its colour, and on the colour of what is bluish in it. */
+    saturation: number;
+    tint: Rgb;
+    bluishTint: Rgb;
+    iridescence: number;
+  };
+  /**
+   * The colour of the pectorals' fleshy root, how much of it is used and how far out it reaches, how soft the
+   * fin's edge is where it leaves the flank (0 for a clean cut), and how opaque the fan is.
+   */
+  pectoral: {
+    root: Rgb;
+    rootShare: number;
+    rootEnd: number;
+    rootSoftness: number;
+    rays: number;
+    rayOpacity: number;
+    membraneOpacity: number;
   };
 };
 
-export const SPECIES: { angelfish: Species } = {
+type Rgb = readonly [number, number, number];
+
+export const SPECIES: { angelfish: Species; coralfish: Species } = {
   angelfish: {
     asset: 'angelfish',
     // `height` is the model's, fins included: 0.58 of the length.
     spec: { length: 0.12, height: 0.07, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75] },
-    wave: { amplitude: 0.055, waves: 0.85, beatsPerMetre: 12 },
+    wave: { amplitude: 0.055, waves: 0.85, beatsPerMetre: 12, glide: 0 },
+    // Orange-gold, with blue-white lines: with more green than this the skin turns lemon yellow in strong light.
+    skin: { saturation: 1.3, tint: [1.22, 0.97, 0.7], bluishTint: [0.62, 0.98, 1.6], iridescence: 0.2 },
+    pectoral: { root: [0.5, 0.24, 0.035], rootShare: 0.7, rootEnd: 0.4, rootSoftness: 0, rays: 7, rayOpacity: 0.66, membraneOpacity: 0.16 },
+  },
+  coralfish: {
+    asset: 'coralfish',
+    // `height` is the body's with its fins, 0.79 of the length; the pennant trails above and behind.
+    // `rearReach` is the pennant's tip: 0.70 lengths behind the centre and 0.53 above it, which the steepest climb
+    // turns into 0.85 lengths behind, and 0.2 of sideways sweep.
+    spec: { length: 0.09, height: 0.072, rearReach: 0.079, cruise: 0.058, maxTurn: 1.6, depthBand: [0.2, 0.52] },
+    // Small beats and glides.
+    wave: { amplitude: 0.035, waves: 0.7, beatsPerMetre: 11, glide: 0.65 },
+    // The colours are cleaned up in the texture. Iridescence would grey the black bands.
+    skin: { saturation: 1, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0 },
+    // The front band's black runs out along the fin, which beyond it is clear.
+    pectoral: {
+      root: [0.012, 0.01, 0.01],
+      rootShare: 1,
+      rootEnd: 0.72,
+      rootSoftness: 0.4,
+      rays: 6,
+      rayOpacity: 0.46,
+      membraneOpacity: 0.08,
+    },
   },
 };

@@ -27,7 +27,7 @@ import { createShafts, lampShaftGain, LAYER_SHAFTS, type Shafts } from '../water
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
-import { createDecorStandIns, createSecondFishStandIn, SECOND_FISH_SPEC } from './standIns';
+import { createDecorStandIns } from './standIns';
 import { createSun } from './sun';
 import { createBackWindow } from './window';
 
@@ -63,8 +63,12 @@ const FISH_SEED = 1;
  */
 export type Models = {
   angelfish: THREE.Group;
+  coralfish: THREE.Group;
   leaves: LeafTextures;
 };
+
+/** The fish in the tank, one of each, in the order of the simulation's. */
+const FISH = ['angelfish', 'coralfish'] as const;
 
 export type TankScene = {
   /** Inside size of the water, metres. */
@@ -146,7 +150,8 @@ export function createTankScene(ctx: {
   const waterTint = createWaterTint(d);
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
-  const angelfish = createFishMesh(ctx.models.angelfish, SPECIES.angelfish, 1, waterTint);
+  const fish = FISH.map((name, i) => createFishMesh(ctx.models[name], SPECIES[name], 1, waterTint, i));
+  const fishObjects = fish.map(({ object }) => object);
 
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
@@ -168,9 +173,7 @@ export function createTankScene(ctx: {
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   contents.add(glass, createDecorStandIns(decor, d), keyLight);
 
-  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, fishObstacles(decor), createRng(FISH_SEED));
-  const second = createSecondFishStandIn();
-  contents.add(second);
+  const fishSim = createFishSim(FISH.map((name) => SPECIES[name].spec), d, fishObstacles(decor), createRng(FISH_SEED));
 
   const bubbles = createBubbles(d, sources, leanNodes);
   const specks = createSpecks(d, sources, leanNodes);
@@ -187,13 +190,13 @@ export function createTankScene(ctx: {
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, plants.object, angelfish.object, ...mirrors.objects]) {
+  for (const root of [contents, plants.object, ...fishObjects, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, plants.object, angelfish.object, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, plants.object, ...fishObjects, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the surface, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
@@ -210,9 +213,11 @@ export function createTankScene(ctx: {
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
   const unresolved = [bubbles.object, specks.object];
-  angelfish.object.traverse((object) => {
-    if (object instanceof THREE.Mesh && (object.material as THREE.Material).transparent) unresolved.push(object);
-  });
+  for (const object of fishObjects) {
+    object.traverse((part) => {
+      if (part instanceof THREE.Mesh && (part.material as THREE.Material).transparent) unresolved.push(part);
+    });
+  }
   for (const object of unresolved) object.layers.set(LAYER_UNRESOLVED);
   for (const light of [keyLight, sun.light]) light.layers.enable(LAYER_UNRESOLVED);
   let settings = ctx.settings;
@@ -263,11 +268,7 @@ export function createTankScene(ctx: {
       stepSeconds = dt;
     },
     update(alpha, time) {
-      angelfish.write(fishSim.fish, fishSim.previous, alpha);
-      const a = fishSim.previous[1]!, b = fishSim.fish[1]!;
-      second.position.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
-      second.rotation.set(0, a.yaw + (b.yaw - a.yaw) * alpha, a.pitch + (b.pitch - a.pitch) * alpha, 'YZX');
-      second.updateMatrix();
+      for (const school of fish) school.write(fishSim.fish, fishSim.previous, alpha);
       camera.position.x = DRIFT_METRES * Math.sin((Math.PI * 2 * time) / DRIFT_PERIOD_SECONDS);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
@@ -303,8 +304,8 @@ export function createTankScene(ctx: {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      for (const school of fish) school.dispose();
       plants.dispose();
-      angelfish.dispose();
       mirrors.dispose();
       shafts.dispose();
       sun.dispose();

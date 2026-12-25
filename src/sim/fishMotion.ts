@@ -6,6 +6,11 @@ export type FishSpec = {
   length: number;
   /** Metres, the full body including fins. 0.6 of the length if not given. */
   height?: number;
+  /**
+   * Metres that something of the fish, such as a long streamer, trails behind its centre, if more than half the
+   * length. Glass and decor are kept this far off.
+   */
+  rearReach?: number;
   /** Usual swimming speed, m/s. */
   cruise: number;
   /** Fastest turn, rad/s. */
@@ -110,8 +115,11 @@ export function createFishSim(
   const between = (low: number, high: number) => low + (high - low) * rng();
 
   // The space a fish's centre may use. Each margin grows with the fish, so that its body stays out of things.
-  const halfWidth = (spec: FishSpec) => d.width / 2 - spec.length * 0.55;
-  const halfDepth = (spec: FishSpec) => d.depth / 2 - spec.length * 0.55;
+  // How far the fish reaches along its length from its centre, which after a turn may be toward anything.
+  const reach = (spec: FishSpec) => Math.max(spec.length * 0.5, spec.rearReach ?? 0);
+  const fromGlass = (spec: FishSpec) => Math.max(spec.length * 0.55, reach(spec) + CLEARANCE / 2);
+  const halfWidth = (spec: FishSpec) => d.width / 2 - fromGlass(spec);
+  const halfDepth = (spec: FishSpec) => d.depth / 2 - fromGlass(spec);
   const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
   const floorAt = (spec: FishSpec, x: number, z: number) =>
     Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight(spec) + CLEARANCE), lowest.get(spec)!);
@@ -119,8 +127,8 @@ export function createFishSim(
   // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the surface wins.
   const heightInBand = (spec: FishSpec, x: number, z: number) =>
     Math.min(ceiling(spec), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.height));
-  // Half a length, so that the nose of a fish heading straight at the decor stops short of it.
-  const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + spec.length * 0.5 + CLEARANCE / 2;
+  // So that the nose of a fish heading straight at the decor stops short of it, and nothing trailing sweeps in.
+  const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + reach(spec) + CLEARANCE / 2;
   const keepOutTop = (o: Placement, spec: FishSpec) => o.height + halfHeight(spec) + CLEARANCE;
 
   // Decor that leaves a fish no way past, in front or behind, cuts off dead ends too small for it to turn and climb
