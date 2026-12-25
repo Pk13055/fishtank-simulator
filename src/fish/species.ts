@@ -117,6 +117,14 @@ export const NEW_LOOKS = {
     // Also the look of its median fins, which are see-through too.
     pectoral: { root: [0.34, 0.11, 0.07], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.25, rays: 6, rayOpacity: 0.62, membraneOpacity: 0.24 },
   },
+  // The fast swimmer: a stiff body, a strong narrow tail beat, bursts and glides.
+  fusilier: {
+    asset: 'fusilier',
+    spec: { length: 0.11 },
+    wave: { amplitude: 0.045, waves: 0.75, beatsPerMetre: 11, glide: 0.5 },
+    skin: { saturation: 1.4, tint: [1, 1, 1], bluishTint: [0.9, 1, 1.1], iridescence: 0.4 },
+    pectoral: { root: [0.55, 0.42, 0.36], rootShare: 0.6, rootEnd: 0.3, rootSoftness: 0.3, rays: 8, rayOpacity: 0.5, membraneOpacity: 0.1 },
+  },
 } satisfies Record<string, FishLook>;
 
 /** Every species that has a model. */

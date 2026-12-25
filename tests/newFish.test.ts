@@ -5,6 +5,7 @@ import { NEW_LOOKS } from '../src/fish/species';
 /** The most triangles of the full and light models and the most bytes of the file, which the shoal's count and the frame's budget set. */
 const CAPS = {
   cardinalfish: { full: 6000, light: 1500, bytes: 1_500_000 },
+  fusilier: { full: 18_000, light: 5000, bytes: 3_000_000 },
 } satisfies Record<keyof typeof NEW_LOOKS, { full: number; light: number; bytes: number }>;
 
 type Gltf = {
