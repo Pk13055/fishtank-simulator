@@ -1,4 +1,5 @@
-// The credit the licences of three models ask for, small in the corner of the page. It lies over the page beside
+// The credit the licences of three models ask for, small in the corner of the page: who made them, that they were
+// changed ("Adapted from"), and a way to every licence text, which `public/licences.txt` holds. It lies over the page beside
 // the canvas, whose pointer events it never sees, so the mouse on it does not stir the water.
 
 const LICENCE = 'https://creativecommons.org/licenses/by/4.0/';
@@ -24,6 +25,7 @@ export function showCredit(): void {
     // Read over the gravel too.
     'opacity: 0.7; text-shadow: 0 0 2px #050708, 0 0 4px #050708, 0 0 8px #050708;';
   element.append(
+    'Adapted from: ',
     link('Tiki scan by 604scans', TIKI),
     ', ',
     link('stone staircase by iGauravRajput', STAIRCASE),
@@ -31,7 +33,8 @@ export function showCredit(): void {
     link('snail by Jungle Jim', SNAIL),
     ' (',
     link('CC BY 4.0', LICENCE),
-    ')',
+    ') · ',
+    link('Licences', 'licences.txt'),
   );
   document.body.append(element);
 }
