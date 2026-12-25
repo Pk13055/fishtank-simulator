@@ -29,7 +29,7 @@ function fail(error: unknown, file?: string): never {
   message.show(`Couldn't load the tank. Reload to try again.${file ? `\n${file}` : ''}`);
   throw error;
 }
-message.show('Loading the tank…');
+message.show('Loading the tank…', true);
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
 /** How far each model has loaded, 0 to 1; the message shows their mean. */
 const loaded = new Map<string, number>();
@@ -41,7 +41,7 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
     loaded.set(asset, fraction);
     if (loadFailed) return;
     const mean = [...loaded.values()].reduce((sum, one) => sum + one, 0) / loaded.size;
-    message.show(`Loading the tank… ${Math.round(mean * 100)}%`);
+    message.show(`Loading the tank… ${Math.round(mean * 100)}%`, true);
   }).catch((error: unknown) => {
     loadFailed = true;
     return fail(error, `assets/${asset}.glb`);
@@ -50,7 +50,10 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
 const fish = async (name: SpeciesName) =>
   [name, await loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
+/** `?inspect=<species>` shows that model alone, in place of the tank. */
+const inspected = params.get('inspect');
+const inspect = inspected !== null && Object.hasOwn(SPECIES, inspected) ? inspected : null;
+const models = Promise.all([
   Promise.all((Object.keys(SPECIES) as SpeciesName[]).map(fish)),
   scenery('gravel'),
   scenery('volcano'),
@@ -59,6 +62,9 @@ const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all
   scenery('tiki'),
   scenery('reef'),
 ]);
+// The leaves are painted here, while the models are still on their way. A model alone needs none of them.
+const leaves = inspect ? null : createLeafTextures();
+const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await models;
 assets.dispose();
 
 /** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
@@ -83,15 +89,12 @@ const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
-/** `?inspect=<species>` shows that model alone, in place of the tank. */
-const inspected = params.get('inspect');
-const inspect = inspected !== null && Object.hasOwn(SPECIES, inspected) ? inspected : null;
 const stage = createStage({
   canvas,
   renderer,
   isWebGPU,
   message,
-  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki, reef },
+  models: { fish: Object.fromEntries(fishModels) as Record<SpeciesName, THREE.Group>, leaves: leaves!, gravel, volcano, chest, ruin, tiki, reef },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

@@ -103,7 +103,7 @@ export function createStage(ctx: {
   /** Says how far the preparing of shaders has got, 0 to 1. */
   function preparing(share: number): void {
     prepared = `Preparing the tank… ${Math.round(share * 100)}%`;
-    if (reporting) message.show(prepared);
+    if (reporting) message.show(prepared, true);
   }
 
   const nextFrame = () => new Promise((painted) => requestAnimationFrame(painted));
@@ -153,6 +153,8 @@ export function createStage(ctx: {
   /** A tank of `size`, run up to the frozen time if there is one, with its shaders compiled. */
   async function buildTank(size: TankSize): Promise<Shown> {
     preparing(0);
+    // Building the tank holds the page, so the message goes on screen first.
+    if (reporting) await nextFrame();
     const built = inspect ? createInspected(inspect) : createShown(size);
     try {
       if (frozen) {
@@ -239,7 +241,7 @@ export function createStage(ctx: {
       paused = true;
       slowReport = window.setTimeout(() => {
         reporting = true;
-        message.show(prepared);
+        message.show(prepared, true);
       }, SLOW_BUILD_MS);
       return;
     }
