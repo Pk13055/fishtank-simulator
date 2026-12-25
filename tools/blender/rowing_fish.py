@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 
 from common import bake_to
-from fish import fin_grain, fin_material, fin_patch, join_sheets, mix, part_object, positions, set_positions, smoothstep, texture
+from fish import dissolve_slivers, fin_grain, fin_material, fin_patch, join_sheets, mix, part_object, positions, set_positions, smoothstep, texture
 
 
 def cut_tail_and_outside(co, outline_distance, tail_from, outside_behind):
@@ -26,6 +26,7 @@ def thin_stalk(obj, start, end, height):
     co[:, 2] = height + (co[:, 2] - height) * (1 - 0.3 * amount)
     co[:, 0] = np.maximum(co[:, 0], -end + 0.012)
     set_positions(obj, co)
+    dissolve_slivers(obj, start)
 
 
 def bake_skin(high, body, prefix, out_dir, texture_size, normal_strength, roughness):

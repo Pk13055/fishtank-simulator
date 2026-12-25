@@ -36,6 +36,7 @@ from fish import (
     remove_side_fins,
     scan_pectorals,
     set_masks,
+    set_positions,
     skin_sampler,
     smooth,
     smoothstep,
@@ -172,6 +173,14 @@ def remove_fins(obj):
     edge = np.abs(outside_distance(co[:, [0, 2]], BODY_OUTLINE))
     inner = np.abs(z) > 0.05
     smooth(obj, np.maximum((edge < 0.008) * inner * (x < -0.04), smoothstep(0.25, 0.28, -x)).astype(float), 10)
+    # A spur of the dorsal stands up at its foot: press it under the outline of the back.
+    co = positions(obj)
+    x, z = co[:, 0], co[:, 2]
+    top = np.interp(x, *zip(*sorted(point for point in BODY_OUTLINE if point[1] > 0.03 and -0.23 < point[0] < 0.06)))
+    foot = (x > -0.2) & (x < -0.02) & (z > top - 0.004)
+    co[:, 2] = np.where(foot, np.minimum(z, top - 0.002), z)
+    set_positions(obj, co)
+    smooth(obj, ((x > -0.21) & (x < -0.01) & (z > top - 0.02)).astype(float), 24)
 
 
 # --- textures -------------------------------------------------------------------------------------
@@ -228,6 +237,12 @@ def repaint(obj, images):
     pale = smoothstep(0.42, 0.62, luminance) * (1 - warmth) * (z < 0.0)
     colour = mix(colour, np.minimum(colour * np.array([1.07, 1.08, 1.06]), 1), pale)
 
+    # At true size the saddles and the ground between them blur together: the saddles darker, the ground lighter.
+    saddle = 1 - smoothstep(0.06, 0.2, colour @ LUMINANCE)
+    ground = smoothstep(0.2, 0.42, colour @ LUMINANCE) * smoothstep(-0.02, 0.05, z)
+    colour = colour * (1 - 0.4 * saddle)[..., None]
+    colour = mix(colour, 1 - (1 - colour) * np.array([0.82, 0.82, 0.86]), ground * smoothstep(0.05, 0.2, colour[..., 0] - colour[..., 2]))
+
     # The fine lines round the eyes.
     grain = value_noise(point, 0.012)
     lines = eye_lines(point, grain)
@@ -282,7 +297,7 @@ def paint_fin(fin, u, v):
         # Yellow going to orange at the rim, between the dark edges that carry the saddles' colour along it.
         colour = mix(np.array([0.72, 0.55, 0.10]), np.array([0.93, 0.56, 0.05]), smoothstep(0.35, 0.9, v))
         colour = mix(colour, np.array([0.50, 0.30, 0.04]), 0.75 * ray)
-        alpha = 0.66 - 0.38 * smoothstep(0.2, 0.85, v) + 0.24 * ray
+        alpha = 0.74 - 0.36 * smoothstep(0.2, 0.85, v) + 0.26 * ray
         # The dark edges are ragged, run into the rays and fade before the rim.
         patchy = value_noise(np.stack([u * 9, v * 9, u * 0], -1), 1.0)
         edge = np.minimum(u, 1 - u) + 0.045 * patchy + 0.02 * streak - 0.035 * ray
@@ -292,13 +307,13 @@ def paint_fin(fin, u, v):
         # It grows out of the body: the spotted cream skin of the stalk runs into it and thins away.
         root = 1 - smoothstep(0.08, 0.34, v + 0.05 * streak)
         colour = mix(colour, np.array([0.74, 0.55, 0.22]), root * (1 - margin))
-        alpha = (alpha + (1 - alpha) * root) * smoothstep(0.02, 0.16, v)
+        alpha = (alpha + (1 - alpha) * root) * smoothstep(0.0, 0.06, v)
     else:
         # An orange foot, then a clear membrane on fine grey-brown rays.
         colour = mix(np.broadcast_to([0.66, 0.66, 0.56], u.shape + (3,)), np.array([0.34, 0.30, 0.20]), ray)
         foot = 1 - smoothstep(0.08, 0.40, v + 0.05 * streak - 0.03 * ray)
         colour = mix(colour, np.array([0.72, 0.38, 0.06]), foot)
-        alpha = 0.42 - 0.24 * smoothstep(0.2, 0.8, v) + 0.34 * ray
+        alpha = 0.46 - 0.24 * smoothstep(0.2, 0.8, v) + 0.44 * ray
         alpha = alpha + (0.96 - alpha) * foot
     pixels[..., :3] = colour * (1 + 0.09 * streak)[..., None]
     pixels[..., 3] = alpha * rim_fade(u, v, count)
