@@ -41,7 +41,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 
 **Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The back pane is clear and looks onto a window (below), which replaces the plain blue backing first chosen in the mock.
 
-**Water surface:** above the picture and not drawn. The water is deeper than the height the view is composed for. The surface still ripples in the simulation, which moves the light below it; bubbles rise out of the frame and disturb it where they burst. Interaction with fish or food is out of scope.
+**Water surface:** above the picture and not drawn. The water is deeper than the height the view is composed for. The surface still ripples in the simulation, which moves the light below it; bubbles rise out of the frame and disturb it where they burst. Feeding is out of scope.
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
 
@@ -54,7 +54,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 **Water reacts to the mouse (decided, added while building):** moving the cursor stirs the tank, to show off the water and light.
 - Call: the cursor acts like a fingertip in the water. The water above ripples, so light patterns and shafts respond wherever it moves. Nearby bubbles, specks and plants are nudged along and settle again.
 - Call: strength follows cursor speed. A still cursor does nothing, and a click gives one round drop. Gentle by default, and it dies away within a few seconds.
-- Fish reacting to the cursor is out of scope for now.
+- The fish notice the cursor too: see "The cursor" in the life in the tank design.
 
 **Window and sun (decided, added while building):** a window on the wall behind the tank, with the sun crossing it.
 - The window is bright and out of focus, seen through the back glass and the water, with a slight glassy distortion and shimmer. Around it is only a blurred, darker wall. No other room detail.

@@ -73,6 +73,7 @@ export const SPECIES = {
     spec: {
       length: 0.12, height: 0.07, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75],
       fin: { rest: 1.09, perMetre: 21.6 },
+      cursor: { manner: 'yield', keep: 0.17, notice: 0.3, startled: 0.09 },
     },
     wave: { amplitude: 0.055, waves: 0.85, beatsPerMetre: 12, glide: 0 },
     // Orange-gold, with blue-white lines: with more green than this the skin turns lemon yellow in strong light.
@@ -90,6 +91,7 @@ export const SPECIES = {
       // Small beats and glides.
       burst: { boost: 1.2, beat: [1.2, 2.4], glide: [1, 2.2] },
       fin: { rest: 0.75, perMetre: 19.8 },
+      cursor: { manner: 'wary', keep: 0.26, notice: 0.35, startled: 0.11 },
     },
     wave: { amplitude: 0.035, waves: 0.7, beatsPerMetre: 11, glide: 0.65 },
     // The colours are cleaned up in the texture. Iridescence would grey the black bands.
@@ -112,6 +114,7 @@ export const SPECIES = {
     spec: {
       length: 0.05, height: 0.022, cruise: 0.038, maxTurn: 3, depthBand: [0.2, 0.42], style: 'shoal',
       sizeSpread: 0.1, acceleration: 0.09, fin: { rest: 2.2, perMetre: 40 },
+      cursor: { manner: 'curious', keep: 0.085, notice: 0.7, startled: 0.19 },
     },
     wave: { amplitude: 0.035, waves: 0.8, beatsPerMetre: 55, glide: 0, bank: 0.08, swing: 0.035, fan: 0.018 },
     ...UNPAINTED,
@@ -124,6 +127,7 @@ export const SPECIES = {
       length: 0.11, height: 0.034, cruise: 0.165, maxTurn: 2.4, depthBand: [0.55, 0.8], style: 'cruise',
       burst: { boost: 1.3, beat: [0.6, 1.3], glide: [0.6, 1.4] }, acceleration: 0.13, braking: 0.35,
       fin: { rest: 0.8, perMetre: 4 },
+      cursor: { manner: 'dodge', keep: 0.2, notice: 0.35, startled: 0.3 },
     },
     wave: { amplitude: 0.075, waves: 0.9, beatsPerMetre: 15, glide: 0.92, curve: 0.7, bank: 0.4, swing: 0.012, fan: 0.006 },
     ...UNPAINTED,
@@ -135,6 +139,7 @@ export const SPECIES = {
     spec: {
       length: 0.055, height: 0.03, cruise: 0.032, maxTurn: 1.7, depthBand: [0.15, 0.52], style: 'hover',
       maxTilt: 0.8, linger: [5.5, 11], fin: { rest: 3.2, perMetre: 40 },
+      cursor: { manner: 'curious', keep: 0.06, notice: 1, startled: 0.09 },
     },
     wave: { amplitude: 0.016, waves: 0.5, beatsPerMetre: 30, glide: 0.5, curve: 0.15, rudder: 0.16, bank: 0.02, swing: 0.065, fan: 0.028 },
     ...UNPAINTED,
@@ -147,6 +152,7 @@ export const SPECIES = {
       length: 0.11, height: 0.036, cruise: 0.05, maxTurn: 2.2, depthBand: [0.06, 0.24], style: 'forage',
       maxTilt: 0.9, linger: [2, 4.5], burst: { boost: 3.2, beat: [0.25, 0.55], glide: [0.8, 1.9] },
       acceleration: 0.3, braking: 0.35, fin: { rest: 2.2, perMetre: 15 },
+      cursor: { manner: 'hide', keep: 0.24, notice: 0.35, startled: 0.18 },
     },
     wave: { amplitude: 0.07, waves: 0.8, beatsPerMetre: 13, glide: 0.92, curve: 0.45, bank: 0.12, swing: 0.055, fan: 0.024 },
     ...UNPAINTED,
@@ -158,6 +164,7 @@ export const SPECIES = {
     spec: {
       length: 0.14, height: 0.095, cruise: 0.012, maxTurn: 0.55, depthBand: [0.12, 0.38], style: 'hover',
       maxTilt: 0.22, linger: [10, 22], acceleration: 0.01, fin: { rest: 0.55, perMetre: 14 },
+      cursor: { manner: 'watch', keep: 0.1, notice: 0.55, startled: 0 },
     },
     wave: { amplitude: 0.03, waves: 0.6, beatsPerMetre: 14, glide: 0.5, curve: 0.5, bank: 0.02, swing: 0.045, fan: 0.022 },
     ...UNPAINTED,

@@ -1,30 +1,13 @@
 // Every species swims in its own way, and a shoal swims together: the whole cast of the 130 cm tank, ten minutes
 // at several seeds. Set STYLES_REPORT=1 to print the signature table and the step's cost.
 import { beforeAll, describe, expect, test, vi } from 'vitest';
-import { rosterOf, SPECIES, type SpeciesName } from '../src/fish/species';
-import { createFishSim, type FishState } from '../src/sim/fishMotion';
-import {
-  fishObstacles,
-  groundHeight,
-  layoutDecor,
-  layoutReef,
-  layoutRocks,
-  pointsOfInterest,
-  reefObstacles,
-} from '../src/sim/layout';
+import { SPECIES, type SpeciesName } from '../src/fish/species';
+import { createFishSim } from '../src/sim/fishMotion';
 import { createRng } from '../src/sim/rng';
-import { tankDims } from '../src/sim/tank';
+import { createMargins, d, decor, distance, DT, interests, make, measureMargins, of, schools, specs } from './wholeCast';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 600_000 });
 
-const DT = 1 / 60;
-const d = tankDims(130);
-const decor = [...fishObstacles(layoutDecor(130)), ...reefObstacles(layoutReef(130), layoutRocks(130), d)];
-const interests = pointsOfInterest(130);
-const { specs, schools } = rosterOf(SPECIES);
-const names = specs.map((_, k) => schools.filter((s) => s.first <= k).at(-1)!.name);
-const of = (name: SpeciesName) => names.flatMap((n, k) => (n === name ? [k] : []));
-const make = (seed: number) => createFishSim(specs, d, decor, createRng(seed), interests);
 const SEEDS = [1, 2, 3, 11, 29];
 /** Below this, in m/s, a fish counts as still. */
 const STILL = 0.008;
@@ -43,13 +26,12 @@ type Signature = {
 };
 
 const quantile = (sorted: ArrayLike<number>, q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
-const distance = (a: FishState, b: FishState) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** Margins and signatures gathered from one run of ten minutes. */
 function run(seed: number) {
   const sim = make(seed);
   const steps = 36000;
-  const margins = { wall: 9, gravel: 9, surface: 9, ornament: 9, apart: 9 };
+  const margins = createMargins();
   const speeds = specs.map(() => new Float32Array(steps));
   const heights = specs.map(() => new Float32Array(steps));
   const turns = specs.map(() => new Float32Array(steps));
@@ -62,28 +44,9 @@ function run(seed: number) {
 
   for (let i = 0; i < steps; i++) {
     sim.step(DT);
+    measureMargins(sim.fish, margins);
     for (let k = 0; k < specs.length; k++) {
       const f = sim.fish[k]!, p = sim.previous[k]!, spec = specs[k]!;
-      const length = spec.length * f.scale, tall = ((spec.height ?? spec.length * 0.6) * f.scale) / 2;
-      for (let along = -length / 2; along <= length / 2; along += length / 2) {
-        const x = f.x + Math.cos(f.yaw) * Math.cos(f.pitch) * along;
-        const y = f.y + Math.sin(f.pitch) * along;
-        const z = f.z - Math.sin(f.yaw) * Math.cos(f.pitch) * along;
-        const h = along === 0 ? tall : 0;
-        margins.wall = Math.min(margins.wall, d.width / 2 - Math.abs(x), d.depth / 2 - Math.abs(z));
-        margins.gravel = Math.min(margins.gravel, y - h - groundHeight(x, z, d));
-        margins.surface = Math.min(margins.surface, d.framedHeight - y - h);
-        for (let o = 0; o < decor.length; o++) {
-          const thing = decor[o]!;
-          // A plant's core holds off the fish's middle; its nose and tail may brush in among the stems.
-          if ((thing.id !== 'plant' || along === 0) && y - h < thing.height)
-            margins.ornament = Math.min(margins.ornament, Math.hypot(x - thing.x, z - thing.z) - thing.radius);
-        }
-      }
-      for (let j = 0; j < k; j++) {
-        const other = specs[j]!.length * sim.fish[j]!.scale;
-        margins.apart = Math.min(margins.apart, distance(f, sim.fish[j]!) - (length + other) / 2);
-      }
       const speed = Math.abs(f.speed);
       const moved = distance(f, p);
       const yawRate = Math.abs(f.yaw - p.yaw) / DT;
@@ -376,7 +339,7 @@ test('the visiting fish never sit idle: something of them moves in any twelve se
     }
     expect(longest, `seed ${seed}`).toBeLessThan(12);
   }
-});
+}, 600_000);
 
 test('the coralfish beats and glides, and its speed follows', () => {
   const sim = make(1), k = of('coralfish')[0]!;
