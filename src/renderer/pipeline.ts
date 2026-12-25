@@ -102,6 +102,8 @@ export function createPipeline(
   tank: TankScene,
   quality: Quality,
   view: View | null = null,
+  /** The scene passes render at this times the scale; asked at every change, as it follows the canvas's size. */
+  supersample: () => number = () => quality.supersample,
 ): Pipeline {
   const { scene, camera, shafts } = tank;
 
@@ -243,13 +245,16 @@ export function createPipeline(
   };
 
   let scale = 0;
+  let sceneScale = 0;
   const frameSize = new THREE.Vector2();
   function setScale(next: number): void {
-    if (next === scale) return;
+    const nextScene = next * supersample();
+    if (next === scale && nextScene === sceneScale) return;
     scale = next;
+    sceneScale = nextScene;
     renderer.getDrawingBufferSize(frameSize);
     for (const scenePass of [prePass, beautyPass]) {
-      scenePass.setResolutionScale(next);
+      scenePass.setResolutionScale(nextScene);
       // Now, not as it draws: the resolve's jitter for the frame is measured in this target's pixels.
       scenePass.setSize(frameSize.width, frameSize.height);
     }

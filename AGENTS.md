@@ -170,21 +170,24 @@ Budgets per frame at high tier. The first tank measures 202 draw calls and 0.98 
 
 ## 11. Quality tiers
 
-Three tiers, `low`, `high`, `ultra`, selected by `?quality=` and stored in settings. Default is `high`.
+Three tiers, `low`, `high`, `ultra`, selected by `?quality=`. Default is `high`. The Ultra mode of the controls draws the `ultra` tier, whatever `?quality=` says.
 
 | Setting | low | high | ultra |
 |---|---|---|---|
 | Scene resolution scale (dynamic, steps of `SCALE_STEPS`) | 0.67 to 0.5 | 1.0 to 0.5 | 1.0 to 0.5 |
 | Key shadow map | 1024 | 2048 | 4096 |
 | Sun shadow map | 512 | 1024 | 2048 |
-| Ripple heightfield | 128² | 256² | 512² |
-| Light shafts | off | 16 steps, half res | 32 steps, half res |
+| Ripple heightfield | 128² | 256² | 256² |
+| Light shafts | off | 16 steps, half res | 16 steps, half res |
 | GTAO | off | half res | full res |
 | Mirrors (side panes) | none | half res | full res |
+| Scene supersampling, resolved down by TAAU | 1 | 1 | 1.5 |
+| Caustics texture | 1024² | 1024² | 2048² |
+| Anisotropy of model and leaf textures | as loaded | as loaded | 16 |
 
 Every effect reads its settings from one `quality.ts`. No effect hard-codes a resolution or sample count. The WebGL 2 backend starts at `low`.
 
-The scene's resolution follows the frame rate (`renderer/dynamicScale.ts`) in one of two modes, `?mode=quality` (default: full resolution unless 60 fps cannot be held) or `performance` (the screen's measured refresh rate first). Never assume 60 Hz.
+The scene's resolution follows the frame rate (`renderer/dynamicScale.ts`) by mode: `?mode=quality` (default: full resolution unless 60 fps cannot be held), `performance` (the screen's measured refresh rate first) or `ultra` (held at full, whatever the frame rate). Never assume 60 Hz. Every size stays within the device's largest texture (`renderer/deviceLimits.ts`).
 
 ## 12. Verifying facts before you rely on them
 

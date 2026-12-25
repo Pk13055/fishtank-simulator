@@ -5,7 +5,7 @@ import { DAY_SECONDS, EVENING_SECONDS } from '../sim/dayCycle';
 import { DEFAULT_SETTINGS, type Settings } from '../sim/settings';
 import { createLensFilter } from './glassLens';
 
-export type PictureMode = 'quality' | 'performance';
+export type PictureMode = 'ultra' | 'quality' | 'performance';
 
 /** What the panel shows and changes besides the settings. The rows for the optional ones show only when given. */
 export type TankControls = {
@@ -18,7 +18,8 @@ export type TankControls = {
   setVividness(value: number): void;
   /** What comes first, resolution or the screen's rate; with `setMode`, the Picture switch. */
   mode?(): PictureMode;
-  setMode?(mode: PictureMode): void;
+  /** May answer, once the picture has changed, with the mode in force where that is not the one asked for. */
+  setMode?(mode: PictureMode): void | Promise<PictureMode | void>;
   /** The screen's refresh rate as measured, Hz. */
   refresh?(): number;
   /** The share of the frame that the scene is rendered at. */
@@ -28,7 +29,9 @@ export type TankControls = {
 };
 
 const DEFAULT_MODE: PictureMode = 'quality';
+/** The parts of the Picture switch, in their order. */
 const MODES: Record<PictureMode, { name: string; line: string }> = {
+  ultra: { name: 'Ultra', line: 'Everything at its best, however long a frame takes.' },
   quality: { name: 'Quality', line: 'Sharpness first. Softens only to keep 60 frames a second.' },
   performance: { name: 'Performance', line: 'Motion first. Softens as needed to keep up with your screen.' },
 };
@@ -398,8 +401,8 @@ export function createControls(
   };
 }
 
-/** The two-part Picture switch, with a line on what the chosen part does. */
-function createPictureSwitch(initial: PictureMode, setMode: (mode: PictureMode) => void) {
+/** The Picture switch, with a line on what the chosen part does. */
+function createPictureSwitch(initial: PictureMode, setMode: NonNullable<TankControls['setMode']>) {
   const element = make('fieldset', 'fc-picture');
   const parts = make('div', 'fc-segments');
   const line = make('p', 'fc-line');
@@ -421,9 +424,15 @@ function createPictureSwitch(initial: PictureMode, setMode: (mode: PictureMode) 
     parts.setAttribute('data-chosen', chosen);
     line.textContent = MODES[chosen].line;
   };
+  /** Counts the choices, so that an answer to an earlier one does not undo a later one. */
+  let chosen = 0;
   function set(mode: PictureMode): void {
-    setMode(mode);
+    const choice = ++chosen;
+    const answer = setMode(mode);
     show(mode);
+    void answer?.then((inForce) => {
+      if (inForce && choice === chosen) show(inForce);
+    });
   }
   element.append(make('legend', 'fc-name', 'Picture'), parts, line);
   show(initial);

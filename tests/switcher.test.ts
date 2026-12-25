@@ -116,7 +116,7 @@ test('a size asked for during the fade in is built as well', async () => {
   const built: TankSize[] = [];
   let again: Promise<void> | undefined;
   const switcher = createSwitcher(
-    async (size) => {
+    async (size: TankSize) => {
       built.push(size);
       return { dispose() {} };
     },
@@ -132,7 +132,7 @@ test('a size asked for during the fade in is built as well', async () => {
 test('the wanted size is the last asked for, and that shown again as soon as a build has failed', async () => {
   const wanted: (TankSize | undefined)[] = [];
   let failing = false;
-  const switcher = createSwitcher(
+  const switcher = createSwitcher<TankSize, { dispose(): void }>(
     async () => {
       if (failing) throw new Error('no tank');
       return { dispose() {} };

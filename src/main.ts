@@ -5,9 +5,10 @@ import { createLeafTextures } from './flora/leafTextures';
 import { modelled, SPECIES, type SpeciesName } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
-import { parseMode, parseScale } from './renderer/dynamicScale';
+import { limitQuality, maxTextureSize, pictureSizes } from './renderer/deviceLimits';
+import { parseMode, parseScale, type ScaleMode } from './renderer/dynamicScale';
 import { parseView } from './renderer/pipeline';
-import { getQuality, pickTier } from './renderer/quality';
+import { getQuality, tierFor } from './renderer/quality';
 import { createStage } from './scene/stage';
 import { vividness } from './scene/vividness';
 import { parseSunPin } from './sim/dayCycle';
@@ -77,16 +78,20 @@ const fishCast =
     ? (await import('./fish/standIns')).withStandIns(made)
     : { cast: modelled(SPECIES), fish: made };
 
-/** Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars. */
-function resize(): void {
+const maxTexture = maxTextureSize(renderer);
+/**
+ * Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars.
+ * Returns the supersampling the device can have of the `asked` for, or null for a window of no size.
+ */
+function sizeCanvas(mode: ScaleMode, asked: number): number | null {
   const { width, height } = fitFrame(window.innerWidth, window.innerHeight);
   // A window can be of no size for a moment; a canvas of that size fails on the GPU.
-  if (width < 1 || height < 1) return;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  if (width < 1 || height < 1) return null;
+  const { pixelRatio, supersample } = pictureSizes(width, height, window.devicePixelRatio, mode, asked, maxTexture);
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(width, height);
+  return supersample;
 }
-resize();
-window.addEventListener('resize', resize);
 
 /** `?t=<seconds>` freezes the picture at that simulation time, for reproducible screenshots. */
 const frozenParam = params.get('t');
@@ -125,7 +130,8 @@ const stage = createStage({
   isWebGPU,
   message,
   models: { ...fishCast, leaves: leaves!, gravel, volcano, chest, ruin, tiki, reef, snail, batstar },
-  quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
+  quality: (ultra) =>
+    limitQuality(getQuality(tierFor(ultra ? 'ultra' : 'quality', params.get('quality'), isWebGPU)), maxTexture),
   view: parseView(params.get('view')),
   settings,
   sunPin,
@@ -134,11 +140,16 @@ const stage = createStage({
   frozenAt: frozen ? frozenAt : null,
   scalePin: parseScale(params.get('scale')),
   mode: parseMode(params.get('mode'), rememberedMode()),
-  onScreenChange: resize,
+  sizeCanvas,
   pointerAt,
 });
-// A resized canvas is blank.
-window.addEventListener('resize', stage.redraw);
+/** A device that is lost draws no more; the next visit must not ask the same of it. */
+const deviceLost = renderer.onDeviceLost.bind(renderer);
+renderer.onDeviceLost = (info) => {
+  deviceLost(info);
+  if (stage.mode() === 'ultra') rememberMode('quality');
+  message.show('The graphics device stopped. Reload to carry on.');
+};
 await stage.start().catch((error: unknown) => fail(error));
 
 // Frozen and inspected pictures stay clean for screenshots, unless `?debug` asks for the controls, open.
@@ -157,9 +168,11 @@ if (debug || (!frozen && !inspect)) {
         stage.redraw();
       },
       mode: stage.mode,
-      setMode(mode) {
-        stage.setMode(mode);
-        rememberMode(mode);
+      async setMode(mode) {
+        // Only what could be had is remembered.
+        const inForce = await stage.setMode(mode);
+        rememberMode(inForce);
+        return inForce;
       },
       refresh: stage.refresh,
       scale: stage.scale,
