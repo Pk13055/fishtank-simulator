@@ -1,7 +1,7 @@
 import type * as THREE from 'three/webgpu';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
-import { SPECIES, type SpeciesName } from './fish/species';
+import { modelled, SPECIES, type SpeciesName } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
 import { parseView } from './renderer/pipeline';
@@ -48,10 +48,10 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
   });
 }
 const fish = async (name: SpeciesName) =>
-  [name, await loading(SPECIES[name].asset, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
+  [name, await loading(SPECIES[name].asset!, (onProgress) => loadFishModel(assets, SPECIES[name], onProgress))] as const;
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
 const [fishModels, gravel, volcano, chest, ruin, tiki, reef] = await Promise.all([
-  Promise.all((Object.keys(SPECIES) as SpeciesName[]).map(fish)),
+  Promise.all((Object.keys(modelled(SPECIES)) as SpeciesName[]).map(fish)),
   scenery('gravel'),
   scenery('volcano'),
   scenery('chest'),
@@ -85,7 +85,7 @@ const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
 /** `?inspect=<species>` shows that model alone, in place of the tank. */
 const inspected = params.get('inspect');
-const inspect = inspected !== null && Object.hasOwn(SPECIES, inspected) ? inspected : null;
+const inspect = inspected !== null && Object.hasOwn(modelled(SPECIES), inspected) ? inspected : null;
 const stage = createStage({
   canvas,
   renderer,

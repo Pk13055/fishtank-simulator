@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { rosterOf, SPECIES, type Species } from '../src/fish/species';
+import { modelled, rosterOf, SPECIES, type Species } from '../src/fish/species';
 
 test('the roster lists every fish of the table, species by species', () => {
   const big = { ...SPECIES.angelfish, count: 1 } satisfies Species;
@@ -14,5 +14,10 @@ test('the roster lists every fish of the table, species by species', () => {
 });
 
 test('the shipped tank has one angelfish and one coralfish', () => {
-  expect(rosterOf(SPECIES).specs).toEqual([SPECIES.angelfish.spec, SPECIES.coralfish.spec]);
+  expect(rosterOf(modelled(SPECIES)).specs).toEqual([SPECIES.angelfish.spec, SPECIES.coralfish.spec]);
+});
+
+test('the table holds the whole cast, ready for their models', () => {
+  const counts = Object.fromEntries(Object.entries(SPECIES).map(([name, { count }]) => [name, count]));
+  expect(counts).toEqual({ angelfish: 1, coralfish: 1, cardinalfish: 10, fusilier: 2, puffer: 1, wrasse: 1, lionfish: 1 });
 });

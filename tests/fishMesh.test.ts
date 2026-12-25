@@ -26,7 +26,9 @@ function model(): THREE.Group {
   return group;
 }
 
-const state = (x: number, y: number, z: number): FishState => ({ x, y, z, yaw: 0, pitch: 0, speed: 0, swimPhase: 0, bend: 0 });
+const state = (x: number, y: number, z: number): FishState => ({
+  x, y, z, yaw: 0, pitch: 0, speed: 0, swimPhase: 0, bend: 0, beat: 1, finPhase: 0, stroke: 1, brake: 0, scale: 1,
+});
 const water = () => createWaterTint(tankDims(130));
 const build = (count: number, first = 0) => createFishMesh(model(), SPECIES.coralfish, count, water(), first);
 const parts = (mesh: ReturnType<typeof build>) =>

@@ -6,7 +6,7 @@ import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
-import { rosterOf, SPECIES } from '../fish/species';
+import { modelled, rosterOf, SPECIES } from '../fish/species';
 import type { SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
@@ -155,7 +155,7 @@ export function createTankScene(ctx: {
   const waterTint = createWaterTint(d);
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
-  const roster = rosterOf(SPECIES);
+  const roster = rosterOf(modelled(SPECIES));
   const fish = roster.schools.map(({ name, first }) =>
     createFishMesh(ctx.models.fish[name], SPECIES[name], SPECIES[name].count, waterTint, first));
   const fishObjects = fish.map(({ object }) => object);

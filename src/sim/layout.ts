@@ -1,3 +1,4 @@
+import type { Interest } from './fishMotion';
 import type { TankSize } from './settings';
 import { tankDims, tankScale, type TankDims } from './tank';
 
@@ -263,6 +264,26 @@ export function reefObstacles(pieces: readonly ReefPiece[], rocks: readonly Reef
   return [
     ...rocks.map((r) => ({ ...r, height: groundHeight(r.x, r.z, d) + r.height })),
     ...pieces.map((p) => ({ ...p, height: groundHeight(p.x, p.z, d) + p.lift + p.height })),
+  ];
+}
+
+/** How far up a thing, as a share of its height, a fish looks at it. */
+const LOOK_HEIGHT = 0.65;
+
+/** What a visiting fish may come to look at: the corals, the gold in the chest and the lava in the vent. */
+export function pointsOfInterest(size: TankSize): Interest[] {
+  const d = tankDims(size);
+  const chest = layoutDecor(size).find((p) => p.id === 'chest')!;
+  const vent = bubbleSources(size).find((source) => source.rhythm === 'vent')!;
+  return [
+    ...layoutReef(size).map((p): Interest => ({
+      kind: 'coral',
+      x: p.x,
+      y: groundHeight(p.x, p.z, d) + p.lift + p.height * LOOK_HEIGHT,
+      z: p.z,
+    })),
+    { kind: 'gold', x: chest.x, y: groundHeight(chest.x, chest.z, d) + chest.height * LOOK_HEIGHT, z: chest.z },
+    { kind: 'lava', x: vent.x, y: vent.y, z: vent.z },
   ];
 }
 
