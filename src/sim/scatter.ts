@@ -28,7 +28,7 @@ export type Stone = {
 };
 
 /** Pebbles and loose stones in the 130 cm tank at full quality. */
-const PEBBLES = 3900;
+const PEBBLES = 3600;
 const STONES = 120;
 const PEBBLE_SEED = 5;
 const STONE_SEED = 7;

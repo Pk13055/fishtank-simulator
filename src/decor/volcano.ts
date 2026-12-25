@@ -101,7 +101,9 @@ export function createVolcano(part: ScannedPart): Volcano {
   const flow = vec3(0, 0, time.mul(0.012));
   const torn = smoothstep(0.3, 0, abs(mx_noise_float(at.mul(17).add(flow))));
   const patches = mx_noise_float(at.mul(8).sub(flow.mul(2.5)));
-  const molten = pool.mul(pool).mul(torn.mul(0.4).add(patches.mul(0.25)).add(0.72));
+  // The pool's edge is torn too: taken straight from the vertices it would follow the mesh's triangles.
+  const ragged = smoothstep(0.12, 0.95, pool.add(mx_noise_float(at.mul(38)).mul(0.45)).add(mx_noise_float(at.mul(90)).mul(0.18))).mul(pool.min(0.25).mul(4));
+  const molten = ragged.mul(ragged).mul(torn.mul(0.4).add(patches.mul(0.25)).add(0.72));
   const heat = max(molten, cracks);
   // One fade: black, deep red, orange, and a small yellow core.
   const red = mix(vec3(0), vec3(0.22, 0.006, 0), smoothstep(0.04, 0.3, heat));
@@ -116,7 +118,7 @@ export function createVolcano(part: ScannedPart): Volcano {
   // The lava's light on the rock shows the rock: it is tinted by its colour.
   // The crater's walls are smooth where the mesh is light, so their pits come from the noise alone.
   const rough = pores.mul(0.75).add(mx_noise_float(at.mul(31)).mul(0.6)).add(0.35).max(0.12);
-  const bounce = vec3(1, 0.2, 0.015).mul(baked.y.pow(1.3)).mul(rock.add(0.025)).mul(rough).mul(2.2);
+  const bounce = vec3(1, 0.2, 0.015).mul(baked.y.pow(1.3)).mul(rock.add(0.025)).mul(rough).mul(1.6);
   material.emissiveNode = lava.add(bounce).mul(strength);
 
   const hazeMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
