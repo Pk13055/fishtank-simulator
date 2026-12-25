@@ -6,6 +6,7 @@ import {
   scaleSteps,
   type ScaleMode,
 } from '../src/renderer/dynamicScale';
+import { createRng } from '../src/sim/rng';
 import { createRefreshMeter, createRefreshReader, snapRefresh } from '../src/renderer/refreshRate';
 import { SCALE_STEPS, getQuality } from '../src/renderer/quality';
 
@@ -36,6 +37,74 @@ function run(controller: Controller, seconds: number, hz: number, frameMs: (scal
 
 /** A machine bound by pixels: `full` ms at scale 1, of which `fixed` ms do not shrink. */
 const pixels = (full: number, fixed = 4) => (scale: number) => fixed + (full - fixed) * scale * scale;
+
+/** How long a run is at each scale, as a mean, and how often the scale changed, over `seconds`. */
+function held(controller: Controller, seconds: number, hz: number, frameMs: (scale: number) => number) {
+  let weighted = 0, time = 0;
+  const { changes } = run(controller, seconds, hz, (scale) => {
+    const ms = frameMs(scale);
+    const took = vsynced(ms, hz);
+    weighted += scale * took;
+    time += took;
+    return ms;
+  });
+  return { scale: weighted / time, changes: changes.length };
+}
+
+/** A machine that takes `frameMs`, and of whose frames a `share` misses a refresh whatever the scale. */
+function noisy(share: number, frameMs: (scale: number) => number, hz = 60, seed = 7) {
+  const random = createRng(seed);
+  return (scale: number) => (random() < share ? vsynced(frameMs(scale), hz) + 1000 / hz : frameMs(scale));
+}
+
+describe('late frames that no scale helps with: the picture is not given up for nothing', () => {
+  it.each(['quality', 'performance'] as const)('%s mode, one frame in twenty late on a machine that keeps up', (mode) => {
+    for (const seed of [1, 2, 3, 4]) {
+      const controller = make(mode, 60);
+      const ten = held(controller, 600, 60, noisy(0.05, () => 12, 60, seed));
+      expect(ten.scale).toBeGreaterThan(0.95);
+      // A few tries of a step down in ten minutes, each taken back after some seconds.
+      expect(ten.changes).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it.each(['quality', 'performance'] as const)('%s mode, one in eight late: stays near full, and seldom moves', (mode) => {
+    for (const seed of [1, 2, 3]) {
+      const controller = make(mode, 60);
+      const ten = held(controller, 600, 60, noisy(0.12, () => 12, 60, seed));
+      expect(ten.scale).toBeGreaterThan(0.85);
+      expect(ten.changes).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it('still finds the scale that pixels ask for, under the same noise', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const controller = make('quality', 60);
+      const machine = noisy(0.05, pixels(26), 60, seed);
+      held(controller, 30, 60, machine);
+      const later = held(controller, 600, 60, machine);
+      expect(later.scale).toBeGreaterThan(0.65);
+      expect(later.scale).toBeLessThan(0.75);
+      expect(later.changes).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it('a step down that does not help is taken back', () => {
+    // Full scale: every ninth frame late, and as many at any other.
+    let count = 0;
+    const controller = make('quality', 60);
+    const machine = () => (++count % 7 === 0 ? 20 : 12);
+    held(controller, 60, 60, machine);
+    expect(held(controller, 300, 60, machine).scale).toBeGreaterThan(0.95);
+  });
+
+  it('comes back up from a burst of load elsewhere, though frames are late now and then after it', () => {
+    const controller = make('performance', 60);
+    held(controller, 5, 60, () => 40);
+    expect(held(controller, 120, 60, noisy(0.05, () => 12)).changes).toBeLessThanOrEqual(10);
+    expect(controller.scale).toBe(1);
+  });
+});
 
 describe('the settings', () => {
   it('reads ?scale=, within a quarter and full', () => {
