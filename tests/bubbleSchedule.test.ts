@@ -159,3 +159,16 @@ test.each(SIZES)('in the %i cm tank a column’s pool holds every bubble in flig
     if (column.source.rhythm === 'vent') expect(most).toBeLessThan(column.bubbles.length / 5);
   }
 });
+
+test('a follower started late tells of what arrives from then on, as one from the start does', () => {
+  const columns = bubbleSchedule(tankDims(130), bubbleSources(130));
+  const heard = (from: number | undefined) => {
+    const dues: number[] = [];
+    const follow = createArrivals(columns, 0.003, (_bubble, _column, number, due) => dues.push(number * 1e6 + due), from);
+    for (let time = from ?? 0; time <= 1000; time += 0.5) follow(time);
+    return dues;
+  };
+  const late = heard(900);
+  expect(late.length).toBeGreaterThan(0);
+  expect(late).toEqual(heard(undefined).filter((due) => due % 1e6 > 900));
+});

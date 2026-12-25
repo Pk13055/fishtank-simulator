@@ -104,6 +104,8 @@ export function createRipples(
   d: TankDims,
   resolution: number,
   sources: readonly BubbleSource[],
+  /** The age in seconds it starts at: the bubbles whose pushes it takes are that old already. */
+  startAt = 0,
 ): Ripples {
   const options = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false };
   // Red is the height now, green the height one pass ago. Blue and alpha are the same for a second sheet that
@@ -220,8 +222,8 @@ export function createRipples(
   simulate(2, 0);
 
   const random = createRng(RIPPLE_SEED);
-  let time = 0;
-  let nextDrop = 0;
+  let time = startAt;
+  let nextDrop = startAt;
   let dropCount = 0;
   /** Share of a bump's height reached after `share` of its steps: eased in and out. */
   const risen = (share: number) => share * share * (3 - 2 * share);
@@ -241,7 +243,7 @@ export function createRipples(
     push.height = PUSH_HEIGHT * (bubble.radius / 0.008) ** 2;
     push.steps = big ? BIG_PUSH_STEPS : PUSH_STEPS;
     push.stepsDone = 0;
-  });
+  }, startAt);
 
   /** The sheet at world (x, z), moved by whole texels. */
   const sampleAt = (xz: THREE.Node<'vec2'>, x: number, y: number, level: number | undefined) => {

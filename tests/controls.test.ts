@@ -267,6 +267,15 @@ describe('the options', () => {
     expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('quality');
   });
 
+  it('shows the mode in force when the picture changes on its own', () => {
+    let mode: PictureMode = 'ultra';
+    setUp({ mode: () => mode, setMode: vi.fn() }, { open: true });
+    mode = 'quality';
+    byClass('fc-toggle').fire('click');
+    byClass('fc-toggle').fire('click');
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('quality');
+  });
+
   it('shows the Picture switch and its figures only when they are given', () => {
     const bare = setUp({}, { open: true });
     expect(radio('quality')).toBeUndefined();

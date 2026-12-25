@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { createSwitcher } from '../src/scene/switcher';
 import type { TankSize } from '../src/sim/settings';
 
@@ -148,4 +148,62 @@ test('the wanted size is the last asked for, and that shown again as soon as a b
   await expect(failed).rejects.toThrow('no tank');
   // Already at the fade in, so that asking for the failed size then asks anew.
   expect(wanted).toEqual([130, 130]);
+});
+
+describe('the picture is told which tank is shown, before it fades in', () => {
+  /** A switcher of tanks named by their keys, with builds that wait, and a log of `use` and the fades. */
+  function watched() {
+    const log: string[] = [];
+    const builds: { key: string; succeed(): void; fail(): void }[] = [];
+    const switcher = createSwitcher(
+      (key: string) =>
+        new Promise<{ key: string; dispose(): void }>((resolve, reject) => {
+          builds.push({ key, succeed: () => resolve({ key, dispose() {} }), fail: () => reject(new Error(key)) });
+        }),
+      async (to) => {
+        log.push(`fade ${to}`);
+      },
+      (tank) => log.push(`use ${tank.key}`),
+    );
+    const settle = () => new Promise((done) => setTimeout(done));
+    const finish = async (how: 'succeed' | 'fail') => {
+      await settle();
+      builds.at(-1)![how]();
+      await settle();
+    };
+    const show = async (key: string) => {
+      const shown = switcher.request(key);
+      await finish('succeed');
+      await shown;
+      log.length = 0;
+    };
+    return { switcher, log, finish, show };
+  }
+
+  it('the new one after a build', async () => {
+    const { switcher, log, finish, show } = watched();
+    await show('quality');
+    void switcher.request('ultra');
+    await finish('succeed');
+    expect(log).toEqual(['fade 0', 'use ultra', 'fade 1']);
+  });
+
+  it('the one that stayed when the choice was taken back during the build', async () => {
+    const { switcher, log, finish, show } = watched();
+    await show('quality');
+    void switcher.request('ultra');
+    await new Promise((done) => setTimeout(done));
+    void switcher.request('quality');
+    await finish('succeed');
+    expect(log).toEqual(['fade 0', 'use quality', 'fade 1']);
+  });
+
+  it('the one that stayed when the build failed', async () => {
+    const { switcher, log, finish, show } = watched();
+    await show('quality');
+    const request = switcher.request('ultra');
+    request.catch(() => {});
+    await finish('fail');
+    expect(log).toEqual(['fade 0', 'use quality', 'fade 1']);
+  });
 });
