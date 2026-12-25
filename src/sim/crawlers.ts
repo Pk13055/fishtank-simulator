@@ -28,6 +28,8 @@ const SHELL_REACH = 0.28;
 /** Speeds in metres a second. After a fall it hurries until it has got where it was going. */
 const CRAWL_SPEED = 0.001;
 const HURRY_SPEED = 0.0014;
+/** Until it has climbed into sight, where mostly nobody sees it. */
+const CLIMB_SPEED = 0.0022;
 const GRAVEL_SPEED = 0.0028;
 const STAR_IDLE_SPEED = 0.0001;
 const STAR_MOVING_SPEED = 0.00017;
@@ -57,6 +59,11 @@ const SIDE_TREK = 2.5;
 /** A fall is to be seen two times in three, and counts as seen with this share of its way in view. */
 const SEEN_SHARE_WANTED = 2 / 3;
 const SEEN_FROM = 0.6;
+/** The landing places a fall's plan tries: how far out from the pane and along it, metres in the 130 cm tank. */
+const LANDING_OUT = [0.04, 0.025, 0.065, 0.095] as const;
+const LANDING_ALONG = [0, -0.025, 0.025, -0.06, 0.06] as const;
+/** Squares of the gravel the way to the glass is looked for from in one step, while the snail rights itself. */
+const WAY_SQUARES_PER_STEP = 96;
 /** The height on the back glass at which it can cross the tank over the volcano and the plants, in the 130 cm tank. */
 const CROSSING_HEIGHT = 0.37;
 /** How far off a new place to crawl to may be, along the glass and along the gravel, metres in the 130 cm tank. */
@@ -259,7 +266,8 @@ export function createCrawlers(
         starGoal.v = v;
         break;
       }
-    } else {
+    } else if (!nearSnail(starU, starV)) {
+      // While the snail is close it stays where it is.
       starU += (du / away) * speed * dt;
       starV += (dv / away) * speed * dt;
     }
@@ -285,10 +293,13 @@ export function createCrawlers(
 
   const reach = length / 2;
   /** Whether the star, its middle at (`atU`, `atV`) on the back pane, would be up against the snail. */
-  const nearSnail = (atU: number, atV: number) =>
-    snail.pane === 'back' && Math.hypot(atU - u, atV - v) < starReach + reach + 0.01 * scale;
+  const clearance = starReach + reach + 0.01 * scale;
+  const nearSnail = (atU: number, atV: number) => snail.pane === 'back' && Math.hypot(atU - u, atV - v) < clearance;
   const nearStar = (pane: PaneId, u: number, v: number) =>
-    pane === star.pane && Math.hypot(u - starU, v - starV) < starReach + reach + 0.01 * scale;
+    pane === star.pane && Math.hypot(u - starU, v - starV) < clearance;
+  /** Whether the star sits so low on this column that the snail would climb into it from the gravel. */
+  const underStar = (pane: PaneId, at: number) =>
+    pane === star.pane && Math.abs(at - starU) < clearance && starV - clearance < paneFoot(pane, at, reach) + 0.1 * scale;
   /** Where the snail may stop, in full sight, and where it may crawl on its way there. */
   const snailMay = (pane: PaneId, u: number, v: number) => allowed(pane, u, v, reach) && !nearStar(pane, u, v);
   const snailPasses = (pane: PaneId, u: number, v: number) =>
@@ -307,8 +318,11 @@ export function createCrawlers(
   let nextFall = startFalling ? 0 : between(FIRST_FALL);
   /** When the wait for a view of the fall ends, which is fixed as `nextFall` is. */
   let fallBy = startFalling ? 0 : Math.min(nextFall + FALL_WAIT, FIRST_FALL_BY);
-  /** When to look again whether a fall would be seen from here. */
+  /** When to look again whether a fall would be seen from here, and whether that is being planned. */
   let nextLook = 0;
+  let planning = false;
+  /** A fall asked for at once is planned in one step. */
+  let planAtOnce = startFalling;
   /** Whether it has got into sight since it came onto the glass, which starts the count to the next fall. */
   let sighted = true;
   /** Whether the next fall is to be seen, and whether this stay on the glass is a long one. */
@@ -465,37 +479,54 @@ export function createCrawlers(
   const inView = (x: number, y: number, z: number) =>
     Math.abs(x) <= sight.halfWidthAt(z) && !isHidden(sight, x, y + 0.006 * scale, z, 0.006 * scale);
 
+  /** The plan of a fall under way: from where, which landing place is next, and the best share seen so far. */
+  const plan = { pane: 'back' as PaneId, at: 0, v: 0, next: 0, best: -1 };
+
+  function startPlan(pane: PaneId, at: number, v: number): void {
+    plan.pane = pane;
+    plan.at = at;
+    plan.v = v;
+    plan.next = 0;
+    plan.best = -1;
+  }
+
   /**
-   * Plans a fall from (`u`, `v`) on a pane: tries a few landing places and takes the one to which the way down,
-   * and the place itself, are most in view and clear of everything. Returns the share seen, 1 for all of it, and
-   * keeps that place in `landing`. With less than all seen it is still the tumble that shows.
+   * Tries the next landing place of the plan, one a step, as trying them all at once would cost a frame: the one
+   * to which the way down, and the place itself, are most in view and clear of everything is kept in `landing`,
+   * with the share seen in `plan.best`, 1 for all of it. With less than all seen it is still the tumble that
+   * shows. Returns whether the plan is done.
    */
-  function planFall(pane: PaneId, at: number, v: number): number {
-    const { nx, nz, ux, uz, x: paneX, z: paneZ } = PANES[pane];
-    const fromX = paneX(d, at) + nx * centreHeight, fromZ = paneZ(d, at) + nz * centreHeight;
-    let best = -1;
-    for (const out of [0.04, 0.025, 0.065, 0.095]) {
-      for (const along of [0, -0.025, 0.025, -0.06, 0.06]) {
-        const x = clamp(fromX + (nx * out + ux * along) * scale, -halfWidth + shellReach, halfWidth - shellReach);
-        const z = clamp(fromZ + (nz * out + uz * along) * scale, -halfDepth + shellReach, halfDepth - shellReach);
-        const y = gravel(x, z) + shellReach;
-        let seen = 0;
-        for (let i = 0; i <= 10; i++) {
-          const t = i / 10;
-          const px = fromX + (x - fromX) * t, py = v + (y - v) * t, pz = fromZ + (z - fromZ) * t;
-          // Where it lands counts for more, as it lies there a while.
-          if (inView(px, py, pz) && !(i > 3 && bumped(px, py, pz, shellReach))) seen += i === 10 ? 4 : 1;
-        }
-        const share = seen / 14;
-        if (share <= best) continue;
-        best = share;
-        landing.x = x;
-        landing.z = z;
-        // Good enough: looking further would not show more.
-        if (share >= 0.85) return share;
-      }
+  function planNext(): boolean {
+    const { nx, nz, ux, uz, x: paneX, z: paneZ } = PANES[plan.pane];
+    const fromX = paneX(d, plan.at) + nx * centreHeight, fromZ = paneZ(d, plan.at) + nz * centreHeight;
+    const out = LANDING_OUT[Math.floor(plan.next / LANDING_ALONG.length)]!;
+    const along = LANDING_ALONG[plan.next % LANDING_ALONG.length]!;
+    plan.next++;
+    const x = clamp(fromX + (nx * out + ux * along) * scale, -halfWidth + shellReach, halfWidth - shellReach);
+    const z = clamp(fromZ + (nz * out + uz * along) * scale, -halfDepth + shellReach, halfDepth - shellReach);
+    const y = gravel(x, z) + shellReach;
+    let seen = 0;
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const px = fromX + (x - fromX) * t, py = plan.v + (y - plan.v) * t, pz = fromZ + (z - fromZ) * t;
+      // Where it lands counts for more, as it lies there a while.
+      if (inView(px, py, pz) && !(i > 3 && bumped(px, py, pz, shellReach))) seen += i === 10 ? 4 : 1;
     }
-    return best;
+    const share = seen / 14;
+    if (share > plan.best) {
+      plan.best = share;
+      landing.x = x;
+      landing.z = z;
+    }
+    // Good enough: looking further would not show more.
+    return plan.best >= 0.85 || plan.next === LANDING_OUT.length * LANDING_ALONG.length;
+  }
+
+  /** The whole plan at once, where no frame is waiting for it. Returns the share seen. */
+  function planFall(pane: PaneId, at: number, v: number): number {
+    startPlan(pane, at, v);
+    while (!planNext());
+    return plan.best;
   }
 
   /** How high the snail has to climb at `at` to be seen, or null if there is no free glass to climb there. */
@@ -565,7 +596,8 @@ export function createCrawlers(
     wantSeen = rng() < SEEN_SHARE_WANTED;
     if (++bound.falls > 3 && Math.abs(bound.x - snail.x) < 0.2 * scale) chooseBound();
     else if (bound.falls > 12) chooseBound();
-    floorWays.from(snail.x, snail.z);
+    // All found by now; this only finishes it off should the steps have been long ones.
+    floorWays.spread(Infinity);
     // The side panes' glass is a longer walk from the back's, either way.
     const near = FAR_ON_GRAVEL * scale * (fallFrom !== 'back' && bound.pane !== fallFrom ? SIDE_TREK : 1);
     // A column from which a fall is seen is only insisted on if there is one no farther from where it is bound.
@@ -580,7 +612,7 @@ export function createCrawlers(
     if (bound.pane !== 'back') {
       for (let i = 0; i < columns.length; i++) {
         const column = columns[(i + bound.falls * 3) % columns.length]!;
-        if (column.pane !== bound.pane) continue;
+        if (column.pane !== bound.pane || underStar(column.pane, column.u)) continue;
         footOfGlass(column.pane, column.u, waypoint);
         if (floorWays.cost(waypoint.x, waypoint.z) > SIDE_TREK * near) continue;
         goTo(column);
@@ -609,6 +641,7 @@ export function createCrawlers(
     let nearest = columns[0];
     let best = Infinity;
     for (let i = 0; i < columns.length; i++) {
+      if (underStar(columns[i]!.pane, columns[i]!.u)) continue;
       footOfGlass(columns[i]!.pane, columns[i]!.u, waypoint);
       const cost = floorWays.cost(waypoint.x, waypoint.z);
       if (cost >= best) continue;
@@ -619,7 +652,7 @@ export function createCrawlers(
   }
 
   function fits(column: (typeof columns)[number], byWindow: boolean, near: number): boolean {
-    if (wantSeenColumn && !column.seen) return false;
+    if (underStar(column.pane, column.u) || (wantSeenColumn && !column.seen)) return false;
     if (column.up > SHORT_CLIMB * scale && Math.abs(bound.x - snail.x) <= 0.3 * scale) return false;
     if (byWindow && (column.pane !== 'back' || column.u < window.left - 0.1 * scale || column.u > window.right + 0.1 * scale)) {
       return false;
@@ -720,6 +753,10 @@ export function createCrawlers(
       const floor = paneFoot(pane, u, reach);
       // Up from the foot of the glass, where it would neither be seen nor have far to fall.
       if (v < floor + 0.1 * scale || !snailPasses(pane, u, v)) turn = turnRate + clamp(angleTo(heading, Math.PI / 2), -0.1, 0.1);
+      // Up against the star: away from it, to the side or over it, never down into the gravel.
+      if (nearStar(pane, u, v)) {
+        turn = clamp(angleTo(heading, Math.atan2(Math.max(0, v - starV), u - starU)), -0.3, 0.3);
+      }
       let blocked = false;
       if (snailPasses(pane, u, v) && !clearAhead(pane, heading)) {
         // Turns along the corner, or past what is in the way: the nearest heading that is free.
@@ -733,7 +770,8 @@ export function createCrawlers(
       }
       heading += turn * dt;
       // It goes in little surges, one with each wave of its foot.
-      const speed = (hurrying ? HURRY_SPEED : CRAWL_SPEED) * scale * (blocked ? 0.3 : 1) *
+      const pace = !sighted ? CLIMB_SPEED : hurrying ? HURRY_SPEED : CRAWL_SPEED;
+      const speed = pace * scale * (blocked ? 0.3 : 1) *
         (1 + 0.15 * Math.sin(snail.footPhase * Math.PI * 2));
       const nextU = u + Math.cos(heading) * speed * dt, nextV = v + Math.sin(heading) * speed * dt;
       // From a place that is not free, as at the foot, any way out is taken.
@@ -761,12 +799,21 @@ export function createCrawlers(
         fallBy = nextFall + FALL_WAIT;
       }
     }
-    if (time < nextFall || time < nextLook) return;
-    nextLook = time + 0.5;
     // It holds on until it would be seen to fall, if it is to be, but not for ever.
     const overdue = time >= fallBy;
-    if (!overdue && !high) return;
-    if (planFall(pane, u, v) < SEEN_FROM && wantSeen && !overdue) return;
+    if (!planning) {
+      if (time < nextFall || time < nextLook) return;
+      nextLook = time + 0.5;
+      if (!overdue && !high) return;
+      startPlan(pane, u, v);
+      planning = true;
+    }
+    let done = planNext();
+    while (planAtOnce && !done) done = planNext();
+    if (!done) return;
+    planning = false;
+    planAtOnce = false;
+    if (plan.best < SEEN_FROM && wantSeen && !overdue) return;
     fallFrom = pane;
     rollSign = rng() < 0.5 ? -1 : 1;
     enter('slip');
@@ -909,10 +956,14 @@ export function createCrawlers(
     keepInside();
     centre.y = support(centre.x, centre.z);
     soleFromCentre();
-    if (since >= EMERGE_SECONDS) enter('right');
+    if (since >= EMERGE_SECONDS) {
+      floorWays.from(centre.x, centre.z);
+      enter('right');
+    }
   }
 
   function stepRight(dt: number): void {
+    floorWays.spread(WAY_SQUARES_PER_STEP);
     const t = Math.min(1, since / RIGHT_SECONDS);
     let i = 1;
     while (i < RIGHTING.length - 1 && RIGHTING[i]![0] < t) i++;

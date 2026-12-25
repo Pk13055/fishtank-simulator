@@ -4,8 +4,10 @@
 export type FloorGrid = {
   /** Metres along each side of a square. */
   cell: number;
-  /** Finds the ways from (`x`, `z`) to everywhere. */
+  /** Starts finding the ways from (`x`, `z`) to everywhere; `spread` does the work. */
   from(x: number, z: number): void;
+  /** Looks on from at most `squares` more squares. The ways are all found once none are left to look at. */
+  spread(squares: number): void;
   /** How long the way to (`x`, `z`) is, in metres, with each square weighted by its cost. */
   cost(x: number, z: number): number;
   /** Lays the way to (`x`, `z`) out as points to pass, and returns how many there are. */
@@ -73,7 +75,9 @@ export function createFloorGrid(width: number, depth: number, cell: number, cost
       before[start] = -1;
       size = 0;
       put(start, 0);
-      while (size > 0) {
+    },
+    spread(squares) {
+      for (let looked = 0; looked < squares && size > 0; looked++) {
         const at = heapCells[0]!, key = heapKeys[0]!;
         takeFirst();
         if (key > best[at]!) continue;

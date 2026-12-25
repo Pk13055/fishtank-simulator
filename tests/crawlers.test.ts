@@ -76,8 +76,8 @@ describe('the snail', () => {
       const off = (snail.x - pane.x(d, 0)) * pane.nx + (snail.z - pane.z(d, 0)) * pane.nz;
       expect(Math.abs(off)).toBeLessThan(1e-6);
     });
-    // Hurrying after a fall, at the top of a surge.
-    expect(fastest).toBeLessThan(0.0017);
+    // Climbing into sight after a fall, at the top of a surge.
+    expect(fastest).toBeLessThan(0.0026);
     expect(travelled).toBeGreaterThan(0.15);
   });
 
