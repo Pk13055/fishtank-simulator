@@ -11,7 +11,7 @@ import { vividness } from './scene/vividness';
 import { parseSunPin } from './sim/dayCycle';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
-import { createDebugPanel } from './ui/debugPanel';
+import { createControls } from './ui/controls';
 import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
 import { demoPointer, trackPointer } from './ui/pointer';
@@ -104,16 +104,22 @@ const stage = createStage({
 window.addEventListener('resize', stage.redraw);
 await stage.start().catch((error: unknown) => fail(error));
 
-if (params.has('debug') && !inspect) {
-  createDebugPanel(settings, stage.changeSettings, {
-    size: stage.size,
-    sunSeconds: stage.sunSeconds,
-    sunPin,
-    setSunPin: stage.setSunPin,
-    vividness: vividness.value,
-    setVividness(value) {
-      vividness.value = value;
-      stage.redraw();
+// Frozen and inspected pictures stay clean for screenshots, unless `?debug` asks for the controls, open.
+const debug = params.has('debug');
+if (debug || (!frozen && !inspect)) {
+  createControls(
+    settings,
+    stage.changeSettings,
+    {
+      sunSeconds: stage.sunSeconds,
+      sunPin,
+      setSunPin: stage.setSunPin,
+      vividness: vividness.value,
+      setVividness(value) {
+        vividness.value = value;
+        stage.redraw();
+      },
     },
-  });
+    { open: debug },
+  );
 }
