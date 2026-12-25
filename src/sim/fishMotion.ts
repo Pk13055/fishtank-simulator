@@ -2,6 +2,7 @@
 // `fishDrives.ts` turns those into what a fish wants of each step, this moves it toward that, and
 // `fishSteering.ts` says where the water lets it go.
 import { createCursor, type Sight } from './cursor';
+import { clamp } from './fishMath';
 import { createReactions, type CursorManner } from './fishCursor';
 import { createDrives, createIntent, type Intent } from './fishDrives';
 import { createWater, HARD_GAP, MAX_PITCH } from './fishSteering';
@@ -306,7 +307,8 @@ export function createFishSim(
       const way = wish.steer ? water.freeDistance(k, yaw, pitch, 0) : length;
       intent.shutSeconds = way < length * SHUT_IN && Math.abs(f.speed) < 0.004 ? intent.shutSeconds + dt : 0;
       if (intent.shutSeconds > SHUT_SECONDS) intent.lifting = true;
-      else if (way > length) intent.lifting = false;
+      // Not steering, `way` is `length`: it is not looking for a way out.
+      else if (way >= length) intent.lifting = false;
       if (intent.lifting) {
         wish.driftX = wish.driftZ = 0;
         wish.driftY = LIFT;
@@ -402,10 +404,6 @@ export function createFishSim(
       }
     },
   };
-}
-
-function clamp(value: number, limit: number): number {
-  return Math.min(limit, Math.max(-limit, value));
 }
 
 function copyState(from: FishState, to: FishState): void {

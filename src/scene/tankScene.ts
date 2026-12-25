@@ -210,7 +210,8 @@ export function createTankScene(ctx: {
     ruins: decor.filter((p) => p.id === 'ruin'),
     patches: layoutRubble(),
   });
-  const obstacles = [...fishObstacles(decor), ...reefObstacles(reefPieces, reefRocks, d)];
+  const reefSolids = reefObstacles(reefPieces, reefRocks, d);
+  const obstacles = [...fishObstacles(decor), ...reefSolids];
 
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
@@ -227,7 +228,6 @@ export function createTankScene(ctx: {
   const backWindow = createBackWindow(ctx.renderer, d, waterTint);
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const contents = new THREE.Group();
-  const reefSolids = reefObstacles(reefPieces, reefRocks, d);
   const crawlerMesh = createCrawlerMesh(ctx.models, d, waterTint);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   const props = createProps(d, decor, propParts);

@@ -3,6 +3,7 @@
 // and with no cursor it changes nothing at all.
 import type { CursorState } from './cursor';
 import type { Wish } from './fishDrives';
+import { clamp } from './fishMath';
 import type { FishSpec, FishState } from './fishMotion';
 import type { Water } from './fishSteering';
 import type { Vec3 } from './tank';
@@ -52,7 +53,6 @@ const REST_FORWARD = 0.05;
 /** Depth (metres in front of mid-depth) at which a curious fish comes to rest by the cursor. */
 const REST_DEPTH = 0.06;
 
-const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 /** A number in [0, 1) that is fish `k`'s own, for its delay and boldness: no two react in the same instant. */
 const own = (k: number, trait: number) => {
