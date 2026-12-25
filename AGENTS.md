@@ -184,6 +184,7 @@ Three tiers, `low`, `high`, `ultra`, selected by `?quality=`. Default is `high`.
 | Scene supersampling, resolved down by TAAU | 1 | 1 | 1.5 |
 | Caustics texture | 1024² | 1024² | 2048² |
 | Anisotropy of model and leaf textures | as loaded | as loaded | 16 |
+| Anisotropy of the floor's textures | 8 | 8 | 16 |
 
 Every effect reads its settings from one `quality.ts`. No effect hard-codes a resolution or sample count. The WebGL 2 backend starts at `low`.
 
