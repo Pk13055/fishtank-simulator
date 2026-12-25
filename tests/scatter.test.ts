@@ -24,12 +24,21 @@ test.each(SIZES)('the loose stones of the %i cm tank lie in the gravel, low and 
 test.each(SIZES)('more loose stones lie in the front half of the %i cm tank than in the back', (size) => {
   const stones = scatterStones(tankDims(size), layoutDecor(size));
   const front = stones.filter((s) => s.z > 0).length;
-  expect(front).toBeGreaterThan(1.3 * (stones.length - front));
+  expect(front).toBeGreaterThan(1.15 * (stones.length - front));
 });
 
 test('the stones are the same every time, and fewer in a smaller tank', () => {
   const large = scatterStones(tankDims(130), layoutDecor(130));
   expect(scatterStones(tankDims(130), layoutDecor(130))).toEqual(large);
   expect(scatterStones(tankDims(60), layoutDecor(60)).length).toBeLessThan(large.length);
-  expect(large.length).toBeLessThanOrEqual(270);
+  expect(large.length).toBeLessThanOrEqual(140);
+});
+
+test.each(SIZES)('some stones gather at the feet of the plants of the %i cm tank', (size) => {
+  const placements = layoutDecor(size);
+  const plants = placements.filter((p) => p.id === 'plant');
+  const atFeet = scatterStones(tankDims(size), placements).filter((s) =>
+    plants.some((p) => Math.hypot(s.x - p.x, s.z - p.z) < p.radius),
+  );
+  expect(atFeet.length).toBeGreaterThanOrEqual(plants.length);
 });

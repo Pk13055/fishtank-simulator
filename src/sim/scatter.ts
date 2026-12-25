@@ -1,4 +1,4 @@
-// Where the loose stones and rubble lie on the gravel: more toward the front, and gathered around the decor.
+// Where the loose stones and rubble lie on the gravel: more toward the front, and gathered around decor and plants.
 import { groundHeight, type Placement } from './layout';
 import { createRng } from './rng';
 import { tankDims, tankScale, type TankDims } from './tank';
@@ -13,10 +13,11 @@ export const STONE_SHAPES = 3;
 export type Stone = { shape: number; x: number; y: number; z: number; width: number; yaw: number; tip: number; tone: number };
 
 /** Stones in the 130 cm tank; a smaller tank, seen from closer, has more of them for its floor. */
-const STONES = 270;
+const STONES = 140;
 const SEED = 7;
-/** Share of the stones that gather at the foot of a piece of decor. */
+/** Shares of the stones that gather at the foot of a piece of decor, and about the stems of a plant. */
 const AT_DECOR = 0.22;
+const AT_PLANTS = 0.18;
 const SMALLEST = 0.005;
 const LARGEST = 0.024;
 
@@ -25,6 +26,7 @@ export function scatterStones(d: TankDims, placements: readonly Placement[]): St
   const large = tankDims(130);
   const count = Math.round(STONES * Math.sqrt((d.width * d.depth) / (large.width * large.depth)));
   const decor = placements.filter((p) => p.id !== 'plant');
+  const plants = placements.filter((p) => p.id === 'plant');
   // Seen from closer, rubble looks larger, so a small tank's largest pieces are smaller.
   const largest = LARGEST * Math.sqrt(tankScale(d));
   return Array.from({ length: count }, () => {
@@ -33,11 +35,15 @@ export function scatterStones(d: TankDims, placements: readonly Placement[]): St
     const halfWidth = d.width / 2 - width / 2;
     const halfDepth = d.depth / 2 - width / 2;
     let x = (random() * 2 - 1) * halfWidth;
-    let z = halfDepth - random() ** 2.2 * halfDepth * 2;
-    if (random() < AT_DECOR) {
-      const piece = decor[Math.floor(random() * decor.length)]!;
+    let z = halfDepth - random() ** 2.6 * halfDepth * 2;
+    const gathers = random();
+    if (gathers < AT_DECOR + AT_PLANTS) {
+      const atDecor = gathers < AT_DECOR;
+      const pieces = atDecor ? decor : plants;
+      const piece = pieces[Math.floor(random() * pieces.length)]!;
       const angle = random() * Math.PI * 2;
-      const out = piece.radius * (0.75 + 0.45 * random());
+      // Ringing the foot of a piece of decor; anywhere over a clump's squarely ending stems.
+      const out = piece.radius * (atDecor ? 0.75 + 0.45 * random() : 0.8 * Math.sqrt(random()));
       x = Math.min(halfWidth, Math.max(-halfWidth, piece.x + Math.cos(angle) * out));
       z = Math.min(halfDepth, Math.max(-halfDepth, piece.z + Math.sin(angle) * out));
     }

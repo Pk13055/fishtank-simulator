@@ -84,7 +84,8 @@ def rubble_layer(source):
     folder = os.path.join(source, "coral_ground_02")
     name = "coral_ground_02"
     base = pale_base_colour(os.path.join(folder, f"{name}_diff_2k.jpg"), 0.7)
-    normal = textures.renormalise(textures.load(os.path.join(folder, f"{name}_nor_gl_2k.jpg"), SIZE))
+    # Only patches of it show, so its maps are half the pebbles' size.
+    normal = textures.renormalise(textures.load(os.path.join(folder, f"{name}_nor_gl_2k.jpg"), DATA_SIZE))
     return textures.square(
         "gravel_rubble",
         textures.image("gravel_rubble_basecolor", base, colour=True),
