@@ -11,6 +11,7 @@ import { parseSunPin } from './sim/dayCycle';
 import { parseSettings } from './sim/settings';
 import { fitFrame } from './sim/tank';
 import { createDebugPanel } from './ui/debugPanel';
+import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
 import { demoPointer, trackPointer } from './ui/pointer';
 
@@ -21,6 +22,7 @@ const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
 
 const message = createMessage();
+showCredit();
 /** Says that the tank could not be loaded, naming the file if one failed, and passes the error on. */
 function fail(error: unknown, file?: string): never {
   message.show(`Couldn't load the tank. Reload to try again.${file ? `\n${file}` : ''}`);
@@ -39,12 +41,13 @@ function loading<T>(asset: string, load: (onProgress: (fraction: number) => void
   }).catch((error: unknown) => fail(error, `assets/${asset}.glb`));
 }
 const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
-const [angelfish, gravel, volcano, chest, ruin] = await Promise.all([
+const [angelfish, gravel, volcano, chest, ruin, tiki] = await Promise.all([
   loading(SPECIES.angelfish.asset, (onProgress) => loadAngelfish(assets, onProgress)),
   scenery('gravel'),
   scenery('volcano'),
   scenery('chest'),
   scenery('ruin'),
+  scenery('tiki'),
 ]);
 assets.dispose();
 
@@ -77,7 +80,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { angelfish, leaves: createLeafTextures(), gravel, volcano, chest, ruin },
+  models: { angelfish, leaves: createLeafTextures(), gravel, volcano, chest, ruin, tiki },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

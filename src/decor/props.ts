@@ -1,4 +1,4 @@
-// The volcano, the chest and the ruined staircase, each standing where `layoutDecor` puts it.
+// The volcano, the chest, the ruined staircase and the tiki, each standing where `layoutDecor` puts it.
 import { color, mix, mx_noise_float, positionWorld, smoothstep, texture } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { DecorId, Placement } from '../sim/layout';
@@ -8,11 +8,11 @@ import { createScannedMaterial, readScannedPart, scannedMesh, standOnGravel, typ
 import { createVolcanoMaterial } from './volcano';
 
 /** How deep (metres, in the 130 cm tank) each stands in the gravel, so that no base floats on its bumps. */
-const SINK = { volcano: 0.018, chest: 0.007, ruin: 0.01 };
+const SINK = { volcano: 0.018, chest: 0.007, ruin: 0.01, tiki: 0.008 };
 
-export type PropModels = Record<'volcano' | 'chest' | 'ruin', THREE.Group>;
+export type PropModels = Record<'volcano' | 'chest' | 'ruin' | 'tiki', THREE.Group>;
 
-export type PropParts = { volcano: ScannedPart; chest: ScannedPart; gold: THREE.Mesh; ruin: ScannedPart };
+export type PropParts = { volcano: ScannedPart; chest: ScannedPart; gold: THREE.Mesh; ruin: ScannedPart; tiki: ScannedPart };
 
 /** Looks the props' parts up in their models. Allocates nothing on the GPU. */
 export function readPropModels(models: PropModels): PropParts {
@@ -21,6 +21,7 @@ export function readPropModels(models: PropModels): PropParts {
     chest: readScannedPart(models.chest, 'chest'),
     gold: meshNamed(models.chest, 'chest_gold'),
     ruin: readScannedPart(models.ruin, 'ruin'),
+    tiki: readScannedPart(models.tiki, 'tiki'),
   };
 }
 
@@ -46,7 +47,7 @@ export function createProps(
   const object = new THREE.Group();
   const volcano = createVolcanoMaterial(parts.volcano);
   /** Adds the piece of decor `id`, if this tank has it, as these meshes. */
-  const stand = (id: Exclude<DecorId, 'plant' | 'tiki'>, meshes: () => THREE.Mesh[]) => {
+  const stand = (id: Exclude<DecorId, 'plant'>, meshes: () => THREE.Mesh[]) => {
     const placement = placements.find((p) => p.id === id);
     if (!placement) return;
     const group = standOnGravel(placement, d, SINK[id]);
@@ -62,6 +63,7 @@ export function createProps(
     return [scannedMesh(parts.chest.mesh, wood), scannedMesh(parts.gold, createGold())];
   });
   stand('ruin', () => [scannedMesh(parts.ruin.mesh, createScannedMaterial(parts.ruin, { brightness: 2.2, algae: 0.4, silt: 0.6 }))]);
+  stand('tiki', () => [scannedMesh(parts.tiki.mesh, createScannedMaterial(parts.tiki, { brightness: 2.2, algae: 0.25, silt: 0.3 }))]);
 
   return { object, setDaylight: volcano.setDaylight };
 }
