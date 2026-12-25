@@ -42,6 +42,10 @@ const SWERVE = 1.3;
 /** Seconds a shy fish stays hidden, at least and at most, and then spends peeking. */
 const HIDDEN = [4, 9] as const;
 const PEEK_SECONDS = 4;
+/** Seconds before a shy fish that found nowhere to hide looks again. */
+const SEARCH_AGAIN = 1;
+/** Depth (metres in front of mid-depth) at which a curious fish comes to rest by the cursor. */
+const REST_DEPTH = 0.06;
 
 const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
 const unit = (value: number) => Math.min(1, Math.max(0, value));
@@ -60,6 +64,7 @@ export function createReactions(
   cursor: {
     state: CursorState;
     nearest(x: number, y: number, z: number, target: Vec3): number;
+    atDepth(z: number, target: Vec3): void;
   },
 ) {
   const count = specs.length;
@@ -76,6 +81,9 @@ export function createReactions(
   const hiding = new Float64Array(count);
   const hideX = new Float64Array(count), hideY = new Float64Array(count), hideZ = new Float64Array(count);
   const wasX = new Float64Array(count), wasY = new Float64Array(count), wasZ = new Float64Array(count);
+  const searchWait = new Float64Array(count);
+  /** Which side of the pointer a curious fish rests on: -1 left, 1 right, 0 not chosen. */
+  const restSide = new Int8Array(count);
   /** The point of the line last asked for. */
   const point: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -201,14 +209,16 @@ export function createReactions(
     const cornered = fright[k]! > 0 || (engaged[k]! > ENGAGED && distance < manner.keep);
     // Cornered while out of cover: off behind something.
     const followed = hiding[k]! > 1.5 && cursor.nearest(hideX[k]!, hideY[k]!, hideZ[k]!, point) < manner.keep * 0.3;
-    if (cornered && (hiding[k] === 0 || followed)) {
-      if (hiding[k] === 0) {
-        wasX[k] = f.x;
-        wasY[k] = f.y;
-        wasZ[k] = f.z;
-      }
-      if (!findCover(k)) return false;
-      hiding[k] = dt;
+    searchWait[k] = Math.max(0, searchWait[k]! - dt);
+    if (cornered && searchWait[k] === 0 && (hiding[k] === 0 || followed)) {
+      if (findCover(k)) {
+        if (hiding[k] === 0) {
+          wasX[k] = f.x;
+          wasY[k] = f.y;
+          wasZ[k] = f.z;
+        }
+        hiding[k] = dt;
+      } else searchWait[k] = SEARCH_AGAIN;
     }
     if (hiding[k] === 0) return false;
     hiding[k] = hiding[k]! + dt;
@@ -282,11 +292,24 @@ export function createReactions(
     const ax = (f.x - point.x) / distance, ay = (f.y - point.y) / distance, az = (f.z - point.z) / distance;
     switch (manner.manner) {
       case 'curious': {
-        if (much < ENGAGED) return;
-        // A little below it, to look up at it.
-        const tx = point.x + ax * manner.keep;
-        const ty = point.y + (ay - 0.45) * manner.keep;
-        const tz = point.z + az * manner.keep;
+        if (much < ENGAGED) {
+          restSide[k] = 0;
+          return;
+        }
+        // Beside the pointer and in front of it, where the hand of the mouse does not cover it, and a little below,
+        // to look up at it.
+        const depth = Math.min(REST_DEPTH, water.halfDepth[k]!);
+        cursor.atDepth(depth, point);
+        if (restSide[k] === 0) restSide[k] = f.x < point.x ? -1 : 1;
+        // Against the glass there is only the other side.
+        if (Math.abs(point.x + restSide[k]! * manner.keep * 1.15) > water.halfWidthAt(k, depth)) {
+          restSide[k] = point.x < 0 ? 1 : -1;
+        }
+        const tx = point.x + restSide[k]! * manner.keep * 1.15;
+        const ty = point.y - manner.keep * 0.45;
+        const tz = depth;
+        // It faces the pointer itself.
+        nearest(k);
         const dx = tx - f.x, dy = ty - f.y, dz = tz - f.z;
         const apart = Math.hypot(dx, dy, dz);
         wish.beat = 1;
