@@ -185,7 +185,7 @@ export function createTankScene(ctx: {
   const sources = bubbleSources(ctx.settings.size);
   const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
   const mirrors = createMirrors(d, camera, ripples, ctx.quality);
-  const backWindow = createBackWindow(d, waterTint);
+  const backWindow = createBackWindow(ctx.renderer, d, waterTint);
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
   const stir = createStir(d);
   const lean = createLean();
