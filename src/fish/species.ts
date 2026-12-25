@@ -202,10 +202,10 @@ export const SPECIES = {
     asset: 'lionfish',
     count: 1,
     // The fans and the crown of spines reach far beyond the body: `height` is from the lowest ray to the highest
-    // spine, about the centre, and `rearReach` the farthest tip in plan.
+    // spine, about the centre, and `rearReach` and `finReach` the farthest tip in plan.
     spec: {
       // It hangs a little above the reef, its fans clear of it, often against open water or the window.
-      length: 0.14, height: 0.138, rearReach: 0.08, cruise: 0.012, maxTurn: 0.55, depthBand: [0.28, 0.4], keepAbove: 0.26,
+      length: 0.14, height: 0.138, rearReach: 0.08, finReach: 0.08, cruise: 0.012, maxTurn: 0.55, depthBand: [0.28, 0.4], keepAbove: 0.26,
       style: 'hover', maxTilt: 0.22, linger: [10, 22], acceleration: 0.01, fin: { rest: 0.45, perMetre: 14 },
       cursor: { manner: 'watch', keep: 0.1, notice: 0.55, startled: 0 },
     },

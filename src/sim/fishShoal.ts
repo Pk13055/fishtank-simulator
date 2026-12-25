@@ -30,12 +30,17 @@ const SPACING = [2.3, 1.25] as const;
 const COMFORT = [2.2, 0.8] as const;
 /** Body lengths from the middle beyond which a fish hurries back. */
 const STRAGGLING = 3.2;
+/** Metres a shoal drawn to the cursor leaves round a bolder fish there, and how briskly it gives way (1/s). */
+const ROOM_FOR_BOLD = 0.13;
+const BOLD_PUSH = 0.7;
 
 export function createShoaling(tank: DriveContext) {
   const { specs, water, fish, intents, interests, groups, reactions, wish, clock, rng, between, within, heightInBand } =
     tank;
   const { d } = water;
   const reef = interests.filter((thing) => thing.kind === 'coral');
+  /** The fish that come to the cursor on their own. */
+  const bold = specs.flatMap((spec, k) => (spec.cursor?.manner === 'curious' && spec.style !== 'shoal' ? [k] : []));
 
   /** A place for a shoal to hang: above and in front of a piece of the reef. */
   function chooseGoal(group: Group): void {
@@ -224,6 +229,17 @@ export function createShoaling(tank: DriveContext) {
       uy += ay * pull * 0.6 + ax * round;
       uz += az * pull;
       toCursor = Math.atan2(point.z === f.z ? 0 : f.z - point.z, point.x - f.x);
+      // It makes room for a bolder fish that has come to look too, rather than standing in its way.
+      for (let n = 0; n < bold.length; n++) {
+        const other = fish[bold[n]!]!;
+        const dx = f.x - other.x, dy = f.y - other.y, dz = f.z - other.z;
+        const apart = Math.hypot(dx, dy, dz);
+        if (apart >= ROOM_FOR_BOLD || apart === 0) continue;
+        const push = (drawn * (ROOM_FOR_BOLD - apart) * BOLD_PUSH) / apart;
+        ux += dx * push;
+        uy += dy * push;
+        uz += dz * push;
+      }
       // Right above or below it there is no telling which way it lies.
       sure = drawn * Math.min(1, Math.hypot(ax, az) * 2);
     }

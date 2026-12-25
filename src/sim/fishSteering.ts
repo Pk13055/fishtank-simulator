@@ -17,6 +17,8 @@ const LEVEL = 0.02;
  * and no closer than their mean height plus the clearance, which is more for tall, short fish.
  */
 const FISH_GAP = 1.1;
+/** Fish never close to less than this share of their gap, whatever carries them. */
+export const HARD_GAP = 0.95;
 /** The steepest a fish swims; a fish that stops to look may tilt further (`FishSpec.maxTilt`). */
 export const MAX_PITCH = 0.4;
 /** Room a fish likes to leave around things when picking its way, in body lengths. */
@@ -122,10 +124,37 @@ export function createWater(
   }
 
   function gap(k: number, i: number): number {
-    return Math.max(
+    const apart = Math.max(
       (FISH_GAP * (length[k]! + length[i]!)) / 2,
       halfHeight[k]! + halfHeight[i]! + CLEARANCE,
     );
+    const fins = specs[k]!.finReach, others = specs[i]!.finReach;
+    if (fins === undefined && others === undefined) return apart;
+    // Long fins stay clear even where the fish are as close as they ever get.
+    return Math.max(apart, ((fins ?? length[k]! / 2) + (others ?? length[i]! / 2) + CLEARANCE) / HARD_GAP);
+  }
+
+  /**
+   * Metres by which the nose or tail of fish `k`, posed so, is past where it would touch the gravel or decor; 0 or
+   * less while both are clear. Into a plant's leaves they may brush.
+   */
+  function tips(k: number, x: number, y: number, z: number, yaw: number, pitch: number): number {
+    const half = length[k]! / 2;
+    const ahead = Math.cos(pitch) * half, up = Math.sin(pitch) * half;
+    let worst = -1;
+    for (let end = -1; end <= 1; end += 2) {
+      const px = x + Math.cos(yaw) * ahead * end, py = y + up * end, pz = z - Math.sin(yaw) * ahead * end;
+      worst = Math.max(worst, groundHeight(px, pz, d) + TOUCH - py);
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i]!;
+        const below = o.height + TOUCH - py;
+        if (below <= worst || o.id === 'plant') continue;
+        const dx = px - o.x, dz = pz - o.z, radius = o.radius + TOUCH;
+        const squared = dx * dx + dz * dz;
+        if (squared < radius * radius) worst = Math.max(worst, Math.min(radius - Math.sqrt(squared), below));
+      }
+    }
+    return worst;
   }
 
   /** Notes what is near fish `k`, for `freeDistance` to look at. Call it before steering that fish. */
@@ -374,6 +403,7 @@ export function createWater(
   }
 
   return {
+    tips,
     slide,
     past,
     d,

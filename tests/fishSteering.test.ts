@@ -105,3 +105,29 @@ test('a forager shut in a pocket between corals rises out of it', () => {
   }
   expect(out).toBeGreaterThan(0.08);
 });
+
+test('a forager tilted to peck does not swing its nose into a coral as it turns', () => {
+  // Low corals close together, and things to peck at beside them.
+  const corals = [-0.07, 0, 0.07].map((x, i) => ({
+    id: 'coral' as const, x, z: 0.1 + 0.03 * (i % 2), rotY: 0, height: 0.068, radius: 0.025,
+  }));
+  const things = corals.flatMap((o) => [
+    { kind: 'coral' as const, x: o.x, y: 0.05, z: o.z },
+    { kind: 'coral' as const, x: o.x + 0.03, y: 0.04, z: o.z + 0.05 },
+  ]);
+  const half = SPECIES.wrasse.spec.length / 2;
+  let nearest = 9;
+  for (let seed = 1; seed <= 6; seed++) {
+    const sim = createFishSim([SPECIES.wrasse.spec], d, corals, createRng(seed), things);
+    const f = sim.fish[0]!;
+    for (let i = 0; i < 7200; i++) {
+      sim.step(1 / 60);
+      for (const end of [-half, half]) {
+        const x = f.x + Math.cos(f.yaw) * Math.cos(f.pitch) * end, y = f.y + Math.sin(f.pitch) * end;
+        const z = f.z - Math.sin(f.yaw) * Math.cos(f.pitch) * end;
+        for (const o of corals) if (y < o.height) nearest = Math.min(nearest, Math.hypot(x - o.x, z - o.z) - o.radius);
+      }
+    }
+  }
+  expect(nearest).toBeGreaterThan(0);
+});

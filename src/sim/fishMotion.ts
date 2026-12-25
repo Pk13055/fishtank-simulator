@@ -4,7 +4,7 @@
 import { createCursor, type Sight } from './cursor';
 import { createReactions, type CursorManner } from './fishCursor';
 import { createDrives, createIntent, type Intent } from './fishDrives';
-import { createWater, MAX_PITCH } from './fishSteering';
+import { createWater, HARD_GAP, MAX_PITCH } from './fishSteering';
 import type { Placement } from './layout';
 import type { TankDims } from './tank';
 
@@ -25,6 +25,11 @@ export type FishSpec = {
    * length. Glass and decor are kept this far off.
    */
   rearReach?: number;
+  /**
+   * Metres its fins spread out about its centre, for a fish with long ones that stand out all round: other fish are
+   * kept clear of them, not only of its body.
+   */
+  finReach?: number;
   /** Usual swimming speed, m/s. */
   cruise: number;
   /** Fastest turn, rad/s. */
@@ -108,8 +113,6 @@ const ACCELERATION = 0.05;
 const BRAKING = 0.2;
 /** A fish never goes faster than this times the free distance ahead (1/s), so it slows before it has to turn. */
 const APPROACH_RATE = 1.2;
-/** Fish never close to less than this share of their gap, whatever carries them. */
-const HARD_GAP = 0.95;
 /** Pectoral strokes a second for a spec that names none. */
 const FIN = { rest: 1, perMetre: 20 } as const;
 
@@ -254,6 +257,7 @@ export function createFishSim(
     const length = water.length[k]!;
     const maxTilt = Math.max(MAX_PITCH, spec.maxTilt ?? 0);
 
+    const yawBefore = f.yaw, pitchBefore = f.pitch;
     let yaw = wish.yaw, pitch = wish.pitch;
     if (wish.steer) {
       water.chooseHeading(k, yaw, Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch)), wish.look, intent.side);
@@ -338,6 +342,20 @@ export function createFishSim(
         f.z = z;
       }
       giveWay(k, f, fromX, fromY, fromZ);
+    }
+
+    // Tilted to look or peck, a turn or a step can swing the nose or tail down into something that the middle of
+    // the fish clears: whichever of turn, tilt and step did it is not made.
+    const dug = water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch);
+    if (dug > 0) {
+      const was = Math.max(0, water.tips(k, fromX, fromY, fromZ, yawBefore, pitchBefore)) + 1e-9;
+      if (dug > was) f.yaw = yawBefore;
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) f.pitch = pitchBefore;
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) {
+        f.x = fromX;
+        f.y = fromY;
+        f.z = fromZ;
+      }
     }
 
     // Beats per second: a slow idle stroke, plus the beats that carry the fish forward.
