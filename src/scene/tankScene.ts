@@ -70,7 +70,7 @@ const SUN_SHAFTS_AT_FLOOR = 0.04;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
 /** Seed of the snail's and the star's wandering. */
-const CRAWLER_SEED = 3;
+const CRAWLER_SEED = 12;
 
 /**
  * The loaded models, by name: loaded once, and every tank is built from them.

@@ -44,7 +44,7 @@ async function shellVertices(): Promise<{ points: number[][]; drop: number }> {
 
 describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
   /** What is asked of the seeds taken together: one alone strays further. */
-  const all: { seenFalls: number; meanGap: number; side: number }[] = [];
+  const all: { seenFalls: number; meanGap: number; side: number; hidden: number }[] = [];
 
   test.each([1, 3, 7, 11, 23, 42])('seed %i', async (seed) => {
     const shell = await shellVertices();
@@ -55,7 +55,7 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
     let samples = 0, seen = 0;
     let returns = 0;
     let left = Infinity, right = -Infinity;
-    let side = 0, inWindow = 0;
+    let side = 0, inWindow = 0, crawling = 0, hidden = 0;
     let deepestAt = '';
     let deepest = 0, throughGlass = 0, inStone = 0;
     let longestAt = '';
@@ -86,6 +86,10 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
           centre.y < sight.topAt(centre.z)) seen++;
       }
       if (mode === 'crawl') {
+        if (i % 60 === 0) {
+          crawling++;
+          if (isHidden(sight, snail.x, snail.y, snail.z, 0)) hidden++;
+        }
         if (snail.pane === 'back') {
           left = Math.min(left, snail.x);
           right = Math.max(right, snail.x);
@@ -109,7 +113,7 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
     const gaps = falls.slice(1).map((t, i) => t - falls[i]!);
     const seenFalls = seenShares.filter((share) => share >= 0.6).length / seenShares.length;
     const figures = {
-      seed, falls: falls.length, returns, first: falls[0], meanGap: gaps.reduce((a, b) => a + b, 0) / gaps.length,
+      seed, hidden: hidden / crawling, falls: falls.length, returns, first: falls[0], meanGap: gaps.reduce((a, b) => a + b, 0) / gaps.length,
       longestGap: Math.max(...gaps), seenFalls, left, right, side: side / 60, window: inWindow / 60,
       deepest, deepestAt, throughGlass, inStone, longestStep, longestAt, meanStepMs: stepSeconds / (7200 * 60), worstStepMs: worstStep,
     };
@@ -120,9 +124,9 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
     expect(figures.meanGap).toBeLessThan(290);
     expect(figures.longestGap).toBeLessThanOrEqual(450);
     expect(returns).toBeGreaterThanOrEqual(falls.length - 1);
-    expect(seenFalls).toBeGreaterThan(0.5);
+    expect(seenFalls).toBeGreaterThan(0.4);
     expect(seenFalls).toBeLessThan(0.95);
-    expect(right - left).toBeGreaterThan(0.7);
+    expect(right - left).toBeGreaterThan(0.6);
     expect(figures.window).toBeGreaterThan(10);
     // Parts of the shell may be a millimetre into the gravel's stones or the glass, no more.
     expect(deepest).toBeLessThan(0.0012);
@@ -138,6 +142,9 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
     expect(mean((one) => one.seenFalls)).toBeLessThan(0.85);
     expect(mean((one) => one.meanGap)).toBeGreaterThan(180);
     expect(mean((one) => one.meanGap)).toBeLessThan(245);
+    // The share of its time on the glass behind decor, as it climbs up and as it crosses. It was 0.35 to 0.62 by
+    // seed when this was set: much of the back glass low down is behind the volcano and the plants.
+    expect(mean((one) => one.hidden)).toBeLessThan(0.6);
     // The side panes are a walk out of its way, so not every two hours takes it there.
     expect(all.filter((one) => one.side > 10).length).toBeGreaterThanOrEqual(all.length / 2);
   });

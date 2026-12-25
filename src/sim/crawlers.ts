@@ -645,7 +645,8 @@ export function createCrawlers(
     destination.v = Math.min(v + 0.1 * scale, sight.topAt(PANES[pane].z(d, u)) - reach);
     const due = time >= nextFall;
     const toWindow = !due && longStay && pane === 'back' && !(u > window.left && u < window.right && v > window.bottom);
-    const travelling = !due && pane === 'back' && Math.abs(bound.x - u) > 0.15 * scale;
+    // Only a long stay gets it across: in a short one, making for there would be climbing straight up and no more.
+    const travelling = !due && longStay && pane === 'back' && Math.abs(bound.x - u) > 0.15 * scale;
     for (let tries = 0; tries < 32; tries++) {
       let du = (rng() - 0.5) * 2 * far;
       let dv = (rng() * 1.4 - 0.5) * far;
@@ -1039,13 +1040,17 @@ export function createCrawlers(
     }
   }
 
-  // Anywhere on the back glass, the window too, high enough for a good fall that is seen. The star keeps to the
-  // right of it at first.
+  // Anywhere on the back glass where its first fall is seen, in front of the window more often than not, so that
+  // it is soon found against the light. The star keeps to the right of it at first.
   const top = sight.topAt(-halfDepth) - reach;
+  const overSill = window.bottom + 0.02 * scale;
+  const inWindow = rng() < 0.6;
   let start = nearestAllowed('back', -0.3 * scale, 0.32 * scale, reach);
-  for (let tries = 0; tries < 200; tries++) {
-    const at = { u: (rng() * 0.8 - 0.55) * d.width, v: 0.2 * scale + rng() * (top - 0.2 * scale) };
-    if (!snailMay('back', at.u, at.v) || planFall('back', at.u, at.v) < 0.8) continue;
+  for (let tries = 0; tries < 300; tries++) {
+    const at = inWindow && tries < 200
+      ? { u: window.left + rng() * (window.right - window.left), v: overSill + rng() * (top - overSill) }
+      : { u: (rng() * 0.8 - 0.55) * d.width, v: 0.2 * scale + rng() * (top - 0.2 * scale) };
+    if (!snailMay('back', at.u, at.v) || planFall('back', at.u, at.v) < SEEN_FROM) continue;
     start = at;
     break;
   }
