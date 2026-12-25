@@ -3,7 +3,9 @@ import * as THREE from 'three/webgpu';
 import { createFishInspector } from '../fish/fishInspector';
 import { SPECIES, type SpeciesName } from '../fish/species';
 import { createPipeline, type Pipeline, type View } from '../renderer/pipeline';
-import type { Quality } from '../renderer/quality';
+import { SCALE_STEPS, type Quality } from '../renderer/quality';
+import { createRefreshMeter } from '../renderer/refreshRate';
+import { createScaleController, type ScaleMode } from '../renderer/dynamicScale';
 import { CYCLE_START } from '../sim/dayCycle';
 import { createLoop } from '../sim/loop';
 import type { Settings, TankSize } from '../sim/settings';
@@ -18,7 +20,7 @@ declare global {
     /** Set once a frame has been rendered; `scripts/shot.mjs` waits for it. */
     __ready?: boolean;
     /** Figures for the last frame, printed by `scripts/shot.mjs`. */
-    __stats?: { backend: 'webgpu' | 'webgl2'; drawCalls: number; triangles: number; mirrorRenders: number };
+    __stats?: { backend: 'webgpu' | 'webgl2'; drawCalls: number; triangles: number; mirrorRenders: number; scale: number };
   }
 }
 
@@ -32,6 +34,9 @@ const SETTLE_FRAMES = 64;
 const NOISE_FRAMES = 12;
 /** Share of the preparing that is compiling the scene's shaders; the first frames are the rest. */
 const COMPILING_SHARE = 0.9;
+/** Frames with nothing to draw that the screen's refresh rate is read from, and what it is until then. */
+const MEASURE_FRAMES = 30;
+const ASSUMED_REFRESH_HZ = 60;
 /** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
 const MAX_FROZEN_SECONDS = 600;
 /** How long the picture takes to fade out, and in, around a change of size. */
@@ -44,7 +49,7 @@ const NOTICE_MS = 6000;
 /** A tank ready to be shown, and the way to draw it. */
 type Shown = {
   tank: Pick<TankScene, 'scene' | 'camera' | 'step' | 'update'>;
-  picture: Pick<Pipeline, 'render' | 'compile'>;
+  picture: Pick<Pipeline, 'render' | 'compile' | 'setScale'>;
   /** Gives the tank the settings and the sun's pin as they are now. */
   apply(): void;
   dispose(): void;
@@ -59,6 +64,12 @@ export type Stage = {
   changeSettings(next: Settings): void;
   /** The tank size last asked for, which goes back to that of the tank shown when a change of size fails. */
   size(): TankSize;
+  /** The share of the frame that the scene is rendered at. */
+  scale(): number;
+  /** What comes first, resolution or the screen's rate, and that rate as measured, Hz. */
+  mode(): ScaleMode;
+  setMode(mode: ScaleMode): void;
+  refresh(): number;
   /** Where the day is as drawn, in seconds after sunrise; any number of whole days may be added. */
   sunSeconds(): number;
   /** As `?sun=`: the seconds after sunrise to hold the sun at, or null to let the day run. */
@@ -80,6 +91,11 @@ export function createStage(ctx: {
   inspect: URLSearchParams | null;
   /** The time in seconds to freeze the picture at (`?t=`), or null to let it run. */
   frozenAt: number | null;
+  /** As `?scale=`: the scene's scale held there, or null to follow the frame rate. */
+  scalePin: number | null;
+  mode: ScaleMode;
+  /** Called when the window has moved to another screen or its ratio changed, to size the canvas anew. */
+  onScreenChange(): void;
   /** The pointer for the step `time` seconds into the simulation, or null for none. */
   pointerAt(time: number): Pointer | null;
 }): Stage {
@@ -94,6 +110,7 @@ export function createStage(ctx: {
     drawCalls: 0,
     triangles: 0,
     mirrorRenders: 0,
+    scale: 0,
   };
   window.__stats = stats;
 
@@ -115,6 +132,7 @@ export function createStage(ctx: {
       tank: inspector,
       picture: {
         render: () => renderer.render(inspector.scene, inspector.camera),
+        setScale() {},
         compile: async () => {
           await renderer.compileAsync(inspector.scene, inspector.camera);
         },
@@ -179,6 +197,31 @@ export function createStage(ctx: {
   const loop = createLoop((dt) => switcher.current()!.tank.step(dt, pointerAt(loop.time)));
   const timer = new THREE.Timer();
   timer.connect(document);
+  // A frozen picture is the tier's full one, however long its frames take.
+  const fixedScale = ctx.scalePin ?? (frozen ? quality.sceneScale.max : null);
+  const scaling = createScaleController(quality.sceneScale, SCALE_STEPS, ctx.mode, ASSUMED_REFRESH_HZ);
+
+  // The screen's refresh rate is read while nothing is drawn: while loading, and after a move to another screen.
+  const meter = createRefreshMeter();
+  /** The frames still to read it from. */
+  let measuring = frozen ? 0 : MEASURE_FRAMES;
+  /** Draws one frame in the middle of measuring, as a resized canvas is blank. */
+  let drawOnce = false;
+  let lastTimestamp: number | undefined;
+  /** The screen the rate was read on: its ratio, size and left edge. */
+  let screenRatio = window.devicePixelRatio, screenWidth = screen.width, screenHeight = screen.height;
+  let screenLeft = (screen as { availLeft?: number }).availLeft;
+  function onAnotherScreen(): boolean {
+    const left = (screen as { availLeft?: number }).availLeft;
+    if (window.devicePixelRatio === screenRatio && screen.width === screenWidth && screen.height === screenHeight && left === screenLeft) {
+      return false;
+    }
+    screenRatio = window.devicePixelRatio;
+    screenWidth = screen.width;
+    screenHeight = screen.height;
+    screenLeft = left;
+    return true;
+  }
 
   /** Set while the picture is faded out, when the tank in it is not drawn or stepped. */
   let paused = false;
@@ -189,17 +232,40 @@ export function createStage(ctx: {
   let drawnFrames = 0;
   function drawFrame(timestamp: number): void {
     timer.update(timestamp);
+    const interval = lastTimestamp === undefined ? 0 : timestamp - lastTimestamp;
+    lastTimestamp = timestamp;
     const shown = switcher.current();
+    if (!frozen && onAnotherScreen()) {
+      ctx.onScreenChange();
+      meter.clear();
+      measuring = MEASURE_FRAMES;
+    }
+    if (measuring > 0) {
+      meter.add(interval);
+      // The first tank is waited for, however long it takes; then the last frames are read.
+      if (--measuring === 0 && shown) {
+        scaling.setRefresh(meter.rate() ?? scaling.refresh);
+        scaling.interrupt();
+      } else if (measuring === 0) {
+        measuring = 1;
+      }
+      // The picture and the fish wait, so that neither jumps.
+      if (measuring > 0 && !drawOnce) return;
+      drawOnce = false;
+    }
     if (!shown || paused) return;
     if (frozen) {
       if (settled === 0 && renderer.info.frame % NOISE_FRAMES !== 0) return;
+      stats.scale = fixedScale!;
       shown.tank.update(0, frozenTime);
     } else {
       // The first frame's timestamp can be earlier than the timer's start.
       const alpha = loop.advance(Math.max(0, timer.getDelta()));
+      stats.scale = fixedScale ?? scaling.frame(interval);
       shown.tank.update(alpha, loop.time + alpha * STEP_SECONDS);
     }
     stats.mirrorRenders = 0;
+    shown.picture.setScale(stats.scale);
     shown.picture.render();
     stats.drawCalls = renderer.info.render.drawCalls;
     stats.triangles = renderer.info.render.triangles;
@@ -217,6 +283,7 @@ export function createStage(ctx: {
   }
 
   function redraw(): void {
+    drawOnce = true;
     if (!frozen) return;
     settled = 0;
     void renderer.setAnimationLoop(drawFrame);
@@ -239,6 +306,8 @@ export function createStage(ctx: {
       canvas.style.opacity = '0';
       await faded();
       paused = true;
+      // What the frames of building cost says nothing of the tank's.
+      scaling.interrupt();
       slowReport = window.setTimeout(() => {
         reporting = true;
         message.show(prepared, true);
@@ -251,6 +320,7 @@ export function createStage(ctx: {
     // The settings may have changed while it was built.
     shown.apply();
     paused = false;
+    scaling.interrupt();
     redraw();
     if (frozen && canvas.style.opacity === '0') {
       // Its drawing waits for the noise's cycle, and until then the canvas holds the picture faded out.
@@ -297,6 +367,10 @@ export function createStage(ctx: {
       change.catch(switchFailed);
     },
     size: () => switcher.wanted() ?? settings.size,
+    scale: () => stats.scale,
+    mode: () => scaling.mode,
+    setMode: (mode) => scaling.setMode(mode),
+    refresh: () => scaling.refresh,
     sunSeconds: () => sunPin ?? CYCLE_START + (frozen ? frozenTime : loop.time),
     setSunPin(seconds) {
       sunPin = seconds;

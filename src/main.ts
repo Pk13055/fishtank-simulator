@@ -4,6 +4,7 @@ import { createLeafTextures } from './flora/leafTextures';
 import { SPECIES, type SpeciesName } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
+import { parseMode, parseScale } from './renderer/dynamicScale';
 import { parseView } from './renderer/pipeline';
 import { getQuality, pickTier } from './renderer/quality';
 import { createStage } from './scene/stage';
@@ -87,6 +88,24 @@ const mouse = demo || frozen ? null : trackPointer(canvas);
 /** The pointer for the step `time` seconds into the simulation. */
 const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
+/** Where the mode chosen in the `?debug` panel is remembered. */
+const MODE_KEY = 'fishtank.mode';
+/** A browser may refuse to keep anything, which costs no more than the memory of the mode. */
+function rememberedMode(): string | null {
+  try {
+    return localStorage.getItem(MODE_KEY);
+  } catch {
+    return null;
+  }
+}
+function rememberMode(mode: string): void {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Refused: the mode holds until the page is closed.
+  }
+}
+
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
 const stage = createStage({
@@ -101,6 +120,9 @@ const stage = createStage({
   sunPin,
   inspect: inspect ? params : null,
   frozenAt: frozen ? frozenAt : null,
+  scalePin: parseScale(params.get('scale')),
+  mode: parseMode(params.get('mode'), rememberedMode()),
+  onScreenChange: resize,
   pointerAt,
 });
 // A resized canvas is blank.
@@ -110,6 +132,14 @@ await stage.start().catch((error: unknown) => fail(error));
 if (params.has('debug') && !inspect) {
   createDebugPanel(settings, stage.changeSettings, {
     size: stage.size,
+    scale: stage.scale,
+    mode: stage.mode,
+    setMode(mode) {
+      stage.setMode(mode);
+      rememberMode(mode);
+    },
+    refresh: stage.refresh,
+    canvas,
     sunSeconds: stage.sunSeconds,
     sunPin,
     setSunPin: stage.setSunPin,

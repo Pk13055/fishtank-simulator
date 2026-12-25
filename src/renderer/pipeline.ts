@@ -3,8 +3,6 @@
 // of their own) and the things that move without motion vectors, and a very gentle bloom.
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
-import { taau } from 'three/addons/tsl/display/TAAUNode.js';
-import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import {
   abs,
   builtinAOContext,
@@ -20,6 +18,7 @@ import {
   screenUV,
   smoothstep,
   texture,
+  uniform,
   unpackRGBToNormal,
   uv,
   vec3,
@@ -33,6 +32,7 @@ import { LAYER_BED, LAYER_LIGHT_DETAIL, LAYER_MIRRORED } from '../water/mirrors'
 import { LAYER_SHAFTS } from '../water/shafts';
 import type { Quality } from './quality';
 import { createLitFlag, litOcclusion } from './litOcclusion';
+import { steadyTaau } from './steadyTaau';
 import { LAYER_UNRESOLVED, unresolvedPass } from './unresolvedPass';
 
 /** Ambient occlusion: how far (metres) it looks, how deep an occluder may be, and its strength. */
@@ -79,6 +79,11 @@ export function parseView(param: string | null): View | null {
 export type Pipeline = {
   render(): void;
   /**
+   * Renders the scene at `scale` of the frame's width and height from the next frame on; the picture stays the
+   * frame's size. Makes targets anew when the scale changes, and compiles nothing.
+   */
+  setScale(scale: number): void;
+  /**
    * Compiles the shaders of the scene passes and mirrors, many at a time, and reports the share of the batches
    * finished, 0 to 1. The full-screen passes compile in the first `render`.
    */
@@ -99,7 +104,6 @@ export function createPipeline(
   prePass.transparent = false;
   // Beside each normal, whether occlusion is wanted there.
   prePass.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), createLitFlag()), velocity }));
-  prePass.setResolutionScale(quality.sceneScale);
   const velocityTexture = prePass.getTexture('velocity');
   velocityTexture.type = THREE.HalfFloatType;
   velocityTexture.format = THREE.RGFormat;
@@ -109,7 +113,6 @@ export function createPipeline(
 
   const beautyPass = pass(scene, camera);
   beautyPass.name = 'Beauty';
-  beautyPass.setResolutionScale(quality.sceneScale);
   const disposables: { dispose(): void }[] = [prePass, beautyPass];
 
   // While a pass compiles, three.js updates every node its materials depend on, so a material that reads another
@@ -119,10 +122,11 @@ export function createPipeline(
   const restore: (() => void)[] = [];
 
   let occlusion: THREE.Node<'float'> | null = null;
+  let ambient: ReturnType<typeof litOcclusion> | null = null;
   if (quality.aoScale > 0) {
     const normalAt = sample((at) => unpackRGBToNormal(normals.sample(at).rgb));
     const gtao = litOcclusion(depth, normalAt, camera, normals);
-    gtao.resolutionScale = quality.aoScale;
+    ambient = gtao;
     gtao.samples.value = quality.aoSamples;
     gtao.radius.value = AO_RADIUS;
     gtao.thickness.value = AO_THICKNESS;
@@ -151,6 +155,7 @@ export function createPipeline(
   const shaftLayers = new THREE.Layers();
   shaftLayers.set(LAYER_SHAFTS);
   let volumePass: THREE.PassNode | null = null;
+  const shaftSpread = uniform(1).setName('shaftSpread');
   if (shafts) {
     const useDepth = (one: THREE.Node) => {
       shafts.material.depthNode = one;
@@ -164,14 +169,15 @@ export function createPipeline(
     volumePass = pass(scene, camera, { depthBuffer: false });
     volumePass.name = 'Shafts';
     volumePass.setLayers(shaftLayers);
-    volumePass.setResolutionScale(quality.shaftScale);
-    const blurred = gaussianBlur(volumePass.getTextureNode(), null, quality.shaftBlur);
+    // Its taps stay as far apart on screen whatever the scale.
+    const blurred = gaussianBlur(volumePass.getTextureNode(), shaftSpread, quality.shaftBlur);
     beams = blurred.rgb;
     disposables.push(volumePass, blurred);
   }
 
   const beauty = beautyPass.getTextureNode();
-  const resolve = quality.taau ? taau(beauty, depth, motion, camera) : traa(beauty, depth, motion, camera);
+  // It upscales the scene too, and at full scale it only anti-aliases.
+  const resolve = steadyTaau(beauty, depth, motion, camera);
   // The beams are added after the resolve: blurred, and dithered alike in every frame, they have nothing for it
   // to smooth, and adding them before would take one more full-screen copy.
   const resolved = resolve as THREE.Node<'vec4'>;
@@ -231,7 +237,26 @@ export function createPipeline(
     for (const object of culled) object.frustumCulled = true;
   };
 
+  let scale = 0;
+  const frameSize = new THREE.Vector2();
+  function setScale(next: number): void {
+    if (next === scale) return;
+    scale = next;
+    renderer.getDrawingBufferSize(frameSize);
+    for (const scenePass of [prePass, beautyPass]) {
+      scenePass.setResolutionScale(next);
+      // Now, not as it draws: the resolve's jitter for the frame is measured in this target's pixels.
+      scenePass.setSize(frameSize.width, frameSize.height);
+    }
+    if (ambient) ambient.resolutionScale = quality.aoScale * next;
+    // The shafts and their blur follow, as they are much of what a frame costs.
+    volumePass?.setResolutionScale(quality.shaftScale * next);
+    shaftSpread.value = next;
+  }
+  setScale(quality.sceneScale.max);
+
   return {
+    setScale,
     render() {
       if (drawn) return pipeline.render();
       drawn = true;
