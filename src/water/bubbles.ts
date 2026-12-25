@@ -98,7 +98,6 @@ export function createBubbles(d: TankDims, sources: BubbleSource[], lean: Lean, 
   // over each other as they would if all were drawn.
   const capacity = columns.reduce((sum, column) => sum + mostRising(column), 0);
   const pool = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * STRIDE), STRIDE);
-  pool.setUsage(THREE.DynamicDrawUsage);
   const pooled = pool.array as Float32Array;
 
   const geometry = createBillboardGeometry(0);

@@ -36,7 +36,6 @@ export function createFishMesh(
   /** Turns the simulation's swim phase into the drawn one: see `beatsPerMetre`. */
   const beatScale = species.wave.beatsPerMetre * LENGTHS_PER_BEAT * species.spec.length;
   const instances = new THREE.InstancedInterleavedBuffer(new Float32Array(count * INSTANCE_STRIDE), INSTANCE_STRIDE);
-  instances.setUsage(THREE.DynamicDrawUsage);
   const data = instances.array as Float32Array;
 
   const object = new THREE.Group();

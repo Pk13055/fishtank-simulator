@@ -34,9 +34,9 @@ const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
 
 function flatQuads(count: number, material: THREE.MeshBasicNodeMaterial): FlatQuads {
   const geometry = new THREE.BufferGeometry();
-  const position = new THREE.BufferAttribute(new Float32Array(count * 12), 3).setUsage(THREE.DynamicDrawUsage);
+  const position = new THREE.BufferAttribute(new Float32Array(count * 12), 3);
   /** Strength and lobes of each corner's quad. */
-  const look = new THREE.BufferAttribute(new Float32Array(count * 8), 2).setUsage(THREE.DynamicDrawUsage);
+  const look = new THREE.BufferAttribute(new Float32Array(count * 8), 2);
   const uvs = new Float32Array(count * 8);
   const index: number[] = [];
   for (let quad = 0; quad < count; quad++) {
