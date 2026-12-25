@@ -1,4 +1,5 @@
 import { loadAngelfish } from './fish/angelfishModel';
+import { createLeafTextures } from './flora/leafTextures';
 import { SPECIES } from './fish/species';
 import { createAssetLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
@@ -61,7 +62,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { angelfish },
+  models: { angelfish, leaves: createLeafTextures() },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,

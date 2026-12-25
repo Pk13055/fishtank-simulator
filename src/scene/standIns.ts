@@ -1,4 +1,4 @@
-// Simple shapes that hold the place of the gravel, decor, plants and fish until the real models arrive.
+// Simple shapes that hold the place of the gravel, decor and fish until the real models arrive.
 import {
   color,
   float,
@@ -8,14 +8,11 @@ import {
   positionGeometry,
   positionWorld,
   smoothstep,
-  transformNormalToView,
   vec3,
 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import type { Sway } from '../flora/sway';
 import type { FishSpec } from '../sim/fishMotion';
 import { groundHeight, type Placement } from '../sim/layout';
-import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
 
 /** Gravel grid cells per metre. */
@@ -26,9 +23,6 @@ const PEBBLE_FREQUENCY = 120;
 const GRAVEL_ALBEDO = 0.68;
 const DRIFTS_PER_METRE = 7;
 const DRIFT_DEPTH = 0.4;
-const PLANT_BLADES = 10;
-const BLADE_SEGMENTS = 8;
-const PLANT_SEED = 3;
 
 /** Decor is sunk this share of its height into the gravel, so no base floats on a slope. */
 const SINK_SHARE = 0.08;
@@ -175,68 +169,8 @@ function createHut({ radius: r, height: h }: Placement, wood: THREE.Material): T
   ];
 }
 
-/** One clump of ribbon leaves that fits a cylinder of radius 1 and height 1; each placement scales it. */
-function createBladeGeometry(): THREE.BufferGeometry {
-  const random = createRng(PLANT_SEED);
-  const positions: number[] = [];
-  const indices: number[] = [];
-  for (let blade = 0; blade < PLANT_BLADES; blade++) {
-    const angle = (blade / PLANT_BLADES) * Math.PI * 2 + random();
-    const root = 0.08 + 0.22 * random();
-    const lean = 0.1 + 0.3 * random();
-    const height = 0.55 + 0.45 * random();
-    const halfWidth = 0.14 + 0.08 * random();
-    const facing = (random() - 0.5) * 2.4;
-    const first = positions.length / 3;
-    for (let segment = 0; segment <= BLADE_SEGMENTS; segment++) {
-      const t = segment / BLADE_SEGMENTS;
-      const out = root + lean * t * t;
-      const half = halfWidth * (1 - 0.85 * t * t * t);
-      for (const side of [-1, 1]) {
-        positions.push(
-          Math.sin(angle) * out + side * half * Math.cos(facing),
-          height * t,
-          Math.cos(angle) * out + side * half * Math.sin(facing),
-        );
-      }
-      if (segment < BLADE_SEGMENTS) {
-        const a = first + segment * 2;
-        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function createPlants(plants: readonly Placement[], d: TankDims, sway: Sway): THREE.InstancedMesh {
-  const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.6, side: THREE.DoubleSide });
-  material.colorNode = mix(color(0x022403), color(0x256a04), positionGeometry.y);
-  // The clump is 1 tall, so the untouched y says how far up a leaf a vertex is. The normal below does not
-  // depend on the geometry, so bending the leaves leaves it right.
-  material.positionNode = sway.position(positionGeometry.y);
-  // Thin leaves let light through, so both faces are lit alike, as if tilted toward the lamp.
-  material.normalNode = transformNormalToView(vec3(0, 0.8, 0.6)).normalize();
-
-  const mesh = new THREE.InstancedMesh(createBladeGeometry(), material, plants.length);
-  const placer = new THREE.Object3D();
-  plants.forEach((p, i) => {
-    placer.position.set(p.x, baseHeight(p, d), p.z);
-    placer.rotation.y = p.rotY;
-    placer.scale.set(p.radius, p.height, p.radius);
-    placer.updateMatrix();
-    mesh.setMatrixAt(i, placer.matrix);
-  });
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
 /** The gravel, and a shape standing on it at every placement. */
-export function createDecorStandIns(placements: readonly Placement[], d: TankDims, sway: Sway): THREE.Group {
+export function createDecorStandIns(placements: readonly Placement[], d: TankDims): THREE.Group {
   // Both sides, for the inside of the open chest lid.
   const wood = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide });
   const grain = mx_noise_float(positionWorld.mul(vec3(30, 220, 30))).add(0.5).saturate();
@@ -251,14 +185,13 @@ export function createDecorStandIns(placements: readonly Placement[], d: TankDim
     else if (p.id === 'tiki') parts = createTiki(p, wood, darkWood);
     else if (p.id === 'chest') parts = createChest(p, wood);
     else if (p.id === 'hut') parts = createHut(p, wood);
-    else continue; // Plants are instanced together below.
+    else continue; // The plants are real, in `flora/plants.ts`.
     const piece = new THREE.Group();
     piece.position.set(p.x, baseHeight(p, d), p.z);
     piece.rotation.y = p.rotY;
     piece.add(...parts);
     group.add(piece);
   }
-  group.add(createPlants(placements.filter((p) => p.id === 'plant'), d, sway));
   return group;
 }
 
