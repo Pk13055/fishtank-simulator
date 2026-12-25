@@ -65,16 +65,27 @@ const PECTORAL_STAND_OFF = 0.35;
 const PECTORAL_SPAN = 0.1;
 /** How far a pectoral's modelled ridges are flattened toward a plain sheet. */
 const PECTORAL_FLATNESS = 0.6;
-/** The soft rays drawn across a pectoral's fan, and how opaque it is: at the fleshy root, along a ray and between. */
-const PECTORAL_RAY_COUNT = 7;
 /** Rays per pixel at which they begin to fade, and at which they are gone. */
 const PECTORAL_RAYS_SHARP = 0.12;
 const PECTORAL_RAYS_GONE = 0.35;
 /** How much of a ray the whole faded fan shows: more than a ray's mean, or the small fin would all but vanish. */
 const PECTORAL_RAY_MEAN = 0.55;
 const PECTORAL_ROOT_OPACITY = 0.95;
-const PECTORAL_RAY_OPACITY = 0.66;
-const PECTORAL_MEMBRANE_OPACITY = 0.16;
+/** How the pelvic fins of a part named `_pelvic` give way to the water: sweep at the tip, in body lengths. */
+const PELVIC_SWAY = 0.022;
+/**
+ * The long streamer: how far behind the body its tip follows the wave (radians), its own slow sweep at the tip,
+ * how many radians of that sweep lie along it, and how much it swings out of a turn instead of curving with the
+ * body.
+ */
+const STREAMER_LAG = 2.4;
+const STREAMER_SWAY = 0.05;
+const STREAMER_SWAY_PHASE = 2.6;
+const STREAMER_TRAIL = 0.12;
+/** The streamer's span along x, for the slope its sway gives the surface. */
+const STREAMER_SPAN = 0.7;
+/** Radians of the tail beat that one glide-and-beat cycle takes, as a multiple: a whole tenth. */
+const GLIDE_RATE = 0.2;
 /** Brightness of the tank's bounce light on the fish, as a share of its colour, per unit of environment intensity. */
 const TANK_BOUNCE = 0.45;
 /**
@@ -111,21 +122,27 @@ const aboutZ = (v: THREE.Node<'vec3'>, angle: THREE.Node<'float'>) => {
   return vec3(v.x.mul(c).sub(v.y.mul(s)), v.x.mul(s).add(v.y.mul(c)), v.z);
 };
 
+/** What a vertex belongs to, which decides how it moves: the fish itself, a pelvic fin or the streamer. */
+type Part = 'body' | 'pelvic' | 'streamer';
+
 /**
  * The vertex and its normal in one frame's pose: a travelling wave that grows toward the tail, a curve into
  * turns, fin flutter, then bank, pitch, yaw and place. `masks` is the model's `color` attribute.
  */
-function swim(wave: Species['wave'], masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
+function swim(wave: Species['wave'], part: Part, masks: Masks, pose: THREE.Node<'vec4'>, shape: THREE.Node<'vec4'>) {
   const pitch = shape.x, bend = shape.z, scale = shape.w;
   const phase = shape.y;
   const finEdge = masks.r, pectoral = masks.b;
   const at = positionGeometry;
-  const fromNose = float(0.5).sub(at.x);
+  // On the streamer, u runs from its root to its tip, which reaches behind the tail.
+  const trailing = part === 'streamer' ? uv().x : float(0);
+  const fromNose = part === 'streamer' ? float(0.5).sub(at.x).min(1) : float(0.5).sub(at.x);
 
   // Travelling wave; every term comes with its slope along x, to turn the normal with it.
   const reach = max(fromNose.sub(STILL_HEAD), 0).div(1 - STILL_HEAD);
   const waveNumber = TWO_PI.mul(wave.waves);
-  const along = fromNose.mul(waveNumber).sub(phase);
+  let along = fromNose.mul(waveNumber).sub(phase);
+  if (part === 'streamer') along = along.sub(trailing.mul(STREAMER_LAG));
   const amplitude = reach.mul(reach).mul(wave.amplitude);
   let sideways: THREE.Node<'float'> = amplitude.mul(sin(along));
   let slope: THREE.Node<'float'> = reach
@@ -133,12 +150,36 @@ function swim(wave: Species['wave'], masks: Masks, pose: THREE.Node<'vec4'>, sha
     .mul(sin(along))
     .add(reach.mul(reach).mul(cos(along)).mul(waveNumber))
     .mul(-wave.amplitude);
+  if (wave.glide > 0) {
+    // Beats a few strokes, then holds its tail nearly still and glides.
+    const beating = float(1).sub(smoothstep(-0.3, 0.6, sin(phase.mul(GLIDE_RATE))).mul(wave.glide));
+    sideways = sideways.mul(beating);
+    slope = slope.mul(beating);
+  }
 
   // Into a turn: head and tail toward the inside, which is -z for a turn to the left (`bend` > 0).
   const behind = max(float(BEND_PIVOT).sub(at.x), 0);
   const ahead = max(at.x.sub(BEND_PIVOT), 0);
   sideways = sideways.sub(bend.mul(BEND_CURVE).mul(behind.mul(behind).add(ahead.mul(ahead).mul(BEND_HEAD_SHARE))));
   slope = slope.sub(bend.mul(BEND_CURVE).mul(ahead.mul(2 * BEND_HEAD_SHARE).sub(behind.mul(2))));
+
+  if (part === 'streamer') {
+    const swaying = trailing.mul(STREAMER_SWAY_PHASE).sub(phase.mul(0.4));
+    const reachBack = trailing.mul(trailing);
+    sideways = sideways.add(reachBack.mul(sin(swaying).mul(STREAMER_SWAY).add(bend.mul(STREAMER_TRAIL))));
+    slope = slope.sub(
+      trailing
+        .mul(2)
+        .mul(sin(swaying).mul(STREAMER_SWAY).add(bend.mul(STREAMER_TRAIL)))
+        .add(reachBack.mul(cos(swaying)).mul(STREAMER_SWAY * STREAMER_SWAY_PHASE))
+        .div(STREAMER_SPAN),
+    );
+  } else if (part === 'pelvic') {
+    // The two give way a little out of step; their red mask runs from the base to the tip.
+    const flank = at.z.sign();
+    const drift = sin(phase.mul(0.6).add(flank.mul(1.3))).add(flank.mul(bend).mul(0.8));
+    sideways = sideways.add(finEdge.mul(finEdge).mul(drift).mul(PELVIC_SWAY));
+  }
 
   const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE);
   const rippleNumber = TWO_PI.mul(FIN_RIPPLE_WAVES);
@@ -170,28 +211,27 @@ const writesMotion = (builder: THREE.NodeBuilder) =>
   (builder as THREE.NodeBuilder & { needsPreviousData(): boolean }).needsPreviousData();
 
 /** `positionNode` for a fish part, which also moves the normal and, for motion vectors, `positionPrevious`. */
-function swimPosition(species: Species, masks: Masks): THREE.Node<'vec3'> {
+function swimPosition(species: Species, masks: Masks, part: Part = 'body'): THREE.Node<'vec3'> {
   const [pose, shape, posePrevious, shapePrevious] = FISH_INSTANCE_ATTRIBUTES.map((name) => attribute(name, 'vec4'));
   return Fn((_inputs: unknown, builder: THREE.NodeBuilder) => {
-    const now = swim(species.wave, masks, pose!, shape!);
+    const now = swim(species.wave, part, masks, pose!, shape!);
     normalLocal.assign(now.normal);
     // Only a pass with a velocity output reads it, as with three's own instancing.
     if (writesMotion(builder)) {
-      positionPrevious.assign(swim(species.wave, masks, posePrevious!, shapePrevious!).position);
+      positionPrevious.assign(swim(species.wave, part, masks, posePrevious!, shapePrevious!).position);
     }
     return now.position;
   })() as THREE.Node<'vec3'>;
 }
 
 /**
- * The living colours the preserved specimen has lost: a richer orange-yellow skin and blue-white lines. The
- * lines and the dark fin edges are told from the skin by how much blue they hold.
+ * The living colours the preserved specimen has lost, as its species gives them. What is bluish in it, such as
+ * the angelfish's lines and dark fin edges, is told from the rest by how much blue it holds.
  */
-function livingColour(scan: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
+function livingColour(scan: THREE.Node<'vec3'>, look: Species['skin']): THREE.Node<'vec3'> {
   const bluish = smoothstep(0.45, 0.85, scan.b.div(max(scan.r, 0.01)));
-  // Orange-gold: with more green than this the skin turns lemon yellow in strong light.
-  const skin = saturation(scan, 1.3).mul(vec3(1.22, 0.97, 0.7));
-  const lines = scan.mul(vec3(0.62, 0.98, 1.6));
+  const skin = saturation(scan, look.saturation).mul(vec3(...look.tint));
+  const lines = scan.mul(vec3(...look.bluishTint));
   return saturation(mix(skin, lines, bluish).max(0), vividness).max(0);
 }
 
@@ -231,12 +271,12 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species, water:
     side: source.side,
     clearcoat: 0.55,
     clearcoatRoughness: 0.18,
-    iridescence: 0.2,
+    iridescence: species.skin.iridescence,
     iridescenceIOR: 1.33,
   });
   material.normalScale.copy(source.normalScale);
   material.iridescenceThicknessMaximum = 420;
-  const colour = livingColour(materialColor.rgb);
+  const colour = livingColour(materialColor.rgb, species.skin);
   material.colorNode = colour;
   material.emissiveNode = tankBounce(colour, water).mul(materialAO);
   // Seen edge on, the outline is thin enough for a light behind the fish to catch it.
@@ -272,19 +312,21 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   const material = new THREE.MeshSSSNodeMaterial({ roughness: 0.6, side: source.side, transparent: true, depthWrite: false });
   // On a pectoral the red mask runs from the root to the rim, and u runs across the fan.
   const outward = masks.r;
-  const across = uv().x.mul(PECTORAL_RAY_COUNT);
+  const look = species.pectoral;
+  const across = uv().x.mul(look.rays);
   // Rays only a few pixels apart would break into dashes, so they fade to the fan's mean as they close up.
   const fine = smoothstep(PECTORAL_RAYS_SHARP, PECTORAL_RAYS_GONE, fwidth(across));
   const ray = mix(cos(across.sub(0.5).mul(TWO_PI)).mul(0.5).add(0.5).pow(3), float(PECTORAL_RAY_MEAN), fine);
-  const root = smoothstep(0.03, 0.4, outward).oneMinus();
+  const root = smoothstep(0.03, look.rootEnd, outward).oneMinus();
   // A blurred copy of the painted fin, which leaves out its hard stripes. The root takes the flank's orange.
   const painted = texture(source.map!).bias(float(3)).rgb;
-  const colour = livingColour(mix(painted, vec3(0.5, 0.24, 0.035), root.mul(0.7))).mul(mix(float(0.9), float(1.3), ray));
+  const tinted = mix(painted, vec3(...look.root), root.mul(look.rootShare));
+  const colour = livingColour(tinted, species.skin).mul(mix(float(0.9), float(1.3), ray));
   material.colorNode = colour;
   material.emissiveNode = tankBounce(colour, water);
   // The membrane clears toward the rim; the rays stay, and end softly.
-  const membrane = mix(float(2.5 * PECTORAL_MEMBRANE_OPACITY), float(PECTORAL_MEMBRANE_OPACITY), smoothstep(0.1, 0.8, outward));
-  const fan = mix(membrane, float(PECTORAL_RAY_OPACITY), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
+  const membrane = mix(float(2.5 * look.membraneOpacity), float(look.membraneOpacity), smoothstep(0.1, 0.8, outward));
+  const fan = mix(membrane, float(look.rayOpacity), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
   material.opacityNode = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
@@ -307,12 +349,33 @@ function createEye(source: THREE.MeshStandardMaterial, species: Species, water: 
   return material;
 }
 
-/** The node material that stands in for one of the model's loaded materials. */
+/** A thin, opaque fin of its own, black pelvic or white streamer, lit through from behind like the other fins. */
+function createLoneFin(
+  source: THREE.MeshStandardMaterial,
+  species: Species,
+  water: WaterTint,
+  part: Part,
+): THREE.MeshSSSNodeMaterial {
+  const masks = attribute('color', 'vec4');
+  const material = new THREE.MeshSSSNodeMaterial({ map: source.map, roughness: source.roughness, side: source.side });
+  const colour = livingColour(materialColor.rgb, species.skin);
+  material.colorNode = colour;
+  material.emissiveNode = tankBounce(colour, water);
+  letLightThrough(material, colour, masks.g);
+  material.receivedShadowPositionNode = positionWorld.add(THIN_SHADOW_OFFSET.mul(masks.g));
+  material.positionNode = swimPosition(species, masks, part);
+  return material;
+}
+
+/** The node material that stands in for one of the model's loaded materials, told by the end of its name. */
 export function createFishMaterial(
   source: THREE.MeshStandardMaterial,
   species: Species,
   water: WaterTint,
 ): THREE.MeshPhysicalNodeMaterial {
-  if (source.name === 'angelfish_eye') return createEye(source, species, water);
-  return source.name === 'angelfish_fin' ? createPectoral(source, species, water) : createSkin(source, species, water);
+  const kind = source.name.slice(source.name.lastIndexOf('_') + 1);
+  if (kind === 'eye') return createEye(source, species, water);
+  if (kind === 'fin') return createPectoral(source, species, water);
+  if (kind === 'pelvic' || kind === 'streamer') return createLoneFin(source, species, water, kind);
+  return createSkin(source, species, water);
 }

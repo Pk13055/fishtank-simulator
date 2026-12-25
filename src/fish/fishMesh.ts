@@ -11,7 +11,7 @@ const INSTANCE_STRIDE = 2 * FRAME_STRIDE;
 export type FishMesh = {
   /** One instanced mesh for each part of the model, all moved by the same instance data. */
   object: THREE.Object3D;
-  /** Poses the first `count` fish, a fraction `alpha` of the way from `previous` to `states`. */
+  /** Poses its `count` fish, from index `first` of the states on, a fraction `alpha` of the way from `previous` to `states`. */
   write(states: FishState[], previous: FishState[], alpha: number): void;
   /** Frees the geometries and materials. The model, and its textures, stay as they were for another mesh. */
   dispose(): void;
@@ -49,7 +49,13 @@ function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
  * `count` fish of one species, from its loaded model. `gltf` is the loaded scene, which is left unchanged: the
  * caller loads it once, keeps it, and may build from it again and again.
  */
-export function createFishMesh(gltf: THREE.Group, species: Species, count: number, water: WaterTint): FishMesh {
+export function createFishMesh(
+  gltf: THREE.Group,
+  species: Species,
+  count: number,
+  water: WaterTint,
+  first = 0,
+): FishMesh {
   /** Turns the simulation's swim phase into the drawn one: see `beatsPerMetre`. */
   const beatScale = species.wave.beatsPerMetre * LENGTHS_PER_BEAT * species.spec.length;
   const instances = new THREE.InstancedInterleavedBuffer(new Float32Array(count * INSTANCE_STRIDE), INSTANCE_STRIDE);
@@ -92,7 +98,7 @@ export function createFishMesh(gltf: THREE.Group, species: Species, count: numbe
     object,
     write(states, previous, alpha) {
       for (let i = 0; i < count; i++) {
-        const a = previous[i]!, b = states[i]!;
+        const a = previous[first + i]!, b = states[first + i]!;
         const at = i * INSTANCE_STRIDE;
         data.copyWithin(at + FRAME_STRIDE, at, at + FRAME_STRIDE);
         data[at] = a.x + (b.x - a.x) * alpha;
