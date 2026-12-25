@@ -2,9 +2,17 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { RUBBLE_PER_PIECE } from '../src/decor/reef';
 import { SMALL_WOBBLE, SWAY_SHARE } from '../src/sim/bubbleSchedule';
-import { bubbleSources, groundHeight, layoutDecor, layoutReef, reefObstacles } from '../src/sim/layout';
+import {
+  bubbleSources,
+  fishObstacles,
+  groundHeight,
+  layoutDecor,
+  layoutReef,
+  reefObstacles,
+  type PlantSpecies,
+} from '../src/sim/layout';
 import type { TankSize } from '../src/sim/settings';
-import { tankDims } from '../src/sim/tank';
+import { cameraFrame, tankDims } from '../src/sim/tank';
 
 test.each([60, 95, 130] as const)('decor stays inside the %i cm tank and never overlaps', (size) => {
   const d = tankDims(size), items = layoutDecor(size);
@@ -153,4 +161,54 @@ test.each([60, 95, 130] as const)('the reef of the %i cm tank is at most 70,000 
   const rubble = (reef.length + 1) * RUBBLE_PER_PIECE * of('rubble');
   const drawn = reef.reduce((sum, p) => sum + of(p.model) + (p.model === 'clam' ? of('clam_mantle') : 0), rubble);
   expect(drawn).toBeLessThanOrEqual(70_000);
+});
+test('plant clumps: 5 to 6 in the small tank, at least 14 in the big one, all three species in each', () => {
+  const plants = (size: TankSize) => layoutDecor(size).filter((p) => p.id === 'plant');
+  expect(plants(60).length).toBeGreaterThanOrEqual(5);
+  expect(plants(60).length).toBeLessThanOrEqual(6);
+  expect(plants(130).length).toBeGreaterThanOrEqual(14);
+  for (const size of [60, 95, 130] as const) {
+    expect(new Set(plants(size).map((p) => p.plant))).toEqual(new Set<PlantSpecies>(['eelgrass', 'feather', 'red']));
+  }
+});
+
+test.each([60, 95, 130] as const)('plants in the %i cm tank leave the window, bubble columns and front gravel clear', (size) => {
+  const d = tankDims(size), camera = cameraFrame(d);
+  const columns = bubbleSources(size).slice(0, -1);
+  for (const p of layoutDecor(size).filter((q) => q.id === 'plant')) {
+    // Front gravel: only the far sides of the tank have plants in front of its middle.
+    if (p.z + p.radius > 0.15 * d.depth) expect(Math.abs(p.x) - p.radius).toBeGreaterThan(0.32 * d.width);
+    // The clump as the camera sees it on the back pane, where the window's middle lies (measured off the picture).
+    const onPane = (camera.z + d.depth / 2) / (camera.z - p.z);
+    const left = (p.x - p.radius) * onPane, right = (p.x + p.radius) * onPane;
+    const top = camera.y + (p.height - camera.y) * onPane;
+    if (right > -0.22 * d.width && left < -0.02 * d.width) expect(top).toBeLessThan(0.44 * d.height);
+    for (const s of columns) {
+      expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(p.radius + s.spread * (1 + SWAY_SHARE) + SMALL_WOBBLE);
+    }
+  }
+});
+
+// Fish brush past soft leaves, so only the dense core of a clump is solid to them.
+test.each([60, 95, 130] as const)('fish are kept out of the core of each %i cm clump, not its whole spread', (size) => {
+  const items = layoutDecor(size), solid = fishObstacles(items);
+  expect(solid).toHaveLength(items.length);
+  items.forEach((p, i) => {
+    if (p.id !== 'plant') expect(solid[i]).toEqual(p);
+    else {
+      expect(solid[i]!.radius).toBeLessThan(p.radius);
+      expect(solid[i]!.radius).toBeGreaterThan(0);
+      expect(solid[i]!.height).toBeLessThan(p.height);
+    }
+  });
+});
+
+test.each([60, 95, 130] as const)('no reef piece of the %i cm tank stands below the bottom of the picture', (size) => {
+  const d = tankDims(size), camera = cameraFrame(d);
+  const bottom = Math.atan2(camera.targetY - camera.y, camera.z) - ((camera.fovDeg / 2) * Math.PI) / 180;
+  for (const p of layoutReef(size)) {
+    // A quarter of the way up: at least three quarters of the piece is in the picture.
+    const quarter = groundHeight(p.x, p.z, d) + p.height / 4;
+    expect(Math.atan2(quarter - camera.y, camera.z - p.z)).toBeGreaterThan(bottom);
+  }
 });

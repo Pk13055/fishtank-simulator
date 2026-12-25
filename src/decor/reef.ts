@@ -1,6 +1,7 @@
 // The reef: every coral model drawn once, instanced over its pieces, with rubble about their feet.
 import * as THREE from 'three/webgpu';
 import { bakeGeometry } from '../fish/fishMesh';
+import { LEAF_BEND, LEAF_MOTION } from '../flora/sway';
 import { groundHeight, type Placement, type ReefModel, type ReefPiece } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
@@ -9,6 +10,8 @@ import {
   CORAL_PALETTES,
   createCoralMaterial,
   createMantleMaterial,
+  MANTLE_SWAY_REACH,
+  SWAY_REACH,
   type CoralContext,
 } from './coralMaterial';
 
@@ -16,13 +19,36 @@ import {
 const MANTLE = 'clam_mantle';
 /** A piece's foot is sunk this share of its height into the gravel; domes more, so that they do not sit like balls. */
 const SINK_SHARE = 0.07;
-const DOME_SINK_SHARE = 0.16;
+const DOME_SINK_SHARE = 0.22;
 const DOMES: readonly ReefModel[] = ['brain', 'star'];
+/** The table's stem is drawn out this much, to lift its plate clear of what grows round it. */
+const TABLE_STRETCH = 1.5;
 /** Stones about each piece's foot, at most this many and this wide (130 cm tank, metres from their axis). */
 export const RUBBLE_PER_PIECE = 3;
 const RUBBLE_MIN = 0.008;
 const RUBBLE_MAX = 0.02;
 const RUBBLE_SEED = 7;
+
+/** A swaying part's bend per metre toward its tip: a soft coral is about a tenth of a metre long. */
+const BEND_PER_METRE = 8;
+
+/**
+ * Adds what `Sway.position` reads, in one buffer. A vertex bends more the further up the model it is (the
+ * blue of its vertex colour), and the mantle the further out toward a lip (its green is the way across).
+ */
+function addSway(geometry: THREE.BufferGeometry, reach: number, mantle: boolean): void {
+  const mask = geometry.getAttribute('color');
+  const position = geometry.getAttribute('position');
+  const stride = 6;
+  const data = new Float32Array(position.count * stride);
+  for (let i = 0; i < position.count; i++) {
+    const share = mantle ? Math.abs(mask.getY(i) * 2 - 1) : mask.getZ(i);
+    data.set([0, BEND_PER_METRE, 0, share, reach, position.getX(i) * 3], i * stride);
+  }
+  const buffer = new THREE.InterleavedBuffer(data, stride);
+  geometry.setAttribute(LEAF_BEND, new THREE.InterleavedBufferAttribute(buffer, 4, 0));
+  geometry.setAttribute(LEAF_MOTION, new THREE.InterleavedBufferAttribute(buffer, 2, 4));
+}
 
 /** One instance of a model: where it stands, and which of the model's colourings it takes and how bright. */
 type Instance = { matrix: THREE.Matrix4; tint: number };
@@ -51,11 +77,14 @@ function lookUp(source: THREE.Group, pieces: readonly ReefPiece[]): Map<string, 
 function place(geometry: THREE.BufferGeometry, piece: ReefPiece, d: TankDims): THREE.Matrix4 {
   const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(piece.tilt, piece.rotY, 0, 'YXZ'));
   const position = geometry.getAttribute('position');
+  const stretch = piece.model === 'table' ? TABLE_STRETCH : 1;
   const vertex = new THREE.Vector3();
   let reach = 0;
   let top = 0;
   for (let i = 0; i < position.count; i++) {
-    vertex.fromBufferAttribute(position, i).applyQuaternion(turn);
+    vertex.fromBufferAttribute(position, i);
+    vertex.y *= stretch;
+    vertex.applyQuaternion(turn);
     reach = Math.max(reach, Math.hypot(vertex.x, vertex.z));
     top = Math.max(top, vertex.y);
   }
@@ -70,7 +99,7 @@ function place(geometry: THREE.BufferGeometry, piece: ReefPiece, d: TankDims): T
   return new THREE.Matrix4().compose(
     new THREE.Vector3(piece.x, ground - top * scale * sink, piece.z),
     turn,
-    new THREE.Vector3().setScalar(scale),
+    new THREE.Vector3(scale, scale * stretch, scale),
   );
 }
 
@@ -144,6 +173,8 @@ export function createReef(
   const drawn: THREE.InstancedMesh[] = [];
   for (const [name, instances] of instancesOf) {
     const geometry = geometries.get(name)!;
+    const reach = name === MANTLE ? MANTLE_SWAY_REACH : SWAY_REACH[name as ReefModel];
+    if (reach !== undefined) addSway(geometry, reach, name === MANTLE);
     let material: THREE.Material;
     if (name === MANTLE) material = createMantleMaterial(ctx);
     else {

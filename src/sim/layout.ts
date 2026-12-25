@@ -3,39 +3,83 @@ import { tankDims, type TankDims } from './tank';
 
 export type DecorId = 'volcano' | 'tiki' | 'chest' | 'hut' | 'plant' | 'coral';
 
+/** What grows in a clump: a tall ribbon grass, a feathery green *Caulerpa*, or a low, finely branched red alga. */
+export type PlantSpecies = 'eelgrass' | 'feather' | 'red';
+
 /**
  * One piece of decor, in metres. It stands on the gravel at (`x`, `z`), turned `rotY` radians about +y,
  * and fits inside an upright cylinder of this `radius` and `height`.
  */
-export type Placement = { id: DecorId; x: number; z: number; rotY: number; height: number; radius: number };
+export type Placement = {
+  id: DecorId;
+  x: number;
+  z: number;
+  rotY: number;
+  height: number;
+  radius: number;
+  /** Of a `plant` only. */
+  plant?: PlantSpecies;
+};
 
 /** A placement in the 130 cm tank, with `x` and `z` as fractions of half the width and half the depth. */
-type Spot = { id: DecorId; x: number; z: number; rotY: number; height: number; radius: number; minSize: TankSize };
+type Spot = Placement & { minSize: TankSize };
 
 const SPOTS: readonly Spot[] = [
   { id: 'volcano', x: -0.42, z: -0.35, rotY: 0, height: 0.33, radius: 0.21, minSize: 60 },
   { id: 'tiki', x: 0.55, z: -0.28, rotY: -0.38, height: 0.19, radius: 0.065, minSize: 60 },
   { id: 'chest', x: 0.1, z: 0.12, rotY: 0.4, height: 0.085, radius: 0.065, minSize: 60 },
   { id: 'hut', x: 0.16, z: -0.55, rotY: -0.3, height: 0.215, radius: 0.13, minSize: 95 },
-  { id: 'plant', x: -0.08, z: -0.82, rotY: 4.1, height: 0.47, radius: 0.045, minSize: 60 },
-  { id: 'plant', x: 0.86, z: -0.62, rotY: 1, height: 0.53, radius: 0.045, minSize: 60 },
-  { id: 'plant', x: -0.9, z: -0.15, rotY: 2.4, height: 0.4, radius: 0.045, minSize: 60 },
-  { id: 'plant', x: 0.7, z: -0.78, rotY: 5.7, height: 0.58, radius: 0.045, minSize: 95 },
-  { id: 'plant', x: -0.8, z: 0.3, rotY: 0.3, height: 0.25, radius: 0.045, minSize: 95 },
 ];
+
+/**
+ * The plant clumps: thickest in the back corners and beside decor, clear of the window's middle, the bubble
+ * columns and the open front gravel. A clump's cylinder holds all its leaves at rest.
+ */
+const PLANT_SPOTS: readonly Spot[] = [
+  { id: 'plant', plant: 'eelgrass', x: 0.897, z: -0.789, rotY: 0, height: 0.55, radius: 0.064, minSize: 60 },
+  { id: 'plant', plant: 'eelgrass', x: -0.892, z: -0.371, rotY: 0, height: 0.5, radius: 0.066, minSize: 60 },
+  { id: 'plant', plant: 'feather', x: 0.885, z: 0.057, rotY: 0, height: 0.27, radius: 0.07, minSize: 60 },
+  { id: 'plant', plant: 'feather', x: -0.885, z: 0.043, rotY: 0, height: 0.24, radius: 0.068, minSize: 60 },
+  { id: 'plant', plant: 'red', x: -0.854, z: 0.443, rotY: 0, height: 0.11, radius: 0.062, minSize: 60 },
+  { id: 'plant', plant: 'red', x: 0.729, z: -0.463, rotY: 0, height: 0.13, radius: 0.055, minSize: 60 },
+  { id: 'plant', plant: 'feather', x: 0.717, z: -0.831, rotY: 0, height: 0.34, radius: 0.05, minSize: 95 },
+  { id: 'plant', plant: 'eelgrass', x: 0.905, z: -0.337, rotY: 0, height: 0.43, radius: 0.058, minSize: 95 },
+  { id: 'plant', plant: 'eelgrass', x: -0.932, z: -0.880, rotY: 0, height: 0.56, radius: 0.04, minSize: 95 },
+  { id: 'plant', plant: 'red', x: 0.885, z: 0.500, rotY: 0, height: 0.1, radius: 0.06, minSize: 95 },
+  { id: 'plant', plant: 'red', x: -0.054, z: -0.863, rotY: 0, height: 0.1, radius: 0.046, minSize: 95 },
+  { id: 'plant', plant: 'eelgrass', x: 0.569, z: -0.857, rotY: 0, height: 0.45, radius: 0.04, minSize: 130 },
+  { id: 'plant', plant: 'red', x: 0.711, z: -0.029, rotY: 0, height: 0.09, radius: 0.046, minSize: 130 },
+  { id: 'plant', plant: 'red', x: 0.346, z: -0.014, rotY: 0, height: 0.085, radius: 0.048, minSize: 130 },
+  { id: 'plant', plant: 'feather', x: -0.843, z: 0.800, rotY: 0, height: 0.17, radius: 0.055, minSize: 130 },
+];
+
+/**
+ * The share of a clump's radius and height that is solid to the fish. A real fish brushes through the soft outer
+ * leaves and over the thin tips, and goes round only the dense stems in the middle.
+ */
+const PLANT_CORE_RADIUS = 0.45;
+const PLANT_CORE_HEIGHT = 0.6;
+
+/** The decor as the fish have to avoid it: all of it, but of a plant only its core. */
+export function fishObstacles(placements: readonly Placement[]): Placement[] {
+  return placements.map((p) =>
+    p.id === 'plant' ? { ...p, radius: p.radius * PLANT_CORE_RADIUS, height: p.height * PLANT_CORE_HEIGHT } : p,
+  );
+}
 
 /** The decor of one tank size, at the same places relative to the tank and scaled to fit it. */
 export function layoutDecor(size: TankSize): Placement[] {
   const d = tankDims(size);
   // The depth shrinks fastest from tank to tank, so scaling by it keeps neighbours from touching.
   const scale = d.depth / tankDims(130).depth;
-  return SPOTS.filter((spot) => size >= spot.minSize).map(({ id, x, z, rotY, height, radius }) => ({
+  return [...SPOTS, ...PLANT_SPOTS].filter((spot) => size >= spot.minSize).map(({ id, x, z, rotY, height, radius, plant }) => ({
     id,
     x: (x * d.width) / 2,
     z: (z * d.depth) / 2,
     rotY,
     height: height * scale,
     radius: radius * scale,
+    plant,
   }));
 }
 
@@ -54,7 +98,7 @@ const REEF_SHAPES = {
   lobe: 1.92,
   staghorn: 2.46,
   star: 1.2,
-  table: 0.9,
+  table: 1.4,
 } as const;
 
 export type ReefModel = keyof typeof REEF_SHAPES;
@@ -84,25 +128,25 @@ type ReefSpot = {
  */
 const REEF_SPOTS: readonly ReefSpot[] = [
   // At the volcano's foot.
-  { model: 'brain', x: -0.605, z: 0.435, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.085, minSize: 60 },
-  { model: 'star', x: -0.420, z: 0.421, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.055, minSize: 60 },
-  { model: 'finger', x: -0.921, z: 0.452, rotY: 1.2, tilt: 0.1, tint: 0.15, radius: 0.045, minSize: 95 },
-  { model: 'leaf', x: -0.780, z: 0.620, rotY: -0.5, tilt: 0.05, tint: 0.2, radius: 0.062, minSize: 95 },
-  { model: 'lobe', x: -0.920, z: 0.130, rotY: 1.9, tilt: -0.08, tint: 0.3, radius: 0.048, minSize: 130 },
-  { model: 'bush', x: -0.920, z: -0.433, rotY: 0.9, tilt: 0.06, tint: 0.55, radius: 0.05, minSize: 130 },
-  { model: 'cauliflower', x: -0.098, z: 0.156, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.06, minSize: 60 },
+  { model: 'brain', x: -0.642, z: 0.347, rotY: 0.4, tilt: 0.08, tint: 0.1, radius: 0.073, minSize: 60 },
+  { model: 'star', x: -0.479, z: 0.369, rotY: 2.1, tilt: -0.1, tint: 0.45, radius: 0.044, minSize: 60 },
+  { model: 'finger', x: -0.768, z: 0.228, rotY: 1.2, tilt: 0.1, tint: 0.15, radius: 0.031, minSize: 95 },
+  { model: 'leaf', x: -0.536, z: 0.541, rotY: -0.5, tilt: 0.05, tint: 0.2, radius: 0.044, minSize: 95 },
+  { model: 'lobe', x: -0.139, z: 0.254, rotY: 1.9, tilt: -0.08, tint: 0.3, radius: 0.027, minSize: 130 },
+  { model: 'bush', x: -0.214, z: 0.236, rotY: 0.9, tilt: 0.06, tint: 0.55, radius: 0.034, minSize: 130 },
+  { model: 'cauliflower', x: -0.067, z: -0.068, rotY: 3.4, tilt: 0.12, tint: 0.7, radius: 0.039, minSize: 60 },
   // Behind the chest and about the hut and the tiki.
-  { model: 'table', x: 0.79, z: 0.02, rotY: -0.25, tilt: 0.32, tint: 0.2, radius: 0.11, minSize: 60 },
-  { model: 'fan', x: 0.52, z: -0.8, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.065, minSize: 60 },
-  { model: 'bush', x: 0.529, z: 0.118, rotY: 2.6, tilt: 0.05, tint: 0.1, radius: 0.07, minSize: 60 },
-  { model: 'brain', x: 0.489, z: 0.454, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.07, minSize: 60 },
-  { model: 'cauliflower', x: 0.64, z: 0.48, rotY: 0.8, tilt: 0.08, tint: 0.25, radius: 0.045, minSize: 95 },
-  { model: 'leaf', x: 0.790, z: 0.550, rotY: 0.25, tilt: -0.04, tint: 0.7, radius: 0.055, minSize: 95 },
-  { model: 'star', x: 0.912, z: 0.347, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.055, minSize: 95 },
-  { model: 'staghorn', x: 0.745, z: -0.39, rotY: 1.6, tilt: 0.07, tint: 0.8, radius: 0.06, minSize: 60 },
-  { model: 'finger', x: 0.93, z: 0.6, rotY: 2.8, tilt: -0.1, tint: 0.8, radius: 0.042, minSize: 130 },
-  { model: 'clam', x: 0.351, z: 0.143, rotY: -0.35, tilt: -0.05, tint: 0.3, radius: 0.065, minSize: 95 },
-  { model: 'lobe', x: 0.931, z: -0.354, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.036, minSize: 130 },
+  { model: 'table', x: 0.460, z: 0.280, rotY: -0.25, tilt: 0.1, tint: 0.2, radius: 0.074, minSize: 60 },
+  { model: 'fan', x: 0.429, z: -0.846, rotY: -0.15, tilt: 0.03, tint: 0.2, radius: 0.05, minSize: 60 },
+  { model: 'bush', x: 0.412, z: 0.574, rotY: 2.6, tilt: 0.05, tint: 0.1, radius: 0.044, minSize: 60 },
+  { model: 'brain', x: 0.745, z: 0.303, rotY: 3.7, tilt: -0.12, tint: 0.75, radius: 0.053, minSize: 60 },
+  { model: 'cauliflower', x: 0.505, z: 0.518, rotY: 0.8, tilt: 0.08, tint: 0.25, radius: 0.035, minSize: 95 },
+  { model: 'leaf', x: 0.593, z: 0.544, rotY: 0.25, tilt: -0.04, tint: 0.7, radius: 0.037, minSize: 95 },
+  { model: 'star', x: 0.266, z: 0.231, rotY: 4.4, tilt: 0.1, tint: 0.85, radius: 0.035, minSize: 95 },
+  { model: 'staghorn', x: 0.505, z: -0.581, rotY: 1.6, tilt: 0.07, tint: 0.3, radius: 0.035, minSize: 60 },
+  { model: 'finger', x: 0.490, z: -0.021, rotY: 2.8, tilt: -0.1, tint: 0.8, radius: 0.033, minSize: 130 },
+  { model: 'clam', x: 0.613, z: 0.196, rotY: -0.35, tilt: -0.05, tint: 0.3, radius: 0.054, minSize: 95 },
+  { model: 'lobe', x: 0.014, z: -0.092, rotY: 0.3, tilt: 0.1, tint: 0.8, radius: 0.027, minSize: 130 },
 ];
 
 /** The reef of one tank size, placed and scaled as the decor is. */

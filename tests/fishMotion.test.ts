@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
-import { groundHeight, layoutDecor, layoutReef, reefObstacles } from '../src/sim/layout';
+import { fishObstacles, groundHeight, layoutDecor, layoutReef, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
@@ -13,8 +13,11 @@ const specs: FishSpec[] = [
   { length: 0.12, cruise: 0.05, maxTurn: 1.2, depthBand: [0.35, 0.75] },
   { length: 0.07, cruise: 0.06, maxTurn: 1.8, depthBand: [0.2, 0.55] },
 ];
-/** Everything the fish of one tank size steer round: the decor and the reef. */
-const furnishings = (size: TankSize) => [...layoutDecor(size), ...reefObstacles(layoutReef(size), tankDims(size))];
+/** Everything the fish of one tank size steer round: the decor (of plants, the cores) and the reef. */
+const furnishings = (size: TankSize) => [
+  ...fishObstacles(layoutDecor(size)),
+  ...reefObstacles(layoutReef(size), tankDims(size)),
+];
 const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), furnishings(size), createRng(seed));
 
 test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touching anything', (size) => {
@@ -27,7 +30,7 @@ test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touchin
       expect(Math.abs(f.z)).toBeLessThan(d.depth / 2 - r * 0.9);
       expect(f.y).toBeGreaterThan(groundHeight(f.x, f.z, d) + 0.02);
       expect(f.y).toBeLessThan(d.height - 0.03);
-      for (const o of decor) if (o.id !== 'plant' && f.y < o.height) expect(Math.hypot(f.x - o.x, f.z - o.z)).toBeGreaterThan(o.radius);
+      for (const o of decor) if (f.y < o.height) expect(Math.hypot(f.x - o.x, f.z - o.z)).toBeGreaterThan(o.radius);
     });
     const [a, b] = sim.fish; expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(0.06);
   }
@@ -57,8 +60,9 @@ const halfHeight = (spec: FishSpec) => spec.length * 0.3;
 // limit holds is collected over several seeds and asserted once, which is much quicker than asserting every step.
 // These limits are for the whole body: the centre, the nose and the tail, and half the height above and below.
 test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i cm tank and never get stuck', (size) => {
+  // Fish may pass through a clump's soft outer leaves and tips (`fishObstacles`), never through its core.
   const d = tankDims(size), decor = furnishings(size);
-  let wall = 9, gravel = 9, surface = 9, ornament = 9, apart = 9;
+  let wall = 9, gravel = 9, surface = 9, ornament = 9, apart = 9, stems = 9;
   // The least ground any fish covered in any one minute, as a fraction of the tank.
   let roam = 9;
   for (const seed of [2, 3, 4, 27, 43]) {
@@ -79,6 +83,8 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
           surface = Math.min(surface, d.height - y - tall);
           for (const o of decor) if (o.id !== 'plant' && y - tall < o.height) ornament = Math.min(ornament, Math.hypot(x - o.x, z - o.z) - o.radius);
         }
+        // A plant's core holds off the fish's middle; its nose and tail may brush in among the stems.
+        for (const o of decor) if (o.id === 'plant' && f.y < o.height) stems = Math.min(stems, Math.hypot(f.x - o.x, f.z - o.z) - o.radius);
         span.left = Math.min(span.left, f.x);
         span.right = Math.max(span.right, f.x);
         span.back = Math.min(span.back, f.z);
@@ -92,7 +98,7 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
       }
     }
   }
-  expect({ wall, gravel, surface, ornament, apart }).toSatisfy((m: object) => Object.values(m).every((v) => v > 0));
+  expect({ wall, gravel, surface, ornament, apart, stems }).toSatisfy((m: object) => Object.values(m).every((v) => v > 0));
   expect(roam).toBeGreaterThan(0.2);
 });
 
@@ -129,7 +135,7 @@ test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank'
         for (const f of sim.fish) {
           const open = Math.abs(f.x) < d.width / 2 && Math.abs(f.z) < d.depth / 2 && f.y > groundHeight(f.x, f.z, d) && f.y < d.height;
           if (!open) outside++;
-          for (const o of decor) if (o.id !== 'plant' && f.y < o.height && Math.hypot(f.x - o.x, f.z - o.z) <= o.radius) outside++;
+          for (const o of decor) if (f.y < o.height && Math.hypot(f.x - o.x, f.z - o.z) <= o.radius) outside++;
         }
       }
       expect(sim.fish).toHaveLength(crowd.length);
