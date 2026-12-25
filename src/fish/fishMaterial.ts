@@ -213,7 +213,7 @@ const addedLightLevel = () =>
  * above leaves out: without it the flanks, the side the viewer sees, are far darker than in a real tank. It has
  * come through the water, so it takes on some of the water's colour.
  */
-function tankBounce(colour: THREE.Node<'vec3'>, water: WaterTint): THREE.Node<'vec3'> {
+export function tankBounce(colour: THREE.Node<'vec3'>, water: WaterTint): THREE.Node<'vec3'> {
   const scatter = water.colourNode;
   const hue = scatter.div(max(max(scatter.r, scatter.g), max(scatter.b, 1e-4)));
   const tint = mix(float(BOUNCE_TINT_MURKY), float(BOUNCE_TINT_CLEAR), water.clarityNode);

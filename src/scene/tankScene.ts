@@ -5,11 +5,13 @@ import { createGlass } from '../decor/glass';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
+import type { LeafTextures } from '../flora/leafTextures';
+import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, layoutDecor } from '../sim/layout';
+import { bubbleSources, fishObstacles, layoutDecor } from '../sim/layout';
 import { createLean } from '../sim/lean';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
@@ -26,7 +28,7 @@ import { createShafts, lampShaftGain, LAYER_SHAFTS, type Shafts } from '../water
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
-import { createDecorStandIns, createSecondFishStandIn, SECOND_FISH_SPEC } from './standIns';
+import { createSecondFishStandIn, SECOND_FISH_SPEC } from './standIns';
 import { createSun } from './sun';
 import { createBackWindow } from './window';
 
@@ -57,11 +59,12 @@ const FISH_SEED = 1;
  * The loaded models, by name: loaded once, and every tank is built from them.
  *
  * Ownership: a tank owns its geometries and materials, and disposes them with itself; a loaded model owns its
- * textures and source buffers, which live as long as the page. So nothing in a tank may share a geometry or a
+ * textures and source buffers, which live as long as the page, as do the painted leaf textures. So nothing in a tank may share a geometry or a
  * material with a loaded model: it takes a copy (attributes and index too), and only the textures are shared.
  */
 export type Models = {
   angelfish: THREE.Group;
+  leaves: LeafTextures;
   gravel: THREE.Group;
 };
 
@@ -165,9 +168,10 @@ export function createTankScene(ctx: {
   const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
-  contents.add(glass, createGravel(d, decor, gravelParts), createDecorStandIns(decor, d, sway), keyLight);
+  const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
+  contents.add(glass, createGravel(d, decor, gravelParts), keyLight);
 
-  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
+  const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, fishObstacles(decor), createRng(FISH_SEED));
   const second = createSecondFishStandIn();
   contents.add(second);
 
@@ -186,13 +190,13 @@ export function createTankScene(ctx: {
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, angelfish.object, ...mirrors.objects]) {
+  for (const root of [contents, plants.object, angelfish.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, angelfish.object, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, plants.object, angelfish.object, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the surface, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
@@ -302,6 +306,7 @@ export function createTankScene(ctx: {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      plants.dispose();
       angelfish.dispose();
       mirrors.dispose();
       shafts.dispose();
