@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { createFishInspector } from '../fish/fishInspector';
 import { SPECIES, type SpeciesName } from '../fish/species';
-import { setAnisotropy } from '../renderer/anisotropy';
+import { filterTextures } from '../renderer/anisotropy';
 import { watchGpu } from '../renderer/deviceLimits';
 import { createPipeline, type Pipeline, type View } from '../renderer/pipeline';
 import {
@@ -223,7 +223,7 @@ export function createStage(ctx: {
     let tank: TankScene | undefined;
     let picture: Pipeline;
     try {
-      setAnisotropy(modelRoots, leafMaps, quality.anisotropy);
+      filterTextures(modelRoots, models.gravel, leafMaps, quality);
       tank = createTankScene({
         renderer, quality, settings, sunPin, snailFalls: ctx.snailFalls, models,
         // The same fish where they were, for a tank that is only drawn differently.
@@ -509,7 +509,7 @@ export function createStage(ctx: {
     if (inspect) return;
     sized = { ultra: shown.ultra, asked: ctx.quality(shown.ultra).supersample };
     resize();
-    setAnisotropy(modelRoots, leafMaps, ctx.quality(shown.ultra).anisotropy);
+    filterTextures(modelRoots, models.gravel, leafMaps, ctx.quality(shown.ultra));
     chosen = modeOfShown(shown.ultra, chosen);
     scaling.setMode(chosen);
   }
