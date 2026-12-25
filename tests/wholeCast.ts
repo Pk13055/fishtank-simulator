@@ -1,5 +1,6 @@
 // Shared by the tests of the whole cast: the 130 cm tank it swims in, and how close anything came to anything.
 import { rosterOf, SPECIES, type SpeciesName } from '../src/fish/species';
+import type { Sight } from '../src/sim/cursor';
 import { createFishSim, type FishState } from '../src/sim/fishMotion';
 import {
   fishObstacles,
@@ -11,7 +12,7 @@ import {
   reefObstacles,
 } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { tankDims } from '../src/sim/tank';
+import { cameraFrame, tankDims } from '../src/sim/tank';
 
 export const DT = 1 / 60;
 export const d = tankDims(130);
@@ -52,3 +53,19 @@ export function measureMargins(fish: FishState[], margins: Margins): void {
     }
   }
 }
+
+/** `npm run test:long` sets it: every seed, ten minutes each, and what only a quiet machine can judge. */
+export const LONG = !!process.env.LONG;
+export const SEEDS = LONG ? [1, 2, 3, 11, 29] : [1, 2, 3];
+
+const camera = cameraFrame(d);
+/** The viewer's line of sight through (`x`, `y`) on the plane at mid-depth, the camera's drift aside. */
+export const sightThrough = (x: number, y: number): Sight => ({
+  origin: { x: 0, y: camera.y, z: camera.z },
+  direction: { x, y: y - camera.y, z: -camera.z },
+});
+/** Where on the plane at mid-depth the viewer sees a point. */
+export const onScreen = (p: { x: number; y: number; z: number }) => ({
+  x: (p.x * camera.z) / (camera.z - p.z),
+  y: camera.y + ((p.y - camera.y) * camera.z) / (camera.z - p.z),
+});
