@@ -201,6 +201,10 @@ function growLeaf(l: Leaf, d: TankDims, size: number, stirShare: number, out: Bu
   }
 }
 
+/** Where a swaying vertex is tried, in x and z: at rest and along each axis, and at the four corners. */
+const SWAY_AXES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const SWAY_DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+
 /** The props near enough to a clump for its leaves to meet, and whether it stands right by one. */
 function stoneNear(p: Placement, props: readonly Placement[], size: number): { near: Placement[]; by: boolean } {
   const gap = (q: Placement) => Math.hypot(p.x - q.x, p.z - q.z) - p.radius - q.radius;
@@ -210,7 +214,8 @@ function stoneNear(p: Placement, props: readonly Placement[], size: number): { n
 
 /**
  * Whether the leaf in `position` from `from` on, `across` vertices to a row, meets stone at rest or anywhere in
- * its sway: `motion` from `fromMotion` on says how far each vertex goes.
+ * its sway: `motion` from `fromMotion` on says how far each vertex goes. The leaf's own sway moves x and z each on
+ * its own, so both can be at their ends at once; the stir pushes it one way, whichever that is.
  */
 function meetsStone(out: Buffers, from: number, fromMotion: number, across: number, near: readonly Placement[], d: TankDims): boolean {
   const scale = tankScale(d);
@@ -220,8 +225,9 @@ function meetsStone(out: Buffers, from: number, fromMotion: number, across: numb
     const i = from + v * 3;
     const share = out.bend[(i / 3) * 4 + 3]!;
     const m = fromMotion + v * 3;
-    const tip = out.motion[m]! * (IDLE_REACH * scale + STIR_REACH * widthScale * out.motion[m + 2]!);
-    const sway = tip * share * share;
+    const idle = out.motion[m]! * IDLE_REACH * scale * share * share;
+    const stir = out.motion[m]! * STIR_REACH * widthScale * out.motion[m + 2]! * share * share;
+    const along = idle + stir, corner = idle + stir * Math.SQRT1_2;
     // The vertex, and halfway on to the one a row further up.
     const next = v + across < vertices ? i + across * 3 : i;
     for (const t of [0, 0.5]) {
@@ -229,8 +235,11 @@ function meetsStone(out: Buffers, from: number, fromMotion: number, across: numb
       const y = out.position[i + 1]! + (out.position[next + 1]! - out.position[i + 1]!) * t;
       const z = out.position[i + 2]! + (out.position[next + 2]! - out.position[i + 2]!) * t;
       for (const q of near) {
-        for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          if (isInStone(q, d, x + dx * sway, y, z + dz * sway)) return true;
+        for (const [dx, dz] of SWAY_AXES) {
+          if (isInStone(q, d, x + dx * along, y, z + dz * along)) return true;
+        }
+        for (const [dx, dz] of SWAY_DIAGONALS) {
+          if (isInStone(q, d, x + dx * corner, y, z + dz * corner)) return true;
         }
       }
     }
