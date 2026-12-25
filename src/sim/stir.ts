@@ -1,6 +1,6 @@
 // The cursor as a fingertip in the water: where it is, how fast it moves and how strongly that stirs. It follows
 // the pointer a little behind, at a limited speed, so that a flick of the mouse draws a path, not a jump.
-import { tankDims, type TankDims, type Vec3 } from './tank';
+import type { TankDims, Vec3 } from './tank';
 
 export type StirState = {
   x: number;
@@ -21,9 +21,9 @@ export type StirState = {
 /** Seconds for the finger to close most of the way on the pointer, and for its velocity to follow. */
 const FOLLOW_SECONDS = 0.07;
 const VELOCITY_SECONDS = 0.12;
-/** Fastest the finger travels, in metres per second in the 130 cm tank. */
+/** Fastest the finger travels, in metres per second. */
 const MAX_SPEED = 2;
-/** The speed, in metres per second in the 130 cm tank, that stirs to about two thirds. */
+/** The speed, in metres per second, that stirs to about two thirds. */
 const FULL_SPEED = 0.4;
 /** Share of the speed toward or away from the viewer that counts. */
 const DEPTH_SPEED_SHARE = 0.5;
@@ -45,14 +45,12 @@ function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
 }
 
-export function createStir(d: TankDims): {
+export function createStir(): {
   state: StirState;
   previous: StirState;
   /** One fixed step toward `target`, the point under the pointer, or null when the pointer is away. */
   step(dt: number, target: Vec3 | null, clicks: number): void;
 } {
-  // A smaller tank is stirred at smaller speeds, so the same movement of the mouse does the same.
-  const scale = d.width / tankDims(130).width;
   const state: StirState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, strength: 0, tap: 0, aimX: 0, aimZ: 0 };
   const previous: StirState = { ...state };
   /** Where the finger is heading: the pointer's last place in the tank. */
@@ -86,7 +84,7 @@ export function createStir(d: TankDims): {
       let dy = (aim.y - state.y) * follow;
       let dz = (aim.z - state.z) * follow;
       const travel = Math.hypot(dx, dy, dz);
-      const most = MAX_SPEED * scale * dt;
+      const most = MAX_SPEED * dt;
       if (travel > most) {
         dx *= most / travel;
         dy *= most / travel;
@@ -101,7 +99,7 @@ export function createStir(d: TankDims): {
       state.vy += (dy / dt - state.vy) * catchUp;
       vz += (dz / dt - vz) * catchUp;
       const speed = Math.hypot(state.vx, state.vy, vz * DEPTH_SPEED_SHARE);
-      state.strength = 1 - Math.exp(-speed / (FULL_SPEED * scale));
+      state.strength = 1 - Math.exp(-speed / FULL_SPEED);
     },
   };
 }

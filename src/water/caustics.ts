@@ -90,7 +90,7 @@ const DROP_SLOPE = 0.6;
  */
 const STIR_LIGHT = 14;
 const BREEZE_SEED = 23;
-/** Water depth (metres) the figures above are chosen for; other tanks scale them to keep the look. */
+/** Water depth (metres) the figures above are chosen for. */
 const REFERENCE_DEPTH = 0.71;
 /** Cap on the brightness of one triangle: at a fold its area goes to nothing. */
 const MAX_GATHER = 12;

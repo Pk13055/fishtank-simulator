@@ -5,9 +5,9 @@ import { FramedCamera } from '../src/scene/framedCamera';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { cameraFrame, fitFrame, NARROWEST_ASPECT, pictureWindow, tankDims, viewTopAt, WIDEST_ASPECT } from '../src/sim/tank';
+import { cameraFrame, fitFrame, NARROWEST_ASPECT, pictureWindow, TANK, viewTopAt, WIDEST_ASPECT } from '../src/sim/tank';
 
-const d = tankDims(130);
+const d = TANK;
 const TAN = Math.tan((18.5 * Math.PI) / 180);
 const WIDE = 16 / 9;
 
@@ -75,7 +75,7 @@ test('the framing survives the temporal resolve jittering the camera', () => {
 });
 
 test('the volcano and the staircase are whole in the widest picture', () => {
-  for (const p of layoutDecor(130).filter((p) => p.id === 'volcano' || p.id === 'ruin')) {
+  for (const p of layoutDecor().filter((p) => p.id === 'volcano' || p.id === 'ruin')) {
     expect(groundHeight(p.x, p.z, d) + p.height).toBeLessThan(viewTopAt(d, p.z, WIDEST_ASPECT));
   }
 });
@@ -84,7 +84,7 @@ test('the fish stay inside the picture at every shape for ten minutes', () => {
   // Small ones high up reach furthest into the corners.
   const little: FishSpec = { length: 0.035, cruise: 0.05, maxTurn: 2.5, depthBand: [0.45, 0.8] };
   const specs = [SPECIES.angelfish.spec, SPECIES.coralfish.spec, ...Array<FishSpec>(6).fill(little)];
-  const decor = [...fishObstacles(layoutDecor(130)), ...reefObstacles(layoutReef(130), layoutRocks(130), d)];
+  const decor = [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), d)];
   const sim = createFishSim(specs, d, decor, createRng(1));
   const cameras = [cameraAt(WIDEST_ASPECT), cameraAt(WIDE), cameraAt(NARROWEST_ASPECT)];
   const point = new THREE.Vector3();

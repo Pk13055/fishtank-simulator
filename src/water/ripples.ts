@@ -5,7 +5,7 @@ import { arrivalPoint, bubbleSchedule, createArrivals } from '../sim/bubbleSched
 import type { BubbleSource } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { StirState } from '../sim/stir';
-import { tankDims, type TankDims } from '../sim/tank';
+import type { TankDims } from '../sim/tank';
 
 /** Metres per second. Slower than real ripples, for calm water. */
 const WAVE_SPEED = 0.16;
@@ -47,7 +47,7 @@ const PUSH_SLOTS = 14;
 const BIG_PUSH_SLOTS = 5;
 
 /**
- * The finger's push on the water, in the 130 cm tank: its radius, and the depth (metres) of the trail it would
+ * The finger's push on the water: its radius, and the depth (metres) of the trail it would
  * leave at the strongest stir if the water did not move away. Wide and low, so that it bends light without
  * glinting.
  */
@@ -55,7 +55,7 @@ const STIR_RADIUS = 0.06;
 const STIR_DEPTH = 0.0022;
 /** Points along the finger's path of one step at which the push is laid down, so a swipe leaves no dots. */
 const STIR_SAMPLES = 6;
-/** A click's drop in the 130 cm tank: radius and depth (metres), and the steps it takes to sink. */
+/** A click's drop: radius and depth (metres), and the steps it takes to sink. */
 const TAP_RADIUS = 0.05;
 const TAP_DEPTH = 0.0033;
 const TAP_STEPS = 10;
@@ -64,8 +64,8 @@ const TAP_SLOTS = 2;
 const STIR_LIGHT_DECAY_SECONDS = 1.5;
 /**
  * A slow finger's waves run off ahead of it and would not show in the light, so the light's copy is pushed this
- * many times `STIR_DEPTH` more when the finger moves little in a step: under `STIR_SLOW_TRAVEL` metres in the
- * 130 cm tank, falling away steeply above, so that a swipe gets next to none of it.
+ * many times `STIR_DEPTH` more when the finger moves little in a step: under `STIR_SLOW_TRAVEL` metres, falling
+ * away steeply above, so that a swipe gets next to none of it.
  */
 const STIR_LIGHT_SLOW_BOOST = 6;
 const STIR_SLOW_TRAVEL = 0.004;
@@ -137,10 +137,6 @@ export function createRipples(
   const bigPushes = Array.from({ length: BIG_PUSH_SLOTS }, (_, slot) => createBump(`rippleBigPush${slot}`));
   const taps = Array.from({ length: TAP_SLOTS }, (_, slot) => createBump(`rippleTap${slot}`));
   const bumps = [...drops, ...pushes, ...bigPushes, ...taps];
-  // A smaller tank has a shallower push, but not one as much narrower: narrow and steep water glints, and is
-  // lost among the tank's own ripples.
-  const stirScale = d.width / tankDims(130).width;
-  const stirRadius = STIR_RADIUS * Math.sqrt(stirScale);
   const stirFrom = uniform(new THREE.Vector2()).setName('rippleStirFrom');
   const stirTo = uniform(new THREE.Vector2()).setName('rippleStirTo');
   /** How far this pass lifts the water, and the light's copy of it, at each point of the path. */
@@ -172,7 +168,7 @@ export function createRipples(
     .mul(levelKept);
   // Bumps move both heights, so they displace the water without giving it a speed.
   const path = Array.from({ length: STIR_SAMPLES }, (_, i) =>
-    bump(mix(stirFrom, stirTo, (i + 0.5) / STIR_SAMPLES), float(stirRadius)),
+    bump(mix(stirFrom, stirTo, (i + 0.5) / STIR_SAMPLES), float(STIR_RADIUS)),
   ).reduce((sum, one) => sum.add(one));
   const stirred = path.mul(stirRise);
   const lift = (some: typeof bumps, onto: THREE.Node<'float'>) =>
@@ -271,17 +267,17 @@ export function createRipples(
       stirTo.value.set(s.x, s.z);
       // The push is proportional to the length of path, so the trail is as deep however far one step goes.
       const travel = stirFrom.value.distanceTo(stirTo.value);
-      const fullRise = (-STIR_DEPTH * stirScale * (travel / stirRadius)) / STIR_SAMPLES;
+      const fullRise = (-STIR_DEPTH * (travel / STIR_RADIUS)) / STIR_SAMPLES;
       // Its root, so that a slow movement, whose waves run off ahead of it, still shows.
       stirRise.value = fullRise * Math.sqrt(s.strength);
       // Nothing without strength: a finger that has just come in has jumped, not moved.
-      const slow = Math.exp(-((travel / (STIR_SLOW_TRAVEL * stirScale)) ** 2));
+      const slow = Math.exp(-((travel / STIR_SLOW_TRAVEL) ** 2));
       stirLightRise.value = s.strength > 0 ? fullRise * (1 + STIR_LIGHT_SLOW_BOOST * slow) : 0;
       if (tapsSeen !== undefined && s.tap > tapsSeen) {
         const tap = taps[tapCount++ % TAP_SLOTS]!;
         tap.centre.value.set(s.aimX, s.aimZ);
-        tap.radius.value = TAP_RADIUS * Math.sqrt(stirScale);
-        tap.height = -TAP_DEPTH * stirScale;
+        tap.radius.value = TAP_RADIUS;
+        tap.height = -TAP_DEPTH;
         tap.steps = TAP_STEPS;
         tap.stepsDone = 0;
       }

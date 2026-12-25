@@ -1,26 +1,28 @@
 import { describe, expect, it, test } from 'vitest';
 import { createSwitcher } from '../src/scene/switcher';
-import type { TankSize } from '../src/sim/settings';
 
-test('rapid size changes end on the last one and dispose the rest', async () => {
-  const live = new Set<number>();
-  const build = async (size: TankSize) => { live.add(size); return { size, dispose: () => { live.delete(size); } }; };
+/** Stands for what a tank is built as. */
+type Key = 'a' | 'b' | 'c';
+
+test('rapid changes end on the last one and dispose the rest', async () => {
+  const live = new Set<Key>();
+  const build = async (key: Key) => { live.add(key); return { key, dispose: () => { live.delete(key); } }; };
   const s = createSwitcher(build, async () => {});
-  await Promise.all([s.request(60), s.request(95), s.request(130)]);
-  expect(s.current()).toMatchObject({ size: 130 }); expect([...live]).toEqual([130]);
+  await Promise.all([s.request('b'), s.request('c'), s.request('a')]);
+  expect(s.current()).toMatchObject({ key: 'a' }); expect([...live]).toEqual(['a']);
 });
 
 /** A switcher whose builds finish only when the test says so, and everything it did in order. */
 function manual() {
   const log: string[] = [];
-  const builds: { size: TankSize; succeed(): void; fail(): void }[] = [];
-  const build = (size: TankSize) =>
-    new Promise<{ size: TankSize; dispose(): void }>((resolve, reject) => {
-      log.push(`build ${size}`);
+  const builds: { key: Key; succeed(): void; fail(): void }[] = [];
+  const build = (key: Key) =>
+    new Promise<{ key: Key; dispose(): void }>((resolve, reject) => {
+      log.push(`build ${key}`);
       builds.push({
-        size,
-        succeed: () => resolve({ size, dispose: () => log.push(`dispose ${size}`) }),
-        fail: () => reject(new Error(`no ${size}`)),
+        key,
+        succeed: () => resolve({ key, dispose: () => log.push(`dispose ${key}`) }),
+        fail: () => reject(new Error(`no ${key}`)),
       });
     });
   const switcher = createSwitcher(build, async (to) => {
@@ -34,9 +36,9 @@ function manual() {
     builds.at(-1)![how]();
     await settle();
   };
-  /** A switcher already showing `size`, with an empty log. */
-  const show = async (size: TankSize) => {
-    const shown = switcher.request(size);
+  /** A switcher already showing `key`, with an empty log. */
+  const show = async (key: Key) => {
+    const shown = switcher.request(key);
     await finish('succeed');
     await shown;
     log.length = 0;
@@ -46,108 +48,111 @@ function manual() {
 
 test('a build that loses the race is disposed and never shown', async () => {
   const { switcher, log, finish, settle, show } = manual();
-  await show(130);
-  const first = switcher.request(60);
+  await show('a');
+  const first = switcher.request('b');
   await settle();
-  const second = switcher.request(95);
-  await finish('succeed'); // 60, no longer wanted
-  expect(switcher.current()).toMatchObject({ size: 130 });
+  const second = switcher.request('c');
+  await finish('succeed'); // b, no longer wanted
+  expect(switcher.current()).toMatchObject({ key: 'a' });
   await finish('succeed');
   await Promise.all([first, second]);
-  expect(switcher.current()).toMatchObject({ size: 95 });
-  expect(log).toEqual(['fade 0', 'build 60', 'dispose 60', 'build 95', 'dispose 130', 'fade 1']);
+  expect(switcher.current()).toMatchObject({ key: 'c' });
+  expect(log).toEqual(['fade 0', 'build b', 'dispose b', 'build c', 'dispose a', 'fade 1']);
 });
 
-test('asking for the current size again does nothing', async () => {
+test('asking for the current tank again does nothing', async () => {
   const { switcher, log, show } = manual();
-  await show(95);
-  await switcher.request(95);
+  await show('c');
+  await switcher.request('c');
   expect(log).toEqual([]);
 });
 
-test('going back to the current size during a build keeps the tank that is shown', async () => {
+test('going back to the current tank during a build keeps the tank that is shown', async () => {
   const { switcher, log, finish, settle, show } = manual();
-  await show(130);
-  const away = switcher.request(60);
+  await show('a');
+  const away = switcher.request('b');
   await settle();
-  const back = switcher.request(130);
+  const back = switcher.request('a');
   await finish('succeed');
   await Promise.all([away, back]);
-  expect(switcher.current()).toMatchObject({ size: 130 });
-  expect(log).toEqual(['fade 0', 'build 60', 'dispose 60', 'fade 1']);
+  expect(switcher.current()).toMatchObject({ key: 'a' });
+  expect(log).toEqual(['fade 0', 'build b', 'dispose b', 'fade 1']);
 });
 
 test('a failing build keeps the working tank, fades back in and rejects; asking again retries', async () => {
   const { switcher, log, finish, show } = manual();
-  await show(130);
-  const failed = expect(switcher.request(60)).rejects.toThrow('no 60');
+  await show('a');
+  const failed = expect(switcher.request('b')).rejects.toThrow('no b');
   await finish('fail');
   await failed;
-  expect(switcher.current()).toMatchObject({ size: 130 });
-  expect(log).toEqual(['fade 0', 'build 60', 'fade 1']);
+  expect(switcher.current()).toMatchObject({ key: 'a' });
+  expect(log).toEqual(['fade 0', 'build b', 'fade 1']);
 
-  const retried = switcher.request(60);
+  const retried = switcher.request('b');
   await finish('succeed');
   await retried;
-  expect(switcher.current()).toMatchObject({ size: 60 });
+  expect(switcher.current()).toMatchObject({ key: 'b' });
 });
 
 test('a failing build that is no longer wanted does not stop the newer one', async () => {
   const { switcher, finish, settle, show } = manual();
-  await show(130);
-  const first = switcher.request(60);
+  await show('a');
+  const first = switcher.request('b');
   await settle();
-  const second = switcher.request(95);
+  const second = switcher.request('c');
   await finish('fail');
   await finish('succeed');
   await Promise.all([first, second]);
-  expect(switcher.current()).toMatchObject({ size: 95 });
+  expect(switcher.current()).toMatchObject({ key: 'c' });
 });
 
 test('a failing first build leaves no tank and rejects', async () => {
   const { switcher, finish } = manual();
-  const failed = expect(switcher.request(130)).rejects.toThrow('no 130');
+  const failed = expect(switcher.request('a')).rejects.toThrow('no a');
   await finish('fail');
   await failed;
   expect(switcher.current()).toBeNull();
 });
 
-test('a size asked for during the fade in is built as well', async () => {
-  const built: TankSize[] = [];
+test('a tank asked for during the fade in is built as well', async () => {
+  const built: Key[] = [];
   let again: Promise<void> | undefined;
   const switcher = createSwitcher(
-    async (size: TankSize) => {
-      built.push(size);
+    async (key: Key) => {
+      built.push(key);
       return { dispose() {} };
     },
     async (to) => {
-      if (to === 1) again ??= switcher.request(60);
+      if (to === 1) again ??= switcher.request('b');
     },
   );
-  await switcher.request(130);
+  await switcher.request('a');
   await again;
-  expect(built).toEqual([130, 60]);
+  expect(built).toEqual(['a', 'b']);
 });
 
-test('the wanted size is the last asked for, and that shown again as soon as a build has failed', async () => {
-  const wanted: (TankSize | undefined)[] = [];
+test('a build that failed can be asked for again during the fade in that follows it', async () => {
+  const built: Key[] = [];
   let failing = false;
-  const switcher = createSwitcher<TankSize, { dispose(): void }>(
-    async () => {
-      if (failing) throw new Error('no tank');
+  let again: Promise<void> | undefined;
+  const switcher = createSwitcher(
+    async (key: Key) => {
+      built.push(key);
+      if (failing) {
+        failing = false;
+        throw new Error('no tank');
+      }
       return { dispose() {} };
     },
     async (to) => {
-      if (to === 1) wanted.push(switcher.wanted());
+      if (to === 1 && built.length === 2) again = switcher.request('b');
     },
   );
-  await switcher.request(130);
+  await switcher.request('a');
   failing = true;
-  const failed = switcher.request(60);
-  expect(switcher.wanted()).toBe(60);
-  await expect(failed).rejects.toThrow('no tank');
-  // Already at the fade in, so that asking for the failed size then asks anew.
-  expect(wanted).toEqual([130, 130]);
+  await switcher.request('b').catch(() => {});
+  await again;
+  expect(built).toEqual(['a', 'b', 'b']);
 });
 
 describe('the picture is told which tank is shown, before it fades in', () => {

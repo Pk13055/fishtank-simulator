@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { backingNode } from '../decor/glass';
 import { bakeField } from '../renderer/bakedField';
 import { sunOnWindow, sunSide, type SunState } from '../sim/dayCycle';
-import { tankDims, tankScale, WATER_INDEX, type TankDims } from '../sim/tank';
+import { TANK, WATER_INDEX, type TankDims } from '../sim/tank';
 import {
   BAR_HALF_WIDTH,
   BAR_X,
@@ -66,11 +66,11 @@ const STREAKS = 0.04;
 const STREAKS_PER_METRE = 9;
 /**
  * The noise that never changes is baked: the pane's unevenness over all of the back pane, and the streaks over
- * all the places on the wall that a view ray through it can reach, in units of their noise. The back pane of
- * every tank, against its size (`tankScale`), lies within the first.
+ * all the places on the wall that a view ray through it can reach, in units of their noise. The back pane lies
+ * within the first.
  */
-/** To just above the water, which is as high as the pane: the same against the scale in every tank. */
-const PANE_TOP = tankDims(130).waterHeight / tankScale(tankDims(130)) + 0.01;
+/** To just above the water, which is as high as the pane. */
+const PANE_TOP = TANK.waterHeight + 0.01;
 export const PANE_AREA = { from: [-0.66, -0.01], size: [1.32, PANE_TOP + 0.01], texelsPerUnit: 32 * WAVINESS_PER_METRE } as const;
 const STREAK_AREA = { from: [-30, -16], size: [60, 32], texelsPerUnit: 24 } as const;
 /** Speeds of the two shimmer waves, in radians per second. */
@@ -185,7 +185,6 @@ function surround(
 }
 
 export function createBackWindow(renderer: THREE.WebGPURenderer, d: TankDims, water: WaterTint): BackWindow {
-  const scale = tankScale(d);
   // In the render group: the pane itself never changes, so per-object uniforms would not be uploaded again.
   const foot = uniform(new THREE.Color()).setName('windowSkyFoot').setGroup(renderGroup);
   const top = uniform(new THREE.Color()).setName('windowSkyTop').setGroup(renderGroup);
@@ -198,7 +197,7 @@ export function createBackWindow(renderer: THREE.WebGPURenderer, d: TankDims, wa
 
   // The view ray, bent out into the air. Where it would be reflected back instead, only the wall shows.
   const view = positionWorld.sub(cameraPosition).normalize();
-  const pane = positionWorld.xy.div(scale);
+  const pane = positionWorld.xy;
   const unevenness = bakeField(renderer, PANE_AREA, THREE.RGFormat, (point) =>
     vec4(mx_noise_float(point.mul(WAVINESS_PER_METRE)), mx_noise_float(point.mul(WAVINESS_PER_METRE).add(31.7)), 0, 1),
   );

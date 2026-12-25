@@ -3,15 +3,11 @@ import type { ScaleMode } from '../renderer/dynamicScale';
 import type { Quality } from '../renderer/quality';
 
 /**
- * The life for a new tank of `size` to carry on with: the shown one's of that size. None for a frozen picture,
- * which is run up from the start and would else be run twice.
+ * The life for a new tank to carry on with: the shown one's. None for a frozen picture, which is run up from the
+ * start and would else be run twice.
  */
-export function lifeToCarry<Life>(
-  shown: { size: number; tank: { life?: Life } } | null,
-  size: number,
-  frozen: boolean,
-): Life | undefined {
-  return frozen || shown?.size !== size ? undefined : shown.tank.life;
+export function lifeToCarry<Life>(shown: { tank: { life?: Life } } | null, frozen: boolean): Life | undefined {
+  return frozen ? undefined : shown?.tank.life;
 }
 
 /** The scale held: `?scale=`, or else for a frozen picture the full scale of the tier it is drawn with. */

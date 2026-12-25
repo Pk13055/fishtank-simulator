@@ -10,13 +10,13 @@ import { isInStone } from '../src/sim/footprint';
 import { layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createSight, isHidden } from '../src/sim/paneGlass';
 import { createRng } from '../src/sim/rng';
-import { tankDims } from '../src/sim/tank';
+import { TANK } from '../src/sim/tank';
 import { rotate } from '../src/sim/turn';
 import { windowOnPane } from '../src/sim/windowGeometry';
 
-const d = tankDims(130);
-const decor = layoutDecor(130);
-const reef = reefObstacles(layoutReef(130), layoutRocks(130), d);
+const d = TANK;
+const decor = layoutDecor();
+const reef = reefObstacles(layoutReef(), layoutRocks(), d);
 const sight = createSight(d, decor, reef);
 const window = windowOnPane(d);
 const props = decor.filter((p) => p.id !== 'plant' && p.id !== 'coral');

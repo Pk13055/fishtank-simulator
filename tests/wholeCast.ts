@@ -1,4 +1,4 @@
-// Shared by the tests of the whole cast: the 130 cm tank it swims in, and how close anything came to anything.
+// Shared by the tests of the whole cast: the tank it swims in, and how close anything came to anything.
 import { rosterOf, SPECIES, type SpeciesName } from '../src/fish/species';
 import type { Sight } from '../src/sim/cursor';
 import { createFishSim, type FishState } from '../src/sim/fishMotion';
@@ -12,12 +12,12 @@ import {
   reefObstacles,
 } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { cameraFrame, tankDims } from '../src/sim/tank';
+import { cameraFrame, TANK } from '../src/sim/tank';
 
 export const DT = 1 / 60;
-export const d = tankDims(130);
-export const decor = [...fishObstacles(layoutDecor(130)), ...reefObstacles(layoutReef(130), layoutRocks(130), d)];
-export const interests = pointsOfInterest(130);
+export const d = TANK;
+export const decor = [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), d)];
+export const interests = pointsOfInterest();
 export const { specs, schools } = rosterOf(SPECIES);
 const names = specs.map((_, k) => schools.filter((s) => s.first <= k).at(-1)!.name);
 export const of = (name: SpeciesName) => names.flatMap((n, k) => (n === name ? [k] : []));

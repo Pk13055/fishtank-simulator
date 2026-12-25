@@ -4,13 +4,13 @@ import { createCrawlers, type Crawlers } from '../src/sim/crawlers';
 import { isInStone } from '../src/sim/footprint';
 import { layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import { tankDims, viewHalfWidthAt, viewTopAt, NARROWEST_ASPECT, WIDEST_ASPECT } from '../src/sim/tank';
+import { TANK, viewHalfWidthAt, viewTopAt, NARROWEST_ASPECT, WIDEST_ASPECT } from '../src/sim/tank';
 import { createSight, isHidden, PANES } from '../src/sim/paneGlass';
 import { rotate } from '../src/sim/turn';
 
-const d = tankDims(130);
-const decor = layoutDecor(130);
-const reef = reefObstacles(layoutReef(130), layoutRocks(130), d);
+const d = TANK;
+const decor = layoutDecor();
+const reef = reefObstacles(layoutReef(), layoutRocks(), d);
 const sight = createSight(d, decor, reef);
 const DT = 1 / 60;
 
@@ -26,16 +26,6 @@ function run(crawlers: Crawlers, seconds: number, see: (time: number) => void): 
 
 /** How far a point is inside the tank from the nearest pane it may not pass. */
 const insideBy = (p: { x: number; z: number }) => Math.min(d.width / 2 - Math.abs(p.x), p.z + d.depth / 2, d.depth / 2 - p.z);
-
-test('both live in the smaller tanks too', () => {
-  for (const size of [60, 95] as const) {
-    const small = tankDims(size);
-    const pieces = reefObstacles(layoutReef(size), layoutRocks(size), small);
-    const crawlers = createCrawlers(small, layoutDecor(size), pieces, createRng(3), { startFalling: true });
-    run(crawlers, 400, () => {});
-    expect(Number.isFinite(crawlers.snail.x + crawlers.snail.qw + crawlers.star.x)).toBe(true);
-  }
-});
 
 describe('the snail', () => {
   test('falls within the first 90 seconds, then every few minutes, and comes back to the glass every time', () => {

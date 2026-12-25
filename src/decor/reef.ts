@@ -23,7 +23,7 @@ const SINK_SHARE = 0.1;
 const DOME_SINK_SHARE = 0.38;
 const ROCK_SINK_SHARE = 0.18;
 const DOMES: readonly ReefModel[] = ['brain', 'star'];
-/** Stones about each piece's foot, at most this many and this wide (130 cm tank, metres from their axis). */
+/** Stones about each piece's foot, at most this many and this wide (metres from their axis). */
 export const RUBBLE_PER_PIECE = 2;
 /** Stones in a patch of their own, at most. */
 export const RUBBLE_PER_PATCH = 5;
@@ -151,14 +151,13 @@ function place(geometry: THREE.BufferGeometry, piece: ReefPiece, foot: number): 
  */
 function rubbleAbout(feet: readonly Placement[], patches: readonly Placement[], d: TankDims): Instance[] {
   const random = createRng(RUBBLE_SEED);
-  const scale = d.depth / 0.7;
   const places = [
     ...feet.map((foot) => ({ foot, most: RUBBLE_PER_PIECE })),
     ...patches.map((foot) => ({ foot, most: RUBBLE_PER_PATCH })),
   ];
   return places.flatMap(({ foot, most }) =>
     Array.from({ length: most - Math.floor(random() * 2) }, () => {
-      const size = (RUBBLE_MIN + (RUBBLE_MAX - RUBBLE_MIN) * random() ** 2) * scale;
+      const size = RUBBLE_MIN + (RUBBLE_MAX - RUBBLE_MIN) * random() ** 2;
       // Toward the front more often than not, where they are seen.
       const angle = (random() - 0.3) * Math.PI * 1.7;
       // A ruin's stones lie outside it, a coral's partly under its branches.

@@ -4,7 +4,7 @@ import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
 import { LONG } from './wholeCast';
-import { tankDims } from '../src/sim/tank';
+import { TANK } from '../src/sim/tank';
 
 const DT = 1 / 60;
 /** Ten minutes with `npm run test:long`, three otherwise. */
@@ -20,9 +20,9 @@ const crowd: FishSpec[] = [
   ...Array<FishSpec>(8).fill(little),
 ];
 
-test.each([60, 95, 130] as const)('twelve fish of mixed sizes keep apart and off the decor in the %i cm tank', (size) => {
-  const d = tankDims(size);
-  const decor = [...fishObstacles(layoutDecor(size)), ...reefObstacles(layoutReef(size), layoutRocks(size), d)];
+test('twelve fish of mixed sizes keep apart and off the decor', () => {
+  const d = TANK;
+  const decor = [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), d)];
   const sim = createFishSim(crowd, d, decor, createRng(1));
   expect(sim.fish).toHaveLength(12);
   // The smallest margin by which each limit holds, asserted once: asserting every step would take minutes.

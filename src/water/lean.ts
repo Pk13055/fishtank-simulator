@@ -3,9 +3,8 @@
 import { exp, renderGroup, uniform, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import type { LeanState } from '../sim/lean';
-import { tankDims, type TankDims } from '../sim/tank';
 
-/** Metres from the middle of the stir at which the lean has fallen to 1/e, in the 130 cm tank. */
+/** Metres from the middle of the stir at which the lean has fallen to 1/e. */
 const LEAN_REACH = 0.14;
 /** Share of the distance toward or away from the viewer that counts: the cursor seems to be on what it covers. */
 const DEPTH_WEIGHT = 0.5;
@@ -15,14 +14,13 @@ export type Lean = {
   update(before: LeanState, now: LeanState, alpha: number): void;
   /**
    * How far a thing at world `at` leans, in metres, this frame and the frame before. `metres` is how far it
-   * goes at the strongest stir, right at the middle of it, in the 130 cm tank.
+   * goes at the strongest stir, right at the middle of it.
    */
   now(at: THREE.Node<'vec3'>, metres: number): THREE.Node<'vec3'>;
   previous(at: THREE.Node<'vec3'>, metres: number): THREE.Node<'vec3'>;
 };
 
-export function createLeanNodes(d: TankDims): Lean {
-  const scale = d.width / tankDims(130).width;
+export function createLeanNodes(): Lean {
   const createFrame = (name: string) => ({
     // In the render group, so that they also reach objects that have not otherwise changed.
     centre: uniform(new THREE.Vector3()).setName(`${name}Centre`).setGroup(renderGroup),
@@ -34,8 +32,8 @@ export function createLeanNodes(d: TankDims): Lean {
   let drawn = false;
 
   const at = (frame: Frame, point: THREE.Node<'vec3'>, metres: number) => {
-    const away = point.sub(frame.centre).mul(vec3(1, 1, DEPTH_WEIGHT)).div(LEAN_REACH * scale);
-    return frame.offset.mul(exp(away.dot(away).negate()).mul(metres * scale));
+    const away = point.sub(frame.centre).mul(vec3(1, 1, DEPTH_WEIGHT)).div(LEAN_REACH);
+    return frame.offset.mul(exp(away.dot(away).negate()).mul(metres));
   };
   const mix = (a: number, b: number, share: number) => a + (b - a) * share;
   const set = (frame: Frame, a: LeanState, b: LeanState, share: number) => {

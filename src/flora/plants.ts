@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import { isInStone } from '../sim/footprint';
 import { groundHeight, type Placement, type PlantSpecies } from '../sim/layout';
 import { createRng } from '../sim/rng';
-import { tankDims, tankScale, type TankDims } from '../sim/tank';
+import type { TankDims } from '../sim/tank';
 import type { WaterTint } from '../water/waterTint';
 import { createLeafMaterial, LEAF_TINT } from './leafMaterial';
 import { leafColumn, type LeafTextures } from './leafTextures';
@@ -15,21 +15,21 @@ const SEED = 3;
 /** Metres a root starts under the gravel; a blade of grass may start up to `GRASS_ROOT_DEPTH` under it. */
 const ROOT_DEPTH = 0.006;
 const GRASS_ROOT_DEPTH = 0.022;
-/** A leaf this long, in the 130 cm tank, has a sway reach of 1. */
+/** A leaf this long has a sway reach of 1. */
 const REACH_LENGTH = 0.35;
 /** How often a leaf that strays sideways is stood up straighter before it is made smaller as well. */
 const UPRIGHT_ATTEMPTS = 10;
 /** How often a leaf that meets stone is grown another way before it is left out. */
 const STONE_ATTEMPTS = 40;
-/** A clump this near a prop (metres, in the 130 cm tank) stands by stone: its leaves take little of the stir. */
+/** A clump this near a prop (metres) stands by stone: its leaves take little of the stir. */
 const BY_STONE = 0.06;
 const STIR_BY_STONE = 0.15;
-/** A clump's radius, in the 130 cm tank, from which it has all the leaves of its species; a smaller one has fewer. */
+/** A clump's radius from which it has all the leaves of its species; a smaller one has fewer. */
 const FULL_RADIUS: Record<PlantSpecies, number> = { eelgrass: 0.062, feather: 0.064, red: 0.052 };
 
 /** How many of `full` leaves a clump of this radius grows. */
-function leafCount(p: Placement, size: number, full: number): number {
-  return Math.round(full * THREE.MathUtils.clamp(p.radius / (FULL_RADIUS[p.plant!] * size), 0.4, 1));
+function leafCount(p: Placement, full: number): number {
+  return Math.round(full * THREE.MathUtils.clamp(p.radius / FULL_RADIUS[p.plant!], 0.4, 1));
 }
 
 /** One leaf, in metres and radians. Its angles about +y are measured from +x toward +z. */
@@ -65,17 +65,16 @@ type Leaf = {
 
 type Random = (low: number, high: number) => number;
 
-/** The leaves of one clump. `size` is the tank's size against the 130 cm one, for the widths of leaves. */
-const CLUMPS: Record<PlantSpecies, (p: Placement, size: number, between: Random) => Leaf[]> = {
-  eelgrass: (p, size, between) =>
-    Array.from({ length: leafCount(p, size, 24) }, (_, i) => {
+/** The leaves of one clump. */
+const CLUMPS: Record<PlantSpecies, (p: Placement, between: Random) => Leaf[]> = {
+  eelgrass: (p, between) =>
+    Array.from({ length: leafCount(p, 24) }, (_, i) => {
       // A third of the blades are young and short, and splay at the foot.
       const young = i % 3 === 0;
       const length = p.height * (young ? between(0.18, 0.45) : i % 3 === 1 ? between(0.55, 0.85) : between(0.85, 1.2));
       const blade = leaf('eelgrass', i, p, between, 0.42, {
         length,
-        // Narrower in a smaller tank, but by less than the tank is, or the blades would be thinner than a pixel.
-        width: between(0.01, 0.017) * Math.sqrt(size),
+        width: between(0.01, 0.017),
         rootDepth: between(ROOT_DEPTH, GRASS_ROOT_DEPTH),
         lean: young ? between(0.15, 0.7) : between(0.02, 0.3),
         // Most blades arch over at the top, a few flop right down.
@@ -94,11 +93,11 @@ const CLUMPS: Record<PlantSpecies, (p: Placement, size: number, between: Random)
       // strays. The rest lean out, so that the clump opens toward the top.
       return young || i % 2 === 0 ? blade : { ...blade, azimuth: blade.azimuth + Math.PI };
     }),
-  feather: (p, size, between) =>
-    Array.from({ length: leafCount(p, size, 18) }, (_, i) =>
+  feather: (p, between) =>
+    Array.from({ length: leafCount(p, 18) }, (_, i) =>
       leaf('feather', i, p, between, 0.55, {
         length: p.height * (i % 3 === 0 ? between(0.3, 0.6) : between(0.6, 1.2)),
-        width: between(0.028, 0.05) * size,
+        width: between(0.028, 0.05),
         rootDepth: ROOT_DEPTH,
         lean: between(0.05, 0.75),
         droop: between(0.1, 1.5),
@@ -113,13 +112,13 @@ const CLUMPS: Record<PlantSpecies, (p: Placement, size: number, between: Random)
         across: 3,
       }),
     ),
-  red: (p, size, between) =>
-    Array.from({ length: leafCount(p, size, 14) }, (_, i) => {
+  red: (p, between) =>
+    Array.from({ length: leafCount(p, 14) }, (_, i) => {
       const length = p.height * between(0.85, 1.35);
       // Each is a flat spray of branches; crossed and curved, they make a bush.
       return leaf('red', i, p, between, 0.4, {
         length,
-        width: Math.min(length * between(0.7, 0.9), 0.09 * size),
+        width: Math.min(length * between(0.7, 0.9), 0.09),
         rootDepth: ROOT_DEPTH,
         lean: between(0.05, 0.85),
         droop: between(-0.3, 0.5),
@@ -163,12 +162,12 @@ function leaf(
 
 type Buffers = { position: number[]; uv: number[]; bend: number[]; motion: number[]; tint: number[]; index: number[] };
 
-function growLeaf(l: Leaf, d: TankDims, size: number, stirShare: number, out: Buffers): void {
+function growLeaf(l: Leaf, d: TankDims, stirShare: number, out: Buffers): void {
   const column = leafColumn(l.species, l.variant);
   const first = out.position.length / 3;
   const centre = new THREE.Vector3(l.rootX, groundHeight(l.rootX, l.rootZ, d) - l.rootDepth, l.rootZ);
   const tangent = new THREE.Vector3(), side = new THREE.Vector3(), normal = new THREE.Vector3(), point = new THREE.Vector3();
-  const reach = THREE.MathUtils.clamp(l.length / (REACH_LENGTH * size), 0.15, 1.6);
+  const reach = THREE.MathUtils.clamp(l.length / REACH_LENGTH, 0.15, 1.6);
   for (let segment = 0; segment <= l.segments; segment++) {
     const s = segment / l.segments;
     // Grass stands straight and bends over only toward its tip; the others curve all the way up.
@@ -208,9 +207,9 @@ const SWAY_CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 const SWAY_DAMPING = 0.8;
 
 /** The props near enough to a clump for its leaves to meet, and whether it stands right by one. */
-function stoneNear(p: Placement, props: readonly Placement[], size: number): { near: Placement[]; by: boolean } {
+function stoneNear(p: Placement, props: readonly Placement[]): { near: Placement[]; by: boolean } {
   const gap = (q: Placement) => Math.hypot(p.x - q.x, p.z - q.z) - p.radius - q.radius;
-  const near = props.filter((q) => gap(q) < BY_STONE * size);
+  const near = props.filter((q) => gap(q) < BY_STONE);
   return { near, by: near.length > 0 };
 }
 
@@ -229,15 +228,13 @@ function meetsStone(
   tries: readonly (readonly [number, number])[],
   stirShare: number,
 ): boolean {
-  const scale = tankScale(d);
-  const widthScale = d.width / tankDims(130).width;
   const vertices = (out.position.length - from) / 3;
   for (let v = 0; v < vertices; v++) {
     const i = from + v * 3;
     const share = out.bend[(i / 3) * 4 + 3]!;
     const m = fromMotion + v * 3;
-    const idle = out.motion[m]! * IDLE_REACH * scale * share * share;
-    const stir = out.motion[m]! * STIR_REACH * widthScale * out.motion[m + 2]! * share * share;
+    const idle = out.motion[m]! * IDLE_REACH * share * share;
+    const stir = out.motion[m]! * STIR_REACH * out.motion[m + 2]! * share * share;
     const reach = idle + stir * stirShare;
     // The vertex, and halfway on to the one a row further up.
     const next = v + across < vertices ? i + across * 3 : i;
@@ -265,7 +262,6 @@ function growInside(
   p: Placement,
   stone: ReturnType<typeof stoneNear>,
   d: TankDims,
-  size: number,
   out: Buffers,
 ): void {
   const top = groundHeight(p.x, p.z, d) + p.height;
@@ -275,7 +271,7 @@ function growInside(
   let shape = l;
   let turned = 0;
   for (let attempt = 0; ; attempt++) {
-    growLeaf(shape, d, size, stone.by ? STIR_BY_STONE : 1, out);
+    growLeaf(shape, d, stone.by ? STIR_BY_STONE : 1, out);
     let wide = false, tall = false;
     for (let i = marks[0]!; i < out.position.length; i += 3) {
       wide ||= Math.hypot(out.position[i]! - p.x, out.position[i + 2]! - p.z) > p.radius;
@@ -333,14 +329,13 @@ function clumpSeed(p: Placement, d: TankDims): number {
  */
 export function createPlantGeometry(placements: readonly Placement[], d: TankDims): THREE.BufferGeometry {
   const props = placements.filter((p) => p.id !== 'plant');
-  const size = tankScale(d);
   const out: Buffers = { position: [], uv: [], bend: [], motion: [], tint: [], index: [] };
   for (const p of placements) {
     if (p.id !== 'plant') continue;
-    const stone = stoneNear(p, props, size);
+    const stone = stoneNear(p, props);
     const random = createRng(clumpSeed(p, d));
     const between: Random = (low, high) => low + (high - low) * random();
-    for (const l of CLUMPS[p.plant!](p, size, between)) growInside(l, p, stone, d, size, out);
+    for (const l of CLUMPS[p.plant!](p, between)) growInside(l, p, stone, d, out);
   }
   const geometry = new THREE.BufferGeometry();
   const attribute = (values: number[], itemSize: number) => new THREE.Float32BufferAttribute(values, itemSize);

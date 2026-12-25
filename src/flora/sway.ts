@@ -1,10 +1,10 @@
 // How plants move: a slow sway of their own, and a lean with the water the cursor stirs. Roots stay put.
 import { attribute, dot, float, Fn, max, normalLocal, positionLocal, positionPrevious, renderGroup, sin, uniform, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { tankScale, type TankDims } from '../sim/tank';
+import type { TankDims } from '../sim/tank';
 import type { Lean } from '../water/lean';
 
-/** Metres a leaf of reach 1 in the 130 cm tank sways by itself at its tip, and how far the stir takes it at most. */
+/** Metres a leaf of reach 1 sways by itself at its tip, and how far the stir takes it at most. */
 export const IDLE_REACH = 0.012;
 export const STIR_REACH = 0.06;
 /** Radians per second of the idle sway along x and along z: unlike, so it does not go round in a circle. */
@@ -34,7 +34,6 @@ export type Sway = {
 };
 
 export function createSway(d: TankDims, lean: Lean): Sway {
-  const scale = tankScale(d);
   // The phases are wrapped here in full precision: the shader's 32-bit floats would lose it after hours.
   const phasesNow = uniform(new THREE.Vector2()).setName('swayPhases').setGroup(renderGroup);
   const phasesBefore = uniform(new THREE.Vector2()).setName('swayPreviousPhases').setGroup(renderGroup);
@@ -58,7 +57,7 @@ export function createSway(d: TankDims, lean: Lean): Sway {
           sin(phases.x.add(at.x.mul(7)).add(at.z.mul(11)).add(own)),
           0,
           sin(phases.y.add(at.x.mul(9)).sub(at.z.mul(5)).add(own.mul(1.3))),
-        ).mul(IDLE_REACH * scale);
+        ).mul(IDLE_REACH);
         return idle.add(vec3(stirred.x, stirred.y.mul(0.3), stirred.z).mul(motion.z)).mul(reach);
       };
       const moved = (offset: THREE.Node<'vec3'>) => {

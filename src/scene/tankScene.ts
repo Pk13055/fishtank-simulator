@@ -22,7 +22,7 @@ import { createRng } from '../sim/rng';
 import { sightAt } from '../sim/sight';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
-import { cameraDriftX, cameraFrame, tankDims, type TankDims } from '../sim/tank';
+import { cameraDriftX, cameraFrame, TANK, type TankDims } from '../sim/tank';
 import { beamSpans, windowOnPane } from '../sim/windowGeometry';
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Pointer } from '../ui/pointer';
@@ -103,7 +103,7 @@ export type TankLife = {
 };
 
 export type TankScene = {
-  /** For a tank of the same size that takes this one's place. */
+  /** For a tank that takes this one's place. */
   life: TankLife;
   /** Inside size of the water, metres. */
   dims: TankDims;
@@ -121,7 +121,7 @@ export type TankScene = {
   step(dt: number, pointer: Pointer | null, time: number): void;
   /** Poses the frame: `alpha` is the fraction of a step since the last one, `time` the seconds to draw. */
   update(alpha: number, time: number): void;
-  /** Applies clarity and lamp strength. The size is fixed: a new size needs a new tank scene. */
+  /** Applies clarity and lamp strength. */
   applySettings(s: Settings): void;
   /** Holds the sun at `seconds` after sunrise, or with null lets the day run; see `parseSunPin`. */
   setSunPin(seconds: number | null): void;
@@ -149,7 +149,7 @@ function createEnvironment(renderer: THREE.WebGPURenderer): THREE.RenderTarget {
   return target;
 }
 
-/** One tank of the given size: camera, lamp, water and contents. The renderer must be initialised. */
+/** The tank: camera, lamp, water and contents. The renderer must be initialised. */
 export function createTankScene(ctx: {
   renderer: THREE.WebGPURenderer;
   quality: Quality;
@@ -160,10 +160,10 @@ export function createTankScene(ctx: {
   snailFalls: boolean;
   /** The caller's, as `Models` says. */
   models: Models;
-  /** The life of another tank of this size, to carry on with: the fish, the snail and the star, and the stir. */
+  /** The life of another tank scene, to carry on with: the fish, the snail and the star, and the stir. */
   life?: TankLife;
 }): TankScene {
-  const d = tankDims(ctx.settings.size);
+  const d = TANK;
   const frame = cameraFrame(d);
 
   const scene = new THREE.Scene();
@@ -198,17 +198,17 @@ export function createTankScene(ctx: {
   const gravelParts = readGravelModel(ctx.models.gravel);
   const propParts = readPropModels(ctx.models);
 
-  const leanNodes = createLeanNodes(d);
+  const leanNodes = createLeanNodes();
   const sway = createSway(d, leanNodes);
-  const decor = layoutDecor(ctx.settings.size);
-  const reefPieces = layoutReef(ctx.settings.size);
-  const reefRocks = layoutRocks(ctx.settings.size);
+  const decor = layoutDecor();
+  const reefPieces = layoutReef();
+  const reefRocks = layoutRocks();
   const reef = createReef(ctx.models, reefPieces, d, {
     water: waterTint,
     sway,
     rocks: reefRocks,
     ruins: decor.filter((p) => p.id === 'ruin'),
-    patches: layoutRubble(ctx.settings.size),
+    patches: layoutRubble(),
   });
   const obstacles = [...fishObstacles(decor), ...reefObstacles(reefPieces, reefRocks, d)];
 
@@ -218,7 +218,7 @@ export function createTankScene(ctx: {
   // What no mesh covers adds nothing to the shafts.
   scene.background = new THREE.Color(0);
 
-  const sources = bubbleSources(ctx.settings.size);
+  const sources = bubbleSources();
   // As old as the bubbles of the life it carries on, so that it rings where and when they surface.
   const ripples = createRipples(
     ctx.renderer, d, ctx.quality.ripple, sources, ctx.life ? ctx.life.stepped * ctx.life.stepSeconds : 0,
@@ -234,9 +234,9 @@ export function createTankScene(ctx: {
   contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
 
   const life: TankLife = ctx.life ?? {
-    fish: createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED), pointsOfInterest(ctx.settings.size)),
+    fish: createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED), pointsOfInterest()),
     crawlers: createCrawlers(d, decor, reefSolids, createRng(CRAWLER_SEED), { startFalling: ctx.snailFalls }),
-    stir: createStir(d),
+    stir: createStir(),
     lean: createLean(),
     stepped: 0,
     stepSeconds: 0,
@@ -302,7 +302,7 @@ export function createTankScene(ctx: {
     const lampShare = THREE.MathUtils.lerp(LAMP_SHARE_UNLIT, LAMP_SHARE_SUNLIT, sunState.strength);
     const fillGain = THREE.MathUtils.lerp(1, SUNLIT_FILL_GAIN, sunState.strength);
     const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
-    // Inverse-square falloff, so every tank size gets the same light on its floor.
+    // Inverse-square falloff: undone here, so that the figures are the light that arrives on the floor.
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
     lampGain.copy(UNLIT_SHAFTS).lerp(FULL_SHAFTS, sunState.strength).multiplyScalar(lampShaftGain(d, lampHeight, settings.lamp));
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
