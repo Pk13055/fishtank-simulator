@@ -2,7 +2,7 @@
 // with its own map and shadow. Drawn by a pass of its own, which adds the result to the picture.
 // Each light is weighted by its own gain.
 import { bayer16 } from 'three/addons/tsl/math/Bayer.js';
-import { abs, cameraPosition, cross, float, Fn, max, mix, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, cameraPosition, cross, float, Fn, max, min, mix, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { tankScale, type TankDims } from '../sim/tank';
 import type { Ripples } from './ripples';
@@ -182,7 +182,10 @@ export function createShafts(d: TankDims, steps: number, lights: readonly ShaftL
     const fallOff = smoothstep(0, d.framedHeight, positionWorld.y).mul(1 - BEAM_AT_FLOOR).add(BEAM_AT_FLOOR);
     const gathered = smoothstep(0, d.framedHeight * BEAM_GATHERS_OVER, float(d.waterHeight).sub(positionWorld.y));
     const clearOfPanes = smoothstep(0, d.width * BEAM_FADES_OVER, float(d.width / 2).sub(abs(positionWorld.x)));
-    return beam.mul(fallOff).mul(gathered).mul(clearOfPanes);
+    // Above the framed height the water is nearer the lamp than the beams are tuned for: undone, so that they do not
+    // flare toward the top of a tall picture.
+    const nearness = min(fall.div(height - d.framedHeight), 1).pow2();
+    return beam.mul(fallOff).mul(gathered).mul(clearOfPanes).mul(nearness);
   };
   const streaks = PANE_STREAKS.map(([perMetre, rate, strength]) => ({ perMetre, rate, strength, phase: uniform(0).setGroup(renderGroup) }));
   /**

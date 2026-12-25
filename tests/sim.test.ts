@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { createLoop } from '../src/sim/loop';
 import { createRng } from '../src/sim/rng';
 import { DEFAULT_SETTINGS, parseSettings } from '../src/sim/settings';
-import { cameraFrame, fitFrame, tankDims, waterPath } from '../src/sim/tank';
+import { cameraFrame, tankDims, waterPath } from '../src/sim/tank';
 
 describe('settings', () => {
   test('bad URL values never break settings', () => {
@@ -27,7 +27,7 @@ describe('tank', () => {
   test('the water is deeper than the height the picture is framed for', () => {
     for (const size of [60, 95, 130] as const) {
       const d = tankDims(size);
-      expect(d.waterHeight).toBeCloseTo(1.3 * d.framedHeight);
+      expect(d.waterHeight).toBeCloseTo(1.57 * d.framedHeight);
     }
   });
 
@@ -38,12 +38,6 @@ describe('tank', () => {
     expect(frame.targetY).toBeCloseTo(0.4033);
     // 0.35 + 0.425 * 0.74 / tan(18.5 deg)
     expect(frame.z).toBeCloseTo(1.289941, 5);
-  });
-
-  test('frame is always 16:9 inside the window', () => {
-    expect(fitFrame(1920, 1080)).toEqual({ width: 1920, height: 1080 });
-    expect(fitFrame(1000, 1000)).toEqual({ width: 1000, height: 562 });
-    expect(fitFrame(3000, 900)).toEqual({ width: 1600, height: 900 });
   });
 
   test('water path counts only the part behind the front pane', () => {

@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { expect, test } from 'vitest';
 import { getQuality } from '../src/renderer/quality';
+import { FramedCamera } from '../src/scene/framedCamera';
 import { bubbleSchedule } from '../src/sim/bubbleSchedule';
 import { bubbleSources } from '../src/sim/layout';
-import { cameraDriftX, cameraFrame, DRIFT_PERIOD_SECONDS, tankDims } from '../src/sim/tank';
+import { cameraDriftX, cameraFrame, DRIFT_PERIOD_SECONDS, NARROWEST_ASPECT, tankDims } from '../src/sim/tank';
 import { createMirrors } from '../src/water/mirrors';
 
 const SIZES = [60, 95, 130] as const;
@@ -11,9 +12,11 @@ const SIZES = [60, 95, 130] as const;
 const RIPPLE_DIP = 0.006;
 
 /** The height on screen (-1 bottom, 1 top) of the lowest the surface's underside comes over the camera's whole drift. */
-function lowestSurfaceOnScreen(size: (typeof SIZES)[number]): number {
+function lowestSurfaceOnScreen(size: (typeof SIZES)[number], aspect: number): number {
   const d = tankDims(size), frame = cameraFrame(d);
-  const camera = new THREE.PerspectiveCamera(frame.fovDeg, 16 / 9, 0.05, 10);
+  const camera = new FramedCamera();
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
   const point = new THREE.Vector3();
   let lowest = Infinity;
   for (let time = 0; time <= DRIFT_PERIOD_SECONDS; time++) {
@@ -30,10 +33,12 @@ function lowestSurfaceOnScreen(size: (typeof SIZES)[number]): number {
   return lowest;
 }
 
-test.each(SIZES)('the surface of the %i cm tank is never in view, though only just', (size) => {
-  const lowest = lowestSurfaceOnScreen(size);
-  expect(lowest).toBeGreaterThan(1);
-  expect(lowest).toBeLessThan(1.1);
+test.each(SIZES)('the surface of the %i cm tank is never in view, at any shape of window', (size) => {
+  for (const aspect of [32 / 9, 2.4, 16 / 9, 1.6, 1.5, 4 / 3, NARROWEST_ASPECT, 1]) {
+    expect(lowestSurfaceOnScreen(size, aspect)).toBeGreaterThan(1);
+  }
+  // And the water is no deeper than the tallest picture needs.
+  expect(lowestSurfaceOnScreen(size, NARROWEST_ASPECT)).toBeLessThan(1.1);
 });
 
 test.each(SIZES)('the bubbles of the %i cm tank burst at the surface, above the picture', (size) => {

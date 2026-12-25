@@ -31,6 +31,7 @@ import { createRipples } from '../water/ripples';
 import { createShafts, lampShaftGain, LAYER_SHAFTS, type Shafts } from '../water/shafts';
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
+import { FramedCamera } from './framedCamera';
 import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
 import { createSun } from './sun';
 import { createBackWindow } from './window';
@@ -131,7 +132,7 @@ export function createTankScene(ctx: {
   const frame = cameraFrame(d);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(frame.fovDeg, 16 / 9, 0.05, 10);
+  const camera = new FramedCamera();
   camera.position.set(0, frame.y, frame.z);
   camera.lookAt(0, frame.targetY, 0);
 

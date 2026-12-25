@@ -90,6 +90,7 @@ await beautyPass.compileAsync(renderer);
 ## 5. Scene and lighting
 
 - Units are metres. A 60 cm tank is `0.6` wide. Physically based falloff, fog and depth of field only look right at real scale.
+- The picture fills the window. What it shows at each shape comes from `pictureWindow` in `sim/tank.ts`, applied by `FramedCamera`; anything that must stay in view, or out of it, has to hold at every shape.
 - Lighting recipe: one shadow-casting `SpotLight` above the tank as the key, a second shadow-casting `SpotLight` as the sun through the window behind the tank, an HDR environment tinted to match the water (`scene.environment` through `PMREMGenerator`) for reflections and fill, and nothing else by default. The environment gives soft blue fill and **must** show no recognisable room, which would look wrong underwater. Three dynamic lights is the ceiling, two of them casting shadows.
 - The key light **must** be a `SpotLight`. `VolumeNodeMaterial` (light shafts) is lit only by point, spot and rect area lights, and `SpotLight.map` is the hook for caustics.
 - Since r188, `AmbientLight` and `HemisphereLight` also add specular reflections, and ambient occlusion is multi-bounce (weaker on bright surfaces). Tutorials and screenshots from before r188 will not match. Prefer the environment map over an ambient light.
