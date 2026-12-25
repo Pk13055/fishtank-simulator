@@ -83,6 +83,17 @@ const BRAKE_REACH = 1.5;
 const WIDEST_STROKE = 1.55;
 /** Length of a pectoral along x, for the slope its swing gives the surface. */
 const PECTORAL_SPAN = 0.1;
+/**
+ * For long separate fins: how much of its flare a fish shows in a turn, as a multiple of how hard it turns; the
+ * height of the fans' roots; and how far forward and out from the body the fins in the middle plane stand in a
+ * flare, against how far the fans open.
+ */
+const FLARE_IN_TURNS = 2.5;
+const FAN_ROOT_HEIGHT = -0.06;
+const SPINES_FORWARD = 0.8;
+const SPINES_OUT = 0.3;
+/** As `FIN_HOLD`, for a membrane among rays: about a ray's thickness, so that it never paints over one. */
+const RAY_HOLD = 0.012;
 /** How far a pectoral's modelled ridges are flattened toward a plain sheet. */
 const PECTORAL_FLATNESS = 0.6;
 /** Rays per pixel at which they begin to fade, and at which they are gone. */
@@ -193,10 +204,19 @@ function plumeRipple(
   const across = mix(vec3(1, 0, 0), vec3(0, 1, 0), pectoral);
   const phase = fins.y.add(side.mul(pectoral).mul(1.3)).sub(out.mul(plume.lag)).add(at.dot(across).mul(plume.across));
   const sweep = mix(float(plume.quill), fins.z.mul(plume.fan), pectoral);
-  const flare = fins.w.add(bend.abs()).min(1).mul(plume.flare).mul(pectoral);
+  const flare = fins.w.add(bend.abs().mul(FLARE_IN_TURNS)).min(1).mul(plume.flare);
+  const flareOut = flare.mul(pectoral);
   const reach = out.mul(out);
-  const offset = along.mul(reach.mul(sin(phase).mul(sweep).add(flare)));
-  const perOut = out.mul(2).mul(sin(phase).mul(sweep).add(flare)).sub(reach.mul(cos(phase)).mul(sweep).mul(plume.lag));
+  // Besides opening forward, a flaring fan spreads its rays up and down from its root, and the spines and other
+  // fins in the middle plane stand forward and out from the body. Both move a fin within its own plane, which
+  // leaves its normal as it is.
+  const spread = mix(
+    vec3(SPINES_FORWARD, at.y.sign().mul(SPINES_OUT), 0),
+    vec3(0, at.y.sub(FAN_ROOT_HEIGHT), 0),
+    pectoral,
+  );
+  const offset = along.mul(reach.mul(sin(phase).mul(sweep).add(flareOut))).add(spread.mul(reach.mul(flare)));
+  const perOut = out.mul(2).mul(sin(phase).mul(sweep).add(flareOut)).sub(reach.mul(cos(phase)).mul(sweep).mul(plume.lag));
   const gradient = outSlope.mul(perOut).add(across.mul(reach.mul(cos(phase)).mul(sweep).mul(plume.across)));
   return { offset, along, gradient };
 }
@@ -308,9 +328,10 @@ function swim(
 
   const forward = cos(stroke).mul(width).add(braking.mul(BRAKE_REACH));
   let bent: THREE.Node<'vec3'> = vec3(at.x.add(lever.mul(fan).mul(forward)), at.y, at.z.add(sideways));
-  // The pectorals' normals are eased toward a flat sheet, which softens the ridges between the rays.
+  // The pectorals' normals are eased toward a flat sheet, which softens the ridges between the rays. Long separate
+  // fins stand well out from the flank, and keep their own.
   const modelled = attribute('normal', 'vec3');
-  const normal = mix(modelled, vec3(0, 0, modelled.z.sign()), pectoral.mul(PECTORAL_FLATNESS));
+  const normal = mix(modelled, vec3(0, 0, modelled.z.sign()), pectoral.mul(plume ? 0 : PECTORAL_FLATNESS));
   const tiltedY = rise ? normal.y.sub(rise.mul(normal.z)) : normal.y;
   let bentNormal: THREE.Node<'vec3'> = vec3(normal.x.sub(slope.mul(normal.z)), tiltedY, normal.z).normalize();
   if (plume) {
@@ -429,9 +450,12 @@ export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THR
  * the pixels of the body's outline reject the fin and let the background through, as a row of bright dots over pale
  * gravel.
  */
-function holdOverBody(material: THREE.NodeMaterial, species: Species): void {
-  const hold = FIN_HOLD * species.spec.length;
-  material.depthNode = viewZToPerspectiveDepth(positionView.z.add(hold), cameraNear, cameraFar);
+function holdOverBody(
+  material: THREE.NodeMaterial,
+  species: Species,
+  share: THREE.Node<'float'> = float(FIN_HOLD),
+): void {
+  material.depthNode = viewZToPerspectiveDepth(positionView.z.add(share.mul(species.spec.length)), cameraNear, cameraFar);
 }
 
 /**
@@ -568,6 +592,9 @@ function createWeb(source: THREE.MeshStandardMaterial, species: Species, water: 
   material.colorNode = colour;
   material.emissiveNode = tankBounce(colour, water);
   material.opacityNode = painted.a.mul(smoothstep(0, fwidth(masks.a).mul(EDGE_FADE_PIXELS).max(1e-5), masks.a));
+  // The soft fins' tiles are the upper half of the atlas as three.js reads it (`TILES` in the fish's script). They
+  // grow out of the body with no rays of their own to keep clear of, so they are held in full.
+  holdOverBody(material, species, mix(float(RAY_HOLD), float(FIN_HOLD), step(uv().y, 0.5)));
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;

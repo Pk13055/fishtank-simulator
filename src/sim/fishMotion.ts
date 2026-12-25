@@ -375,6 +375,8 @@ export function createFishSim(
         ? 0.3
         : 0.75 + Math.min(0.5, sculling * 30 + Math.abs(f.bend) * 0.6 + (change > 0.01 ? 0.3 : 0));
     }
+    // A fright that moves nothing shows in the fins alone.
+    brake = Math.max(brake, reactions.flare(k));
     f.brake += (brake - f.brake) * Math.min(1, 5 * dt);
     f.stroke += (stroke - f.stroke) * Math.min(1, 4 * dt);
     f.finPhase += 2 * Math.PI * (fin.rest + fin.perMetre * Math.abs(f.speed)) * (1 + 0.3 * f.brake) * dt;

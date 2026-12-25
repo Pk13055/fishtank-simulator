@@ -10,7 +10,8 @@ import type { Vec3 } from './tank';
 /**
  * How a species takes the cursor. `curious` comes to it and stays a respectful way off; `yield` keeps its calm and
  * bends its path to leave room; `wary` turns away early, unhurried; `dodge` bursts away from it; `hide` slips
- * behind the reef and peeks out later; `watch` does not move, and turns to face it.
+ * behind the reef and peeks out later; `watch` does not move, and turns to face it, spreading its fins at a swipe
+ * or a tap.
  */
 export type CursorManner = {
   manner: 'curious' | 'yield' | 'wary' | 'dodge' | 'hide' | 'watch';
@@ -18,7 +19,7 @@ export type CursorManner = {
   keep: number;
   /** Metres from the line within which it takes any notice. */
   notice: number;
-  /** m/s of its dash when a swipe or a tap startles it; 0 for a fish nothing startles. */
+  /** m/s of its dash when a swipe or a tap startles it; 0 for a fish that never dashes. */
   startled: number;
 };
 
@@ -105,7 +106,7 @@ export function createReactions(
     const distance = state.present ? nearest(k) : Infinity;
     seen[k] = state.present ? seen[k]! + dt : 0;
 
-    if (manner.startled > 0 && wait[k]! < 0 && fright[k]! < 0.3) {
+    if ((manner.startled > 0 || manner.manner === 'watch') && wait[k]! < 0 && fright[k]! < 0.3) {
       if ((state.speed > SWIPE && distance < SWIPE_RANGE) || (state.tapped && distance < TAP_RANGE)) startle(k);
       // A dodger does not wait to be swiped at.
       else if (manner.manner === 'dodge' && armed[k] && engaged[k]! > ENGAGED && distance < manner.keep * 1.1) {
@@ -282,7 +283,7 @@ export function createReactions(
     if (manner.manner === 'hide' && (hiding[k]! > 0 || fright[k]! > 0 || engaged[k]! > 0)) {
       if (hide(k, dt, wish)) return;
     }
-    if (fright[k]! > 0) return flee(k, wish);
+    if (fright[k]! > 0 && manner.startled > 0) return flee(k, wish);
     const much = engaged[k]!;
     // A shoal's curiosity is worked into its own movement: see `shoal` in `fishShoal.ts`.
     if (much === 0 || spec.style === 'shoal') return;
@@ -369,5 +370,7 @@ export function createReactions(
     distanceFrom: (x: number, y: number, z: number) => cursor.nearest(x, y, z, point),
     notice,
     react,
+    /** 0 to 1: how far fish `k` spreads its fins at a fright it stands its ground through. */
+    flare: (k: number) => (specs[k]!.cursor?.manner === 'watch' ? fright[k]! : 0),
   };
 }

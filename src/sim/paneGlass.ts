@@ -3,7 +3,14 @@
 // the tank floor.
 import { isInStone } from './footprint';
 import { groundHeight, propBase, type Placement } from './layout';
-import { cameraFrame, type TankDims } from './tank';
+import {
+  cameraFrame,
+  viewHalfWidthAt,
+  viewTopAt,
+  NARROWEST_ASPECT,
+  WIDEST_ASPECT,
+  type TankDims,
+} from './tank';
 
 export type PaneId = 'back' | 'left' | 'right';
 
@@ -34,26 +41,50 @@ const STONE_STEP = 0.008;
  */
 export type Blocker = { x: number; z: number; radius: number; top: number; stone?: Placement };
 
-/** Everything that can stand between the camera and a crawler: the decor and the reef (`reefObstacles`). */
-export function sightBlockers(d: TankDims, decor: readonly Placement[], reef: readonly Placement[]): Blocker[] {
-  return [
-    ...decor.map((p) => {
-      const { x, z, radius, height } = p;
-      return p.id === 'plant'
-        ? { x, z, radius: radius * PLANT_HIDES, top: height + groundHeight(x, z, d) }
-        : { x, z, radius, top: height + propBase(p, d), stone: p };
-    }),
-    ...reef.map(({ x, z, radius, height }) => ({ x, z, radius, top: height })),
-  ];
+/** What the camera sees of a tank, worked out once, so that asking allocates nothing. */
+export type Sight = {
+  d: TankDims;
+  cameraY: number;
+  cameraZ: number;
+  blockers: readonly Blocker[];
+  /** `viewHalfWidthAt` at the narrowest window and `viewTopAt` at the widest: what every shape of window shows. */
+  halfWidthAt(z: number): number;
+  topAt(z: number): number;
+};
+
+/** `reef` is `reefObstacles`'. The blockers are everything of it and the decor that can stand before a pane. */
+export function createSight(d: TankDims, decor: readonly Placement[], reef: readonly Placement[]): Sight {
+  const camera = cameraFrame(d);
+  // Both are straight lines in z.
+  const halfWidth = viewHalfWidthAt(d, 0, NARROWEST_ASPECT);
+  const halfWidthSlope = viewHalfWidthAt(d, 1, NARROWEST_ASPECT) - halfWidth;
+  const top = viewTopAt(d, 0, WIDEST_ASPECT);
+  const topSlope = viewTopAt(d, 1, WIDEST_ASPECT) - top;
+  return {
+    d,
+    cameraY: camera.y,
+    cameraZ: camera.z,
+    blockers: [
+      ...decor.map((p) => {
+        const { x, z, radius, height } = p;
+        return p.id === 'plant'
+          ? { x, z, radius: radius * PLANT_HIDES, top: height + groundHeight(x, z, d) }
+          : { x, z, radius, top: height + propBase(p, d), stone: p };
+      }),
+      ...reef.map(({ x, z, radius, height }) => ({ x, z, radius, top: height })),
+    ],
+    halfWidthAt: (z) => halfWidth + halfWidthSlope * z,
+    topAt: (z) => top + topSlope * z,
+  };
 }
 
 /** Whether the view from the camera to (`x`, `y`, `z`) passes within `margin` of a blocker. */
-export function isHidden(d: TankDims, blockers: readonly Blocker[], x: number, y: number, z: number, margin: number): boolean {
-  const camera = cameraFrame(d);
-  const dx = x, dz = z - camera.z;
+export function isHidden({ d, cameraY, cameraZ, blockers }: Sight, x: number, y: number, z: number, margin: number): boolean {
+  const dx = x, dz = z - cameraZ;
   const a = dx * dx + dz * dz;
-  for (const blocker of blockers) {
-    const ox = -blocker.x, oz = camera.z - blocker.z;
+  for (let k = 0; k < blockers.length; k++) {
+    const blocker = blockers[k]!;
+    const ox = -blocker.x, oz = cameraZ - blocker.z;
     const b = ox * dx + oz * dz;
     const reach = blocker.radius + margin;
     const root = b * b - a * (ox * ox + oz * oz - reach * reach);
@@ -61,13 +92,13 @@ export function isHidden(d: TankDims, blockers: readonly Blocker[], x: number, y
     const from = Math.max(0, (-b - Math.sqrt(root)) / a);
     const to = Math.min(1, (-b + Math.sqrt(root)) / a);
     if (from >= to) continue;
-    const lowest = camera.y + (y - camera.y) * (y > camera.y ? from : to);
+    const lowest = cameraY + (y - cameraY) * (y > cameraY ? from : to);
     if (lowest - margin >= blocker.top) continue;
     if (!blocker.stone) return true;
     const steps = Math.ceil(((to - from) * Math.sqrt(a)) / STONE_STEP);
     for (let i = 0; i <= steps; i++) {
       const t = from + ((to - from) * i) / steps;
-      if (isInStone(blocker.stone, d, dx * t, camera.y + (y - camera.y) * t - margin, camera.z + dz * t)) return true;
+      if (isInStone(blocker.stone, d, dx * t, cameraY + (y - cameraY) * t - margin, cameraZ + dz * t)) return true;
     }
   }
   return false;

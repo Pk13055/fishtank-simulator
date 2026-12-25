@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'meshoptimizer';
 import { expect, test } from 'vitest';
 import { SPECIES, type SpeciesName } from '../src/fish/species';
 import { groundHeight } from '../src/sim/layout';
-import { d, decor, DT, make, of } from './wholeCast';
+import { away, d, decor, DT, make, of, onScreen, run, sightThrough } from './wholeCast';
 
 /** The most triangles of the full and light models and the most bytes of the file, which the shoal's count and the frame's budget set. */
 const CAPS = {
@@ -90,3 +90,26 @@ test('the lionfish keeps its long spines and fans out of the glass, the gravel a
   expect(gravel).toBeGreaterThan(0);
   expect(ornament).toBeGreaterThan(-ripple * length * 0.25);
 }, 180_000);
+
+test('a tap beside the lionfish makes it flare its fins for a moment, and nothing more', () => {
+  const [k] = of('lionfish');
+  const tapped = make(1), watched = make(1);
+  run(tapped, 20, away);
+  run(watched, 20, away);
+  // The cursor comes to rest by it in both, and in one it taps the glass.
+  const { x, y } = onScreen(tapped.fish[k!]!);
+  const sight = () => sightThrough(x, y);
+  run(tapped, 0.5, sight);
+  run(watched, 0.5, sight);
+  let flared = 0, apart = 0;
+  run(tapped, 1.5, sight, () => (flared = Math.max(flared, tapped.fish[k!]!.brake)), 1);
+  run(watched, 1.5, sight);
+  const a = tapped.fish[k!]!, b = watched.fish[k!]!;
+  apart = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  expect(flared).toBeGreaterThan(0.6);
+  expect(b.brake).toBeLessThan(0.2);
+  expect(apart).toBeLessThan(0.003);
+  // It settles again.
+  run(tapped, 4, away);
+  expect(a.brake).toBeLessThan(0.1);
+});

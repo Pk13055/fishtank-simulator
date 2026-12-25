@@ -69,8 +69,11 @@ const SUN_ON_BILLBOARDS = 0.6;
 const SUN_SHAFTS_AT_FLOOR = 0.04;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
-/** Seed of the snail's and the star's wandering. */
-const CRAWLER_SEED = 3;
+/**
+ * Seed of the snail's and the star's wandering, picked for a good first quarter of an hour: the snail starts high by
+ * the window, is mostly in sight, and its first falls and its righting are seen.
+ */
+const CRAWLER_SEED = 5;
 
 /**
  * The loaded models, by name: loaded once, and every tank is built from them.
