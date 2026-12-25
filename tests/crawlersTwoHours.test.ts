@@ -1,5 +1,5 @@
 // Two hours of the snail's life at several seeds: slow, so it runs only when asked for:
-// `CRAWLERS_TWO_HOURS=1 npx vitest run tests/crawlersTwoHours.test.ts --testTimeout=600000`
+// `npm run test:long`, or `LONG=1 npx vitest run tests/crawlersTwoHours.test.ts`.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
@@ -42,7 +42,7 @@ async function shellVertices(): Promise<{ points: number[][]; drop: number }> {
   return { points, drop };
 }
 
-describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
+describe.runIf(process.env.LONG)('two hours of the snail', () => {
   /** What is asked of the seeds taken together: one alone strays further. */
   const all: { seenFalls: number; meanGap: number; side: number; hidden: number }[] = [];
 
