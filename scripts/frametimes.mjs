@@ -6,7 +6,8 @@
 //
 // Headless Chrome draws at 60 Hz whatever the monitor; `--headed` opens a window on it, whose size is then the
 // screen's. `--root` measures another checkout. Prints one row per run: the screen's rate as read, the scale at the
-// end, frame interval mean, p90 and p99 (all after the first 10 s), the share of late frames and the scale changes.
+// end, frame interval mean, p90 and p99 (all after the first 10 s), the share of late frames and the scale changes;
+// and after the rows, each run's scale over time, as seconds:scale at the start and at every change.
 import { rmSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { resolve } from 'node:path';
@@ -36,6 +37,7 @@ const server = await preview({ root, logLevel: 'error', build: { outDir }, previ
 const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
 
 let failed = false;
+const histories = [];
 console.log('| Size | Mode | Screen Hz | Scale | Mean ms | p90 | p99 | Late | Changes | Load |');
 console.log('|---|---|---|---|---|---|---|---|---|---|');
 try {
@@ -45,6 +47,8 @@ try {
       const browser = await puppeteer.launch({
         executablePath: CHROME,
         headless: !headed,
+        // The whole run is one call into the page, which puppeteer would else give up on after three minutes.
+        protocolTimeout: (seconds + 120) * 1000,
         args: ['--enable-unsafe-webgpu', ...(headed ? [`--window-size=${width},${Number(height) + 140}`] : [])],
         defaultViewport: headed ? null : { width: Number(width), height: Number(height), deviceScaleFactor: Number(ratio) },
       });
@@ -61,14 +65,15 @@ try {
             new Promise((done) => {
               const times = [];
               const start = performance.now();
-              let previous, scale = window.__stats.scale, changes = 0;
+              let previous, scale = window.__stats.scale;
+              const scales = [`0:${scale}`];
               const tick = (now) => {
-                if (window.__stats.scale !== scale) changes++;
+                if (window.__stats.scale !== scale) scales.push(`${((now - start) / 1000).toFixed(0)}:${window.__stats.scale}`);
                 scale = window.__stats.scale;
                 if (previous !== undefined) times.push([now - start, now - previous]);
                 previous = now;
                 if (now - start < ms) requestAnimationFrame(tick);
-                else done({ times, changes, scale, refresh: window.__stats.refresh, canvas: document.querySelector('canvas').width });
+                else done({ times, scales, scale, refresh: window.__stats.refresh, canvas: document.querySelector('canvas').width });
               };
               requestAnimationFrame(tick);
             }),
@@ -79,8 +84,9 @@ try {
         const mean = settled.reduce((sum, one) => sum + one, 0) / settled.length;
         const target = 1000 / (mode === 'quality' ? Math.min(60, run.refresh) : run.refresh);
         const late = settled.filter((one) => one > target * 1.25).length / settled.length;
+        histories.push(`${size} ${mode}: ${run.scales.join(' ')}`);
         console.log(
-          `| ${size} (${run.canvas} px wide) | ${mode} | ${run.refresh} | ${run.scale} | ${mean.toFixed(2)} | ${at(0.9).toFixed(1)} | ${at(0.99).toFixed(1)} | ${(100 * late).toFixed(1)}% | ${run.changes} | ${loadavg()[0].toFixed(1)} |`,
+          `| ${size} (${run.canvas} px wide) | ${mode} | ${run.refresh} | ${run.scale} | ${mean.toFixed(2)} | ${at(0.9).toFixed(1)} | ${at(0.99).toFixed(1)} | ${(100 * late).toFixed(1)}% | ${run.scales.length - 1} | ${loadavg()[0].toFixed(1)} |`,
         );
       } finally {
         await browser.close();
@@ -91,6 +97,7 @@ try {
   console.error(error);
   failed = true;
 } finally {
+  console.log(`\n${histories.join('\n')}`);
   server.httpServer.close();
 }
 process.exit(failed ? 1 : 0);
