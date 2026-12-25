@@ -62,7 +62,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 OUT_DIR = os.path.join(REPO, "assets-src/lionfish/build")
 CHART_MATERIAL = "Material.001"
 WORKING_TRIANGLES = 60000
-BODY_TRIANGLES = 11500
+BODY_TRIANGLES = 11200
 TEXTURE_SIZE = 2048
 SMALL_MAP_SIZE = 1024
 NORMAL_STRENGTH = 0.5
@@ -79,6 +79,9 @@ BODY_OUTLINE = [
     (-0.285, -0.056), (-0.189, -0.070), (-0.135, -0.090), (-0.081, -0.128), (0.000, -0.140), (0.108, -0.157),
     (0.189, -0.150), (0.270, -0.135), (0.351, -0.108), (0.432, -0.086), (0.495, -0.056), (0.500, -0.020),
 ]
+# Side view of the skin about the pectorals' roots.
+SCAR_CENTRE = (0.222, -0.065)
+SCAR_RADII = (0.034, 0.055)
 # The body is no wider than this; what stands out farther is pectoral.
 BODY_HALF_WIDTH = 0.092
 
@@ -118,6 +121,8 @@ SPINE_CURVE = 0.07
 SPINE_WEB = 0.46
 SPINE_WEB_DIP = 0.22
 
+# The share of the ripple's reach that the spines and their membranes take, against a pectoral ray of their length.
+SPINE_RIPPLE = 0.8
 # The pectoral fans. Root: side view (x, z) of the top and bottom ray; the fan stands `PECTORAL_SWEEP` out from
 # the flank; per ray from the top one down, its length and how far out its membrane reaches, as shares.
 PECTORAL_ROOT = ((0.246, -0.012), (0.212, -0.108))
@@ -149,13 +154,16 @@ SOFT_FINS = {
         9,
     ),
     "tail": (
-        ((-0.264, 0.018), (-0.262, -0.016), (-0.264, -0.052)),
-        ((-0.305, 0.050), (-0.375, 0.092), (-0.446, 0.078), (-0.492, 0.026), (-0.500, -0.022), (-0.482, -0.068),
-         (-0.432, -0.108), (-0.362, -0.118), (-0.300, -0.078)),
+        ((-0.236, 0.010), (-0.232, -0.017), (-0.236, -0.044)),
+        ((-0.292, 0.040), (-0.375, 0.092), (-0.446, 0.078), (-0.492, 0.026), (-0.500, -0.022), (-0.482, -0.068),
+         (-0.432, -0.108), (-0.362, -0.118), (-0.292, -0.070)),
         15,
     ),
 }
-# The atlas of the new fins: tiles as (u from, u to, v from, v to).
+# The colour the tail stalk ends in and the soft fins start from.
+STALK_COLOUR = np.array([0.52, 0.24, 0.18])
+# The atlas of the new fins: tiles as (u from, u to, v from, v to). The soft fins' are all above v = 0.5, which is
+# how the game's membrane shader tells them from the fans' and the crown's.
 TILES = {
     "web": (0.0, 1.0, 0.0, 0.34), "ray": (0.0, 1.0, 0.34, 0.54), "soft_dorsal": (0.0, 0.5, 0.54, 0.77),
     "anal": (0.5, 1.0, 0.54, 0.77), "tail": (0.0, 1.0, 0.77, 1.0),
@@ -197,7 +205,7 @@ def cut_tags(obj):
     tags |= np.hypot(co[:, 0] - x, co[:, 2] - z) < radius
     cut_and_fill(obj, tags)
     co = positions(obj)
-    smooth(obj, 1 - smoothstep(1.0, 1.8, np.hypot(co[:, 0] - x, co[:, 2] - z) / radius), 40)
+    smooth(obj, 1 - smoothstep(1.2, 2.4, np.hypot(co[:, 0] - x, co[:, 2] - z) / radius), 120)
 
 
 def outline_distance(points):
@@ -241,13 +249,28 @@ def repaint(obj, images):
     bar = np.sin((x + 0.12 * z + 0.012 * value_noise(point, 0.05)) * math.tau / 0.118 + 1.3)
     rust = smoothstep(-0.15, 0.45, bar) * smoothstep(0.08, 0.45, height) * (1 - 0.5 * head)
     ground = mix(ground, np.array([0.62, 0.22, 0.14]), 0.62 * rust)
+    smooth_ground = ground
     ground = ground * detail[..., None]
     dark = np.array([0.15, 0.040, 0.030]) * (1 + 0.25 * value_noise(point, 0.006) + 0.8 * np.clip(light, 0, 0.2))[..., None]
     normal[..., :3] = mix(normal[..., :3], flat, 0.7 * band)
-    colour = mix(ground, dark, band)
+    # Half-way out of a band the skin is rusty, not the grey that dark and cream would mix to.
+    rusty = np.array([0.52, 0.22, 0.15]) * detail[..., None]
+    colour = mix(mix(ground, rusty, smoothstep(0.0, 0.5, band)), dark, smoothstep(0.35, 1.0, band))
     # The scan's own orange flecks stay orange.
     warm = smoothstep(0.12, 0.28, scan[..., 0] - scan[..., 2]) * smoothstep(0.3, 0.5, light)
     colour = mix(colour, np.array([0.70, 0.27, 0.12]) * detail[..., None], 0.55 * warm)
+
+    # The stalk ends in the colour of the tail fin's root, so that no square end shows.
+    stalk = smoothstep(0.215, 0.275, -x)
+    colour = mix(colour, STALK_COLOUR * (1 + 0.12 * value_noise(point, 0.008))[..., None], stalk)
+    normal[..., :3] = mix(normal[..., :3], flat, stalk)
+
+    # Where the pectorals were cut off, the bake has stretched and blotched the skin: clean ground there.
+    scar = np.hypot((x - SCAR_CENTRE[0]) / SCAR_RADII[0], (z - SCAR_CENTRE[1]) / SCAR_RADII[1])
+    scar = (1 - smoothstep(0.75, 1.25, scar)) * (np.abs(y) > 0.02)
+    colour = mix(colour, smooth_ground * (1 + 0.05 * value_noise(point, 0.007))[..., None], scar)
+    normal[..., :3] = mix(normal[..., :3], flat, scar)
+    ao[..., :3] = mix(ao[..., :3], np.maximum(ao[..., :3], 0.8), scar)
 
     # Eye sockets: a dusky rim under the new eye's edge.
     for side, (ex, ez) in EYES.items():
@@ -323,13 +346,22 @@ def fin_atlas(palette):
         else:
             # The soft fins: clear rose between dark-spotted rays.
             rays = SOFT_FINS[name][2]
-            ray = np.exp(-((((u * rays) % 1) - 0.5) / 0.13) ** 2)
-            colour = mix(np.broadcast_to(pale, u.shape + (3,)), red, smoothstep(0.1, 0.55, v))
+            across = (u * rays) % 1
+            ray = np.exp(-((across - 0.5) / 0.13) ** 2)
+            # From the stalk's rusty red at the root, through pale, to rose.
+            colour = mix(np.broadcast_to(STALK_COLOUR, u.shape + (3,)), pale, smoothstep(0.02, 0.22, v))
+            colour = mix(colour, red, smoothstep(0.3, 0.75, v))
             spots = banding(u, v, 4.2 if name == "tail" else 3.4, 0.46, 0.7) * smoothstep(0.08, 0.2, v)
             # Broken into spots along the rays, or the bands would read as printed rings.
             spots *= smoothstep(-0.35, 0.15, value_noise(np.stack([u * rays * 1.3, v * 9, u * 0], -1), 1.0))
+            # No two spots alike, and fainter toward the rim.
+            strength = np.clip(0.75 + 0.6 * value_noise(np.stack([u * 13, v * 11, u * 0], -1), 1.0), 0.15, 1.0)
+            spots *= strength * (1 - 0.55 * smoothstep(0.45, 1.0, v))
             colour = mix(colour, dark, spots * (0.75 + 0.25 * ray))
             colour = mix(colour, pale * np.array([0.95, 0.82, 0.8]), ray * (1 - spots) * 0.6)
+            # Each ray is lit on one side and shaded on the other.
+            relief = np.exp(-((across - 0.38) / 0.09) ** 2) - np.exp(-((across - 0.66) / 0.09) ** 2)
+            colour = colour * (1 + 0.22 * relief * smoothstep(0.05, 0.25, v))[..., None]
             alpha = 0.56 + 0.34 * ray + 0.40 * spots - 0.08 * smoothstep(0.7, 1.0, v)
             alpha = np.maximum(alpha, 1 - smoothstep(0.0, 0.18, v))
         colour = colour * (1 + 0.10 * grain)[..., None]
@@ -369,23 +401,27 @@ class Mesh:
             for i in range(len(a) - 1):
                 self.faces += [(a[i], a[i + 1], b[i + 1]), (a[i], b[i + 1], b[i])]
 
-    def sheet(self, across, along, point, reach, tile_uv, masks):
-        """A single sheet of triangles over `point(a, t)`, whose R mask is `reach(a, t)`."""
+    def sheet(self, across, along, point, reach, tile_uv, masks, share=1.0):
+        """A single sheet of triangles over `point(a, t)`, whose R mask is `share` of `reach(a, t)`; `masks` gives
+        the other masks too, after the unshared R."""
         rows = []
         for j in range(along + 1):
             row = []
             for i in range(across + 1):
                 a, t = i / across, j / along
                 r = reach(a, t)
-                row.append(self.add(point(a, t), tile_uv(a, t), masks(a, t, r), slope_of(point, reach, a, t)))
+                red, *others = masks(a, t, r)
+                slope = slope_of(point, reach, a, t) * share
+                row.append(self.add(point(a, t), tile_uv(a, t), (red * share, *others), slope))
             rows.append(row)
         self.grid(rows)
 
-    def rod(self, path, radii, segments, sides, tile_uv, masks, end=1.0):
-        """A tapering rod along `path(v)`, v from 0 at the root to 1 at the tip, `radii` at those two ends."""
+    def rod(self, path, radii, segments, sides, tile_uv, masks, share=1.0):
+        """A tapering rod along `path(v)`, v from 0 at the root to 1 at the tip, `radii` at those two ends. Its R
+        mask is `share` of the R that `masks` gives, which is v."""
         rows = []
         for j in range(segments + 1):
-            v = end * j / segments
+            v = j / segments
             tangent = (path(v + 1e-4) - path(v - 1e-4)) / 2e-4
             side = tangent.orthogonal().normalized()
             other = tangent.normalized().cross(side)
@@ -394,7 +430,9 @@ class Mesh:
             for i in range(sides + 1):
                 angle = math.tau * (i % sides) / sides
                 offset = (side * math.cos(angle) + other * math.sin(angle)) * radius
-                row.append(self.add(path(v) + offset, tile_uv(v), masks(v), tangent / tangent.length_squared))
+                red, *others = masks(v)
+                slope = tangent * (share / tangent.length_squared)
+                row.append(self.add(path(v) + offset, tile_uv(v), (red * share, *others), slope))
             rows.append(row)
         self.grid(rows)
 
@@ -507,7 +545,7 @@ def build_spines(webs, rods, light):
     for i, path in enumerate(paths):
         u = i / len(paths)
         rods.rod(path, SPINE_RADII, 4 if light else 14, 3 if light else 4,
-                 lambda v, u=u: atlas_uv("ray", u, v), lambda v: (0.8 * v, 0.3 * v, 0.0, 1.0))
+                 lambda v, u=u: atlas_uv("ray", u, v), lambda v: (v, 0.3 * v, 0.0, 1.0), share=SPINE_RIPPLE)
 
         # The flap along the back of the spine: ragged, gone before the tip.
         def width(t, i=i):
@@ -527,7 +565,7 @@ def build_spines(webs, rods, light):
 
         webs.sheet(2, 5 if light else 18, point, reach,
                    lambda a, t, u=u: atlas_uv("web", u + 0.05 * a, 0.15 + 0.7 * t),
-                   lambda a, t, r: (0.8 * r, 0.8, 0.0, (1 - a) * 0.3))
+                   lambda a, t, r: (r, 0.8, 0.0, (1 - a) * 0.3), share=SPINE_RIPPLE)
     for i, (near, far) in enumerate(zip(paths[:-1], paths[1:])):
         u = i / len(paths)
 
@@ -541,24 +579,26 @@ def build_spines(webs, rods, light):
 
         webs.sheet(3 if light else 5, 2 if light else 6, point, reach,
                    lambda a, t, u=u, reach=reach: atlas_uv("web", u + a / len(SPINES), 0.1 + reach(a, t)),
-                   lambda a, t, r: (0.8 * r, 0.8, 0.0, 1.0 - t))
+                   lambda a, t, r: (r, 0.8, 0.0, 1.0 - t), share=SPINE_RIPPLE)
 
 
 def build_soft_fins(webs, light):
     """The soft dorsal, the anal fin and the rounded tail: single sheets from their base lines to their rims."""
     for name, (base, rim, rays) in SOFT_FINS.items():
-        ripple = 0.35 if name == "tail" else 0.6
+        ripple = 0.45 if name == "tail" else 0.6
 
         def point(a, t, base=base, rim=rim, rays=rays):
             x0, z0 = curve(base, a)
             x1, z1 = curve(rim, a)
             # The rim is notched a little between the rays.
             s = t * (1 - 0.035 * (1 - math.cos(math.tau * a * rays)) / 2)
-            return Vector((x0 + (x1 - x0) * s, 0, z0 + (z1 - z0) * s))
+            # Each ray stands a little proud of the membrane, and the whole fin lies in slow folds.
+            y = t * (0.0045 * math.cos(math.tau * a * rays) + 0.012 * math.sin(math.pi * 2.6 * a + 2.0 * t) * t)
+            return Vector((x0 + (x1 - x0) * s, y, z0 + (z1 - z0) * s))
 
-        webs.sheet(rays if light else rays * 3, 3 if light else 8, point, lambda a, t: t,
+        webs.sheet(rays if light else rays * 4, 3 if light else 8, point, lambda a, t: t,
                    lambda a, t, name=name: atlas_uv(name, a, t),
-                   lambda a, t, r, ripple=ripple: (ripple * r, 0.7, 0.0, min(min(a, 1 - a) * 4, 1 - t)))
+                   lambda a, t, r: (r, 0.7, 0.0, min(min(a, 1 - a) * 4, 1 - t)), share=ripple)
 
 
 def build_tentacles(body, part, light):
@@ -586,13 +626,15 @@ def build_tentacles(body, part, light):
 def build_fins(body, materials, light):
     """The new fins as (object, slopes) pairs: the opaque rods and the clear membranes."""
     rods, webs = Mesh(), Mesh()
+    # Membranes are drawn in the order they are built: the soft fins behind and the crown first, then the fans,
+    # which are nearest to whoever looks.
+    build_soft_fins(webs, light)
+    build_spines(webs, rods, light)
     for side in (1, -1):
         build_fan(webs, rods, fan_rays(body, side, PECTORAL_ROOT, PECTORAL_SWEEP, PECTORAL_ANGLES, PECTORAL_RAYS, 0.10),
                   PECTORAL_RAY_RADII, True, light)
         build_fan(webs, rods, fan_rays(body, side, PELVIC_ROOT, PELVIC_SWEEP, PELVIC_ANGLES, PELVIC_RAYS, 0.0),
                   PELVIC_RAY_RADII, False, light)
-    build_spines(webs, rods, light)
-    build_soft_fins(webs, light)
     build_tentacles(body, rods, light)
     suffix = "_far" if light else ""
     return [rods.build(f"lionfish_rays{suffix}", materials["ray"]), webs.build(f"lionfish_webs{suffix}", materials["web"])]
