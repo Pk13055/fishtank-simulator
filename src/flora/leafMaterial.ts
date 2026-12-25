@@ -13,8 +13,11 @@ export const LEAF_TINT = 'leafTint';
 const ROOT_LIGHT = 0.4;
 /** How far up its leaf the crowding ends. */
 const ROOT_SHADE_SHARE = 0.5;
-/** Strength of the light shining through, on the leaf's own colour. */
-const TRANSLUCENCY = 1.1;
+/**
+ * Strength of the light shining through, on the leaf's own colour. Less of its red and blue than of its green, or
+ * the sun would turn thin tips a neon yellow-green.
+ */
+const TRANSLUCENCY = vec3(0.34, 0.48, 0.45);
 /**
  * A leaf looks up its shadow this far from where it is, up and back toward the sun and the lamp, as a fish's fins
  * do: it would otherwise shade its own viewer-facing side from the light that shines through it.
@@ -40,7 +43,7 @@ export function createLeafMaterial(
   material.thicknessAmbientNode = float(0.15);
   material.thicknessAttenuationNode = float(0.3);
   material.thicknessPowerNode = float(3);
-  material.thicknessScaleNode = float(2);
+  material.thicknessScaleNode = float(1.5);
   material.receivedShadowPositionNode = positionWorld.add(SHADOW_OFFSET);
   material.positionNode = sway.position();
   return material;

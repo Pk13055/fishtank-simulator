@@ -19,6 +19,7 @@ import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
 import { cameraFrame, tankDims, type TankDims } from '../sim/tank';
+import { beamSpans, windowOnPane } from '../sim/windowGeometry';
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Pointer } from '../ui/pointer';
 import { createBubbles } from '../water/bubbles';
@@ -53,6 +54,8 @@ const LAMP_SHARE_UNLIT = 0.4;
 const SUNLIT_FILL_GAIN = 1.1;
 /** Light the full sun adds to the bubbles and specks, as a share of the lamp's at its default strength. */
 const SUN_ON_BILLBOARDS = 0.6;
+/** Share of the sun's shafts left at the floor, so that they do not grey the decor or haze the gravel. */
+const SUN_SHAFTS_AT_FLOOR = 0.04;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
 
@@ -222,12 +225,18 @@ export function createTankScene(ctx: {
   keyLight.map = caustics.texture;
   keyLight.layers.enable(LAYER_SHAFTS);
   // The sun is aimed anew each frame, so it stays out of the static objects above.
-  const sun = createSun(d, ctx.quality);
+  const sun = createSun(ctx.renderer, d, ctx.quality);
   scene.add(sun.light, sun.light.target);
   const lampGain = new THREE.Vector3();
+  const pane = windowOnPane(d);
   const shafts = createShafts(d, ctx.quality.shaftSteps, [
     { light: keyLight, gain: lampGain, beamsFrom: lampHeight },
-    { light: sun.light, gain: sun.shaftGain },
+    {
+      light: sun.light,
+      gain: sun.shaftGain,
+      atFloor: SUN_SHAFTS_AT_FLOOR,
+      panes: { rays: sun.rays, from: sun.light.position, spans: beamSpans(pane), footY: (pane.cross + pane.top) / 2, barsAt: sun.barsAt },
+    },
   ], ripples);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
