@@ -1,15 +1,15 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
+import { LONG } from './wholeCast';
 import type { TankSize } from '../src/sim/settings';
 import { tankDims } from '../src/sim/tank';
 
-// These simulate minutes to hours of swimming, which takes far longer than the default on a busy machine.
-vi.setConfig({ testTimeout: 120_000 });
-
 const DT = 1 / 60;
+/** Ten minutes with `npm run test:long`, three otherwise. */
+const STEPS = LONG ? 36000 : 10800;
 const specs: FishSpec[] = [SPECIES.angelfish.spec, SPECIES.coralfish.spec];
 /** Everything the fish of one tank size steer round: the decor (of plants, the cores) and the reef. */
 const furnishings = (size: TankSize) => [
@@ -18,9 +18,9 @@ const furnishings = (size: TankSize) => [
 ];
 const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), furnishings(size), createRng(seed));
 
-test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touching anything', (size) => {
+test.each([60, 95, 130] as const)('swimming in the %i cm tank without touching anything', (size) => {
   const d = tankDims(size), decor = furnishings(size), sim = make(size);
-  for (let i = 0; i < 36000; i++) {
+  for (let i = 0; i < STEPS; i++) {
     sim.step(DT);
     sim.fish.forEach((f, k) => {
       const r = specs[k].length / 2;
@@ -80,7 +80,7 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
     const sim = make(size, seed);
     const fresh = () => specs.map(() => ({ left: 9, right: -9, back: 9, front: -9 }));
     let spans = fresh();
-    for (let i = 1; i <= 36000; i++) {
+    for (let i = 1; i <= STEPS; i++) {
       sim.step(DT);
       for (let k = 0; k < specs.length; k++) {
         const f = sim.fish[k], half = specs[k].length / 2, span = spans[k];

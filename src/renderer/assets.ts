@@ -3,6 +3,15 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+/** A loader for single KTX2 files, made when one is wanted; `dispose` stops its transcoder workers. */
+export function createTextureLoader(renderer: THREE.WebGPURenderer): { load(url: string): Promise<THREE.Texture>; dispose(): void } {
+  const loader = new KTX2Loader().detectSupport(renderer);
+  return {
+    load: (url) => loader.loadAsync(url),
+    dispose: () => loader.dispose(),
+  };
+}
+
 /**
  * Loader for the .glb files that `tools/pack-assets.sh` writes to `public/assets/`.
  * `renderer` must be initialised. Call `dispose` when done loading to stop the transcoder workers.

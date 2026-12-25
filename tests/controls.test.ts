@@ -98,6 +98,50 @@ describe('the bubble', () => {
     expectOpen(false);
   });
 
+  it('uses up the click on the water that closes it, and no other', () => {
+    setUp();
+    const canvas = page.createElement('canvas');
+    const link = page.createElement('a');
+    page.body.append(canvas, link);
+    const splash = vi.fn();
+    const followed = vi.fn();
+    canvas.addEventListener('pointerdown', splash);
+    link.addEventListener('pointerdown', followed);
+
+    byClass('fc-toggle').fire('click');
+    canvas.fire('pointerdown');
+    expectOpen(false);
+    expect(splash).not.toHaveBeenCalled();
+    canvas.fire('pointerdown');
+    expect(splash).toHaveBeenCalledOnce();
+
+    byClass('fc-toggle').fire('click');
+    link.fire('pointerdown');
+    expectOpen(false);
+    expect(followed).toHaveBeenCalledOnce();
+  });
+
+  it('takes the focus back on Escape after a click on a blank part of the panel', () => {
+    setUp();
+    byClass('fc-toggle').fire('click');
+    page.activeElement = page.body;
+    escape();
+    expect(page.activeElement).toBe(byClass('fc-toggle'));
+  });
+
+  it('stays open when reopened while it is still closing', () => {
+    setUp();
+    const glass = byClass('fc-glass');
+    byClass('fc-toggle').fire('click');
+    byClass('fc-toggle').fire('click');
+    expect(glass.getAttribute('data-state')).toBe('closing');
+    vi.advanceTimersByTime(100);
+    byClass('fc-toggle').fire('click');
+    vi.advanceTimersByTime(1000);
+    expect(glass.getAttribute('data-state')).toBe('open');
+    expectOpen(true);
+  });
+
   it('starts open with its details when asked, without taking the focus', () => {
     setUp({}, { open: true });
     expectOpen(true);
@@ -124,6 +168,38 @@ describe('the bubble', () => {
     expect(page.body.children).toHaveLength(0);
     page.body.fire('pointermove');
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('the readouts', () => {
+  /** Runs the panel's frame loop by hand, over a sun that stands where `sun.at` says. */
+  function setUpFrames() {
+    const sun = { at: 150 };
+    let frame: (now: number) => void = () => {};
+    vi.stubGlobal('requestAnimationFrame', (callback: (now: number) => void) => ((frame = callback), 1));
+    setUp({ sunSeconds: () => sun.at }, { open: true });
+    return { sun, tick: (now: number) => frame(now) };
+  }
+
+  it('leaves a hidden tab out of the frame rate', () => {
+    const { tick } = setUpFrames();
+    for (let now = 0; now <= 200; now += 20) tick(now);
+    for (let now = 60_000; now <= 60_500; now += 20) tick(now);
+    expect(byClass('fc-figures').textContent).toBe('Frame rate50 fps');
+  });
+
+  it('writes the running time of day only when what it shows changes', () => {
+    const { sun, tick } = setUpFrames();
+    const time = byId('fc-time');
+    const written = vi.spyOn(time, 'setAttribute');
+    sun.at = 154;
+    for (let now = 0; now <= 2000; now += 100) tick(now);
+    expect(time.value).toBe('150');
+    expect(written).not.toHaveBeenCalled();
+    sun.at = 300;
+    for (let now = 2100; now <= 3000; now += 100) tick(now);
+    expect(time.value).toBe('300');
+    expect(written).toHaveBeenCalledExactlyOnceWith('aria-valuetext', 'Noon');
   });
 });
 
@@ -172,6 +248,44 @@ describe('the options', () => {
     expect(byClass('fc-switch').checked).toBe(true);
   });
 
+  it('offers Ultra first, then Quality and Performance', () => {
+    setUp({ mode: () => 'ultra', setMode: vi.fn() }, { open: true });
+    const radios = page.body.all().filter((element) => element.type === 'radio').map((element) => element.value);
+    expect(radios).toEqual(['ultra', 'quality', 'performance']);
+    expect(radio('ultra').checked).toBe(true);
+    expect(byClass('fc-line').textContent).toBe('Everything at its best, however long a frame takes.');
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('ultra');
+  });
+
+  it('shows the mode that is in force when the one chosen could not be had', async () => {
+    const setMode = vi.fn(async () => 'quality' as const);
+    setUp({ mode: () => 'quality', setMode }, { open: true });
+    flip(radio('ultra'), true);
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('ultra');
+    await vi.runAllTimersAsync();
+    expect(radio('quality').checked).toBe(true);
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('quality');
+  });
+
+  it('shows the mode in force when the picture changes on its own', () => {
+    let mode: PictureMode = 'ultra';
+    setUp({ mode: () => mode, setMode: vi.fn() }, { open: true });
+    mode = 'quality';
+    byClass('fc-toggle').fire('click');
+    byClass('fc-toggle').fire('click');
+    expect(byClass('fc-segments').getAttribute('data-chosen')).toBe('quality');
+  });
+
+  it('says under the switch how far what Ultra needs has come, and the mode again after', () => {
+    let share: number | null = 0.4;
+    setUp({ mode: () => 'ultra', setMode: vi.fn(), loading: () => share }, { open: true });
+    expect(byClass('fc-line').textContent).toBe('Loading Ultra textures… 40%');
+    share = null;
+    byClass('fc-toggle').fire('click');
+    byClass('fc-toggle').fire('click');
+    expect(byClass('fc-line').textContent).toMatch(/^Everything at its best/);
+  });
+
   it('shows the Picture switch and its figures only when they are given', () => {
     const bare = setUp({}, { open: true });
     expect(radio('quality')).toBeUndefined();
@@ -193,6 +307,6 @@ describe('the options', () => {
     expect(radio('quality').checked).toBe(true);
     radio('performance').fire('change');
     expect(setMode).toHaveBeenLastCalledWith('performance');
-    expect(byClass('fc-line').textContent).toMatch(/Smoothest/);
+    expect(byClass('fc-line').textContent).toMatch(/^Motion first/);
   });
 });

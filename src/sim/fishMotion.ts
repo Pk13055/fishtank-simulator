@@ -281,6 +281,14 @@ export function createFishSim(
     f.x += hx * f.speed * dt;
     f.y += hy * f.speed * dt;
     f.z += hz * f.speed * dt;
+    // Braking takes room, and a turn can bring the glass or a coral into a fish's way with too little of it left:
+    // it goes no further into what its body would touch.
+    const past = water.past(k, f.x, f.y, f.z);
+    if (past > 0 && past > water.past(k, fromX, fromY, fromZ)) {
+      f.x = fromX;
+      f.y = fromY;
+      f.z = fromZ;
+    }
     if (!gliding) {
       // Sculling never takes a fish anywhere it could not swim to, nor into another.
       const x = f.x + intent.driftX * dt, y = f.y + intent.driftY * dt, z = f.z + intent.driftZ * dt;

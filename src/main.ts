@@ -3,11 +3,12 @@ import { keepMasksOffColour } from './crawlers/crawlerMesh';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
 import { modelled, SPECIES, type SpeciesName } from './fish/species';
-import { createAssetLoader } from './renderer/assets';
+import { createAssetLoader, createTextureLoader } from './renderer/assets';
 import { createRenderer } from './renderer/createRenderer';
-import { parseMode, parseScale } from './renderer/dynamicScale';
+import { limitQuality, maxTextureSize, pictureSizes } from './renderer/deviceLimits';
+import { parseMode, parseScale, type ScaleMode } from './renderer/dynamicScale';
 import { parseView } from './renderer/pipeline';
-import { getQuality, pickTier } from './renderer/quality';
+import { getQuality, tierFor } from './renderer/quality';
 import { createStage } from './scene/stage';
 import { vividness } from './scene/vividness';
 import { parseSunPin } from './sim/dayCycle';
@@ -16,6 +17,7 @@ import { fitFrame } from './sim/tank';
 import { createControls } from './ui/controls';
 import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
+import { createModeMemory, watchDeviceLoss } from './ui/modeMemory';
 import { demoPointer, trackPointer } from './ui/pointer';
 
 const canvas = document.querySelector('canvas');
@@ -25,6 +27,21 @@ const params = new URLSearchParams(location.search);
 const { renderer, isWebGPU } = await createRenderer(canvas, { forceWebGL: params.get('renderer') === 'webgl2' });
 
 const message = createMessage();
+/** The mode chosen in the controls. A browser may refuse even the storage itself. */
+const memory = createModeMemory({
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+});
+const mode = parseMode(params.get('mode'), memory.remembered());
+let modeInForce = () => mode;
+// Watched from here on: a device can be lost while the models load, which nothing else would notice.
+const whenDeviceLost = watchDeviceLoss(renderer, {
+  message,
+  memory,
+  mode: () => modeInForce(),
+  href: () => location.href,
+  replace: (href) => history.replaceState(null, '', href),
+});
 showCredit();
 /** Says that the tank could not be loaded, naming the file if one failed, and passes the error on. */
 function fail(error: unknown, file?: string): never {
@@ -77,14 +94,20 @@ const fishCast =
     ? (await import('./fish/standIns')).withStandIns(made)
     : { cast: modelled(SPECIES), fish: made };
 
-/** Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars. */
-function resize(): void {
+const maxTexture = maxTextureSize(renderer);
+/**
+ * Keeps the canvas filling the window; beyond the shapes the picture can take, the page behind gives dark bars.
+ * Returns the supersampling the device can have of the `asked` for, or null for a window of no size.
+ */
+function sizeCanvas(mode: ScaleMode, asked: number): number | null {
   const { width, height } = fitFrame(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // A window can be of no size for a moment; a canvas of that size fails on the GPU.
+  if (width < 1 || height < 1) return null;
+  const { pixelRatio, supersample } = pictureSizes(width, height, window.devicePixelRatio, mode, asked, maxTexture);
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(width, height);
+  return supersample;
 }
-resize();
-window.addEventListener('resize', resize);
 
 /** `?t=<seconds>` freezes the picture at that simulation time, for reproducible screenshots. */
 const frozenParam = params.get('t');
@@ -97,24 +120,6 @@ const mouse = demo || frozen ? null : trackPointer(canvas);
 /** The pointer for the step `time` seconds into the simulation. */
 const pointerAt = (time: number) => (demo ? demoPointer(time) : mouse);
 
-/** Where the mode chosen in the controls is remembered. */
-const MODE_KEY = 'fishtank.mode';
-/** A browser may refuse to keep anything, which costs no more than the memory of the mode. */
-function rememberedMode(): string | null {
-  try {
-    return localStorage.getItem(MODE_KEY);
-  } catch {
-    return null;
-  }
-}
-function rememberMode(mode: string): void {
-  try {
-    localStorage.setItem(MODE_KEY, mode);
-  } catch {
-    // Refused: the mode holds until the page is closed.
-  }
-}
-
 const settings = parseSettings(params);
 const sunPin = parseSunPin(params.get('sun'));
 const stage = createStage({
@@ -123,7 +128,8 @@ const stage = createStage({
   isWebGPU,
   message,
   models: { ...fishCast, leaves: leaves!, gravel, volcano, chest, ruin, tiki, reef, snail, batstar },
-  quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
+  quality: (ultra) =>
+    limitQuality(getQuality(tierFor(ultra ? 'ultra' : 'quality', params.get('quality'), isWebGPU)), maxTexture),
   view: parseView(params.get('view')),
   settings,
   sunPin,
@@ -131,13 +137,18 @@ const stage = createStage({
   inspect: inspect ? params : null,
   frozenAt: frozen ? frozenAt : null,
   scalePin: parseScale(params.get('scale')),
-  mode: parseMode(params.get('mode'), rememberedMode()),
-  onScreenChange: resize,
+  mode,
+  sizeCanvas,
+  textureLoader: () => createTextureLoader(renderer),
+  maxTexture,
+  onLeftUltra: () => memory.remember('quality'),
   pointerAt,
 });
-// A resized canvas is blank.
-window.addEventListener('resize', stage.redraw);
+whenDeviceLost(stage.stop);
+modeInForce = stage.mode;
 await stage.start().catch((error: unknown) => fail(error));
+// An Ultra that could not be had at the start is not asked for again on every visit.
+if (mode === 'ultra' && stage.mode() !== 'ultra') memory.remember(stage.mode());
 
 // Frozen and inspected pictures stay clean for screenshots, unless `?debug` asks for the controls, open.
 const debug = params.has('debug');
@@ -155,10 +166,13 @@ if (debug || (!frozen && !inspect)) {
         stage.redraw();
       },
       mode: stage.mode,
-      setMode(mode) {
-        stage.setMode(mode);
-        rememberMode(mode);
+      async setMode(mode) {
+        // Only what could be had is remembered.
+        const inForce = await stage.setMode(mode);
+        memory.remember(inForce);
+        return inForce;
       },
+      loading: stage.loading,
       refresh: stage.refresh,
       scale: stage.scale,
       canvas,

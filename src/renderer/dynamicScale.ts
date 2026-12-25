@@ -5,10 +5,11 @@
 import { snapRefresh } from './refreshRate';
 
 /**
- * What comes first. `quality`: full resolution, given up only where 60 frames a second cannot be held.
- * `performance`: the screen's refresh rate, with the most resolution that holds it.
+ * What comes first. `ultra`: the best picture, at full scale however long a frame takes. `quality`: full
+ * resolution, given up only where 60 frames a second cannot be held. `performance`: the screen's refresh rate,
+ * with the most resolution that holds it.
  */
-export type ScaleMode = 'quality' | 'performance';
+export type ScaleMode = 'ultra' | 'quality' | 'performance';
 
 /** A quality tier's least and most scale, and the one the game starts at. */
 export type ScaleLimits = { min: number; start: number; max: number };
@@ -16,7 +17,7 @@ export type ScaleLimits = { min: number; start: number; max: number };
 /** The rate `quality` mode holds, on a screen that can show it. */
 const QUALITY_HZ = 60;
 /** An interval this much over the target is a late frame, by mode. */
-const LATE: Record<ScaleMode, number> = { quality: 1.15, performance: 1.25 };
+const LATE: Record<Exclude<ScaleMode, 'ultra'>, number> = { quality: 1.15, performance: 1.25 };
 /** Frames are judged in windows of this long, ms, and one with more than this share late steps down. */
 const WINDOW_MS = 500;
 const DOWN_SHARE = 0.1;
@@ -47,8 +48,8 @@ const WORSE = 1.15;
  * that finds nothing, at most this long: what made the frames long may have passed without their length changing
  * at the scale in use.
  */
-const LOOK_MS = 120_000;
-const MAX_LOOK_MS = 240_000;
+const LOOK_MS = 30_000;
+const MAX_LOOK_MS = 60_000;
 /**
  * An interval longer than `PAUSE_MS` is a pause, a hidden tab or a build, and says nothing. But this many in a row
  * are a machine that slow; longer than `AWAY_MS` never is.
@@ -71,7 +72,8 @@ export function parseScale(param: string | null): number | null {
   return Number.isNaN(scale) ? null : Math.min(1, Math.max(LEAST_PIN, scale));
 }
 
-const isMode = (value: string | null): value is ScaleMode => value === 'quality' || value === 'performance';
+const isMode = (value: string | null): value is ScaleMode =>
+  value === 'ultra' || value === 'quality' || value === 'performance';
 
 /** `?mode=`, or else the mode `remembered` from the last visit, or else `quality`. */
 export function parseMode(param: string | null, remembered: string | null): ScaleMode {
@@ -95,7 +97,7 @@ export type ScaleController = {
   interrupt(): void;
   /** Call when the canvas or the tank has changed: what was learnt of the machine no longer holds. */
   restart(): void;
-  /** `quality` goes back to full scale at once, and comes down again if it must. */
+  /** `ultra` and `quality` go to full scale at once; `quality` comes down again if it must. */
   setMode(mode: ScaleMode): void;
   /** Call with the rate measured when the window has moved to another screen. */
   setRefresh(hz: number): void;
@@ -109,8 +111,8 @@ export function createScaleController(
 ): ScaleController {
   const steps = scaleSteps(limits, increments);
   const least = steps.length - 1;
-  let index = Math.max(0, steps.findIndex((step) => step <= limits.start));
   let mode = startMode;
+  let index = mode === 'ultra' ? 0 : Math.max(0, steps.findIndex((step) => step <= limits.start));
   let refresh = startRefresh;
   /** For each step, how long frames must be on time before it is tried. */
   const waits = new Float64Array(steps.length).fill(UP_WAIT_MS);
@@ -136,7 +138,7 @@ export function createScaleController(
 
   /** Intervals above this are late frames. */
   function lateAbove(): number {
-    const most = target() * LATE[mode];
+    const most = target() * LATE[mode === 'performance' ? 'performance' : 'quality'];
     if (mode === 'performance') return most;
     // On a fast screen, between the refreshes that still make 60 and one more: at 165 Hz that is 55 a second,
     // within the share allowed above.
@@ -249,7 +251,7 @@ export function createScaleController(
       }
       sinceLook += length;
       if (sinceLook >= lookWait && index < least) {
-        sinceLook = onTime = 0;
+        sinceLook = 0;
         lookedFrom = index;
         change(least);
         return;
@@ -260,9 +262,10 @@ export function createScaleController(
         stepDown();
         return;
       }
-      // The floor does not hold it either. More pixels may cost no frames: see, from here up.
+      // The floor does not hold it either. More pixels may cost no frames: see, from here up; but at once only
+      // where the step above has not failed before.
       stuck = mean;
-      onTime = MAX_UP_WAIT_MS;
+      onTime = index > 0 && waits[index - 1] === UP_WAIT_MS ? MAX_UP_WAIT_MS : 0;
     } else if (share > CALM_SHARE) {
       // A few late frames, as ordinary hitches make, only hold the wait up.
       return;
@@ -276,7 +279,7 @@ export function createScaleController(
 
   return {
     get scale() {
-      return steps[index]!;
+      return mode === 'ultra' ? 1 : steps[index]!;
     },
     get mode() {
       return mode;
@@ -285,6 +288,8 @@ export function createScaleController(
       return refresh;
     },
     frame(interval) {
+      // Full scale, whatever the tier's own limits.
+      if (mode === 'ultra') return 1;
       longInARow = interval > PAUSE_MS ? longInARow + 1 : 0;
       if (longInARow > 0 && (longInARow < SLOW_IN_A_ROW || interval > AWAY_MS)) {
         interrupt();
@@ -324,7 +329,7 @@ export function createScaleController(
       if (next === mode) return;
       mode = next;
       start();
-      if (mode === 'quality') index = 0;
+      if (mode !== 'performance') index = 0;
     },
     setRefresh(hz) {
       if (hz === refresh) return;

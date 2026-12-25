@@ -5,7 +5,7 @@ import { DAY_SECONDS, EVENING_SECONDS } from '../sim/dayCycle';
 import { DEFAULT_SETTINGS, type Settings } from '../sim/settings';
 import { createLensFilter } from './glassLens';
 
-export type PictureMode = 'quality' | 'performance';
+export type PictureMode = 'ultra' | 'quality' | 'performance';
 
 /** What the panel shows and changes besides the settings. The rows for the optional ones show only when given. */
 export type TankControls = {
@@ -18,7 +18,10 @@ export type TankControls = {
   setVividness(value: number): void;
   /** What comes first, resolution or the screen's rate; with `setMode`, the Picture switch. */
   mode?(): PictureMode;
-  setMode?(mode: PictureMode): void;
+  /** May answer, once the picture has changed, with the mode in force where that is not the one asked for. */
+  setMode?(mode: PictureMode): void | Promise<PictureMode | void>;
+  /** The share, 0 to 1, of what the chosen picture needs that has arrived, or null when nothing is on its way. */
+  loading?(): number | null;
   /** The screen's refresh rate as measured, Hz. */
   refresh?(): number;
   /** The share of the frame that the scene is rendered at. */
@@ -28,11 +31,17 @@ export type TankControls = {
 };
 
 const DEFAULT_MODE: PictureMode = 'quality';
+/** The parts of the Picture switch, in their order. */
 const MODES: Record<PictureMode, { name: string; line: string }> = {
-  quality: { name: 'Quality', line: 'Sharpest picture. Softens only to hold 60 frames a second.' },
-  performance: { name: 'Performance', line: 'Smoothest motion. Softens the picture to match your screen.' },
+  ultra: { name: 'Ultra', line: 'Everything at its best, however long a frame takes.' },
+  quality: { name: 'Quality', line: 'Sharpness first. Softens only to keep 60 frames a second.' },
+  performance: { name: 'Performance', line: 'Motion first. Softens as needed to keep up with your screen.' },
 };
 const CYCLE_SECONDS = DAY_SECONDS + EVENING_SECONDS;
+/** One press of an arrow key on the time slider, s. */
+const TIME_STEP = 15;
+/** A longer gap than this between frames is a hidden tab, not a frame rate, ms. */
+const HIDDEN_MS = 1000;
 /** How often the frame rate and the running time of day are written anew, while the panel is open. */
 const READOUT_MS = 500;
 /** How long the mouse rests before the closed bubble fades. */
@@ -100,18 +109,23 @@ function slider(id: string, label: string, max: number, step: number, words: (va
   input.max = String(max);
   input.step = String(step);
   element.append(name, shown, input);
-  /** Writes `value` beside the name, to screen readers and into the track's filled part. */
+  /**
+   * Writes `value` beside the name, to screen readers and into the track's filled part. Only what has changed is
+   * written, so that a screen reader on the running time of day does not speak twice a second.
+   */
   const written = (value: number) => {
     const text = words(value);
-    shown.textContent = text;
-    input.setAttribute('aria-valuetext', text);
+    if (shown.textContent !== text) {
+      shown.textContent = text;
+      input.setAttribute('aria-valuetext', text);
+    }
     input.style.setProperty('--fill', String(value / max));
   };
   return {
     element,
     input,
     show(value: number) {
-      input.value = String(value);
+      if (input.value !== String(value)) input.value = String(value);
       written(value);
     },
     onInput(set: (value: number) => void) {
@@ -158,13 +172,13 @@ export function createControls(
   panel.setAttribute('aria-label', 'Tank controls');
   panel.setAttribute('inert', '');
 
-  const time = slider('fc-time', 'Time of day', CYCLE_SECONDS - 1, 1, timeWords);
+  const time = slider('fc-time', 'Time of day', CYCLE_SECONDS - TIME_STEP, TIME_STEP, timeWords);
   time.input.className = 'fc-slider fc-sky';
   const marks = make('div', 'fc-marks');
   marks.setAttribute('aria-hidden', 'true');
   for (const { seconds, paths } of MARKS) {
     const mark = icon('fc-mark', ...paths);
-    mark.style.setProperty('--at', String(seconds / (CYCLE_SECONDS - 1)));
+    mark.style.setProperty('--at', String(seconds / (CYCLE_SECONDS - TIME_STEP)));
     marks.append(mark);
   }
   time.element.append(marks);
@@ -179,7 +193,9 @@ export function createControls(
   const clarity = slider('fc-clarity', 'Water clarity', 1, 0.01, percent);
   const colour = slider('fc-colour', 'Colour', 1, 0.01, percent);
 
-  const showTime = () => time.show(Math.round((pin ?? controls.sunSeconds()) % CYCLE_SECONDS) % CYCLE_SECONDS);
+  // To the slider's step; the cycle's last half step is its start again.
+  const showTime = () =>
+    time.show((Math.round((pin ?? controls.sunSeconds()) / TIME_STEP) * TIME_STEP) % CYCLE_SECONDS);
   const setPin = (seconds: number | null) => {
     pin = seconds;
     run.checked = pin === null;
@@ -256,6 +272,8 @@ export function createControls(
 
   /** Writes the figures that hold for the moment; neither reads nor forces layout. */
   function showFigures(): void {
+    // The stage may have left a picture it could not hold.
+    if (picture && controls.mode) picture.show(controls.mode(), controls.loading?.() ?? null);
     if (screenRate) screenRate.textContent = `${controls.refresh!()} Hz`;
     if (sceneScale) sceneScale.textContent = controls.scale!().toFixed(2);
     if (pixels) pixels.textContent = `${controls.canvas!.width} × ${controls.canvas!.height}`;
@@ -265,8 +283,13 @@ export function createControls(
   let frame = 0;
   let frames = 0;
   let since: number | undefined;
+  let last = 0;
   function count(now: number): void {
-    since ??= now;
+    if (since === undefined || now - last > HIDDEN_MS) {
+      since = now;
+      frames = 0;
+    }
+    last = now;
     if (now - since >= READOUT_MS) {
       rate.textContent = `${Math.round((frames * 1000) / (now - since))} fps`;
       showFigures();
@@ -301,11 +324,13 @@ export function createControls(
     wake();
   }
 
-  /** With `refocus`, the focus goes back to the bubble if it was in the panel. */
+  /** With `refocus`, the focus goes back to the bubble if it was in the panel, or on nothing. */
   function close(refocus: boolean): void {
     isOpen = false;
     cancelAnimationFrame(frame);
-    if (refocus && root.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    const focused = document.activeElement;
+    // A click on a blank part of the panel leaves the focus on the page's body.
+    if (refocus && (root.contains(focused) || focused === document.body)) toggle.focus({ preventScroll: true });
     panel.setAttribute('inert', '');
     glass.setAttribute('data-state', 'closing');
     // The lens fits the bubble alone, so it comes back once the glass is one again.
@@ -329,12 +354,17 @@ export function createControls(
     },
     options,
   );
+  // On the way down to its target, before the canvas hears it: a click on the water that closes the panel is
+  // used up by that, and neither splashes nor startles the fish.
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (isOpen && !glass.contains(event.target as Node)) close(false);
+      const target = event.target as Element;
+      if (!isOpen || glass.contains(target)) return;
+      if (target.tagName === 'CANVAS') event.stopPropagation();
+      close(false);
     },
-    options,
+    { ...options, capture: true },
   );
 
   // The bubble fades while the mouse rests. One timer at a time, whatever the number of mouse moves.
@@ -375,8 +405,8 @@ export function createControls(
   };
 }
 
-/** The two-part Picture switch, with a line on what the chosen part does. */
-function createPictureSwitch(initial: PictureMode, setMode: (mode: PictureMode) => void) {
+/** The Picture switch, with a line on what the chosen part does. */
+function createPictureSwitch(initial: PictureMode, setMode: NonNullable<TankControls['setMode']>) {
   const element = make('fieldset', 'fc-picture');
   const parts = make('div', 'fc-segments');
   const line = make('p', 'fc-line');
@@ -393,16 +423,24 @@ function createPictureSwitch(initial: PictureMode, setMode: (mode: PictureMode) 
     parts.append(part);
     return { mode, radio };
   });
-  const show = (chosen: PictureMode) => {
+  const show = (chosen: PictureMode, loading: number | null = null) => {
     for (const { mode, radio } of radios) radio.checked = mode === chosen;
     parts.setAttribute('data-chosen', chosen);
-    line.textContent = MODES[chosen].line;
+    const text = loading === null ? MODES[chosen].line : `Loading Ultra textures… ${percent(loading)}`;
+    // Written only when it has changed, so that a screen reader does not speak twice a second.
+    if (line.textContent !== text) line.textContent = text;
   };
+  /** Counts the choices, so that an answer to an earlier one does not undo a later one. */
+  let chosen = 0;
   function set(mode: PictureMode): void {
-    setMode(mode);
+    const choice = ++chosen;
+    const answer = setMode(mode);
     show(mode);
+    void answer?.then((inForce) => {
+      if (inForce && choice === chosen) show(inForce);
+    });
   }
   element.append(make('legend', 'fc-name', 'Picture'), parts, line);
   show(initial);
-  return { element, set };
+  return { element, set, show };
 }

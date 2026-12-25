@@ -137,16 +137,16 @@ describe('performance mode: the refresh rate first', () => {
     const controller = make('performance', 144);
     run(controller, 30, 144, pixels(20));
     expect(controller.scale).toBe(0.7);
-    // Five minutes: a few short tries up, and looks at the floor, which change it twice each.
-    expect(run(controller, 300, 144, pixels(20)).changes.length).toBeLessThanOrEqual(10);
+    // Five minutes: a few short tries up, and a look at the floor each minute, which change it twice each.
+    expect(run(controller, 300, 144, pixels(20)).changes.length).toBeLessThanOrEqual(20);
   });
 
   it('gives back full scale when fewer pixels do not help', () => {
     const controller = make('performance', 144);
     run(controller, 60, 144, () => 10);
     expect(controller.scale).toBe(1);
-    // The floor is tried again, ever more rarely, in case what made the frames long has gone.
-    expect(run(controller, 300, 144, () => 10).changes.length).toBeLessThanOrEqual(6);
+    // The floor is looked at again each minute, in case what made the frames long has gone.
+    expect(run(controller, 300, 144, () => 10).changes.length).toBeLessThanOrEqual(12);
   });
 });
 
@@ -170,6 +170,30 @@ describe('a load that passes never leaves the wrong scale for good', () => {
     run(controller, 600, 144, (scale) => pixels(12, 2)(scale) + 12);
     run(controller, 600, 144, pixels(12, 2));
     expect(controller.scale).toBe(0.7);
+  });
+});
+
+describe('at the floor', () => {
+  it('waits longer after a failed step up, however often a few frames are late', () => {
+    // 0.5 holds 60 but for four frames every 5 s; 0.6 does not.
+    const controller = make('quality', 60);
+    let sinceHitch = 0, hitches = 0;
+    const machine = (scale: number) => {
+      const ms = scale > 0.5 ? 18 : sinceHitch > 5000 && hitches < 4 ? 20 : 12;
+      if (sinceHitch > 5000 && ++hitches >= 4) sinceHitch = hitches = 0;
+      sinceHitch += vsynced(ms, 60);
+      return ms;
+    };
+    run(controller, 30, 60, machine);
+    expect(run(controller, 300, 60, machine).changes.length).toBeLessThanOrEqual(16);
+  });
+
+  it('is back at the best scale about a minute after a load that left it at half the rate', () => {
+    const controller = make('quality', 60);
+    run(controller, 60, 60, (scale) => pixels(26)(scale) + 10);
+    run(controller, 75, 60, pixels(26));
+    expect(controller.scale).toBe(0.7);
+    expect(run(controller, 30, 60, pixels(26)).fps).toBeGreaterThan(59);
   });
 });
 
@@ -314,6 +338,20 @@ describe('the refresh rate', () => {
     let read = reader.add(90);
     while (reader.reading) read = reader.add(1000 / hz);
     expect(read).toBe(hz);
+  });
+
+  it('is read anew after a move to another screen, also during the first reading, but not before it', () => {
+    const reader = createRefreshReader();
+    reader.again();
+    expect(reader.reading).toBe(false);
+    reader.start();
+    for (let i = 0; i < 10; i++) reader.add(1000 / 60);
+    reader.again();
+    let read: number | null = null;
+    while (reader.reading) read = reader.add(1000 / 144);
+    expect(read).toBe(144);
+    reader.again();
+    expect(reader.reading).toBe(true);
   });
 
   it('is unknown from too few frames', () => {

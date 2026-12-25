@@ -39,6 +39,8 @@ export function createCursor(d: TankDims): {
   step(dt: number, sight: Sight | null, clicks: number): void;
   /** Sets `target` to the point of the line nearest (`x`, `y`, `z`), and returns the distance to it. */
   nearest(x: number, y: number, z: number, target: Vec3): number;
+  /** Sets `target` to the point of the line at depth `z`, or its end nearest that depth. */
+  atDepth(z: number, target: Vec3): void;
 } {
   const state: CursorState = {
     present: false, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, speed: 0, interest: 0, tapped: false,
@@ -119,6 +121,13 @@ export function createCursor(d: TankDims): {
       }
       const left = Math.min(1, Math.max(0, (FORGOTTEN_BY - resting) / (FORGOTTEN_BY - FORGOTTEN_FROM)));
       state.interest += (left - state.interest) * (1 - Math.exp(-dt / INTEREST_SECONDS));
+    },
+    atDepth(z, target) {
+      const lz = state.bz - state.az;
+      const t = lz !== 0 ? Math.min(1, Math.max(0, (z - state.az) / lz)) : 0;
+      target.x = state.ax + (state.bx - state.ax) * t;
+      target.y = state.ay + (state.by - state.ay) * t;
+      target.z = state.az + lz * t;
     },
     nearest(x, y, z, target) {
       const lx = state.bx - state.ax, ly = state.by - state.ay, lz = state.bz - state.az;

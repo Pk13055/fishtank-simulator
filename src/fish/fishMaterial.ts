@@ -68,6 +68,8 @@ const FIN_RIPPLE_WAVES = 2.3;
 /** How far a pectoral's tip swings out and fans forward, for a species that names neither. */
 const PECTORAL_SWING = 0.028;
 const PECTORAL_FAN = 0.014;
+/** Radians of the stroke by which a pectoral's rim lags its root. */
+const PECTORAL_WAVE = 2.2;
 /** Share of the swing that holds the fin away from the flank, so the inward stroke does not sink into it. */
 const PECTORAL_STAND_OFF = 0.35;
 /** How much farther a braking fin is held out and forward, as shares of its swing and fan. */
@@ -85,6 +87,8 @@ const PECTORAL_RAYS_GONE = 0.35;
 /** How much of a ray the whole faded fan shows: more than a ray's mean, or the small fin would all but vanish. */
 const PECTORAL_RAY_MEAN = 0.55;
 const PECTORAL_ROOT_OPACITY = 0.95;
+/** Width of the fade along a median fin's edges. */
+const EDGE_FADE_PIXELS = 1.3;
 /** How the pelvic fins of a part named `_pelvic` give way to the water: sweep at the tip, in body lengths. */
 const PELVIC_SWAY = 0.022;
 /**
@@ -132,6 +136,7 @@ export const swimReach = (wave: Species['wave'], rearmost: number) => {
   return (
     wave.amplitude +
     BEND_CURVE * (wave.curve ?? 1) * (BEND_PIVOT - rearmost) ** 2 +
+    FIN_RIPPLE * ((wave.finRipple ?? 1) - 1) +
     (wave.rudder ?? 0) * Math.max(1, (0.5 - rearmost - STILL_HEAD) / (1 - STILL_HEAD)) ** 2 +
     STREAMER_SWAY + STREAMER_TRAIL + PELVIC_SWAY * 1.8 + FIN_RIPPLE +
     swing * (WIDEST_STROKE * (1 + PECTORAL_STAND_OFF) + BRAKE_FLARE) +
@@ -211,7 +216,7 @@ function swim(
   sideways = sideways.sub(bend.mul(curve).mul(behind.mul(behind).add(ahead.mul(ahead).mul(BEND_HEAD_SHARE))));
   slope = slope.sub(bend.mul(curve).mul(ahead.mul(2 * BEND_HEAD_SHARE).sub(behind.mul(2))));
   if (wave.rudder) {
-    // A stiff body steers with its tail alone, swung to the outside of the turn's curve.
+    // A stiff body steers with its tail alone, swung into the turn the way a supple body curves into it.
     sideways = sideways.sub(bend.mul(wave.rudder).mul(reach.mul(reach)));
     slope = slope.add(bend.mul(wave.rudder).mul(reach).mul(2 / (1 - STILL_HEAD)));
   }
@@ -239,7 +244,7 @@ function swim(
     rise = perMask.mul(runY);
   }
 
-  const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE);
+  const ripple = finEdge.mul(finEdge).mul(pectoral.oneMinus()).mul(FIN_RIPPLE * (wave.finRipple ?? 1));
   const rippleNumber = TWO_PI.mul(FIN_RIPPLE_WAVES);
   const rippleAt = fromNose.mul(rippleNumber).sub(phase.mul(1.3)).add(at.y.mul(5));
   sideways = sideways.add(ripple.mul(sin(rippleAt)));
@@ -247,13 +252,18 @@ function swim(
 
   // The pectorals scull: the tip swings in and out, the wave running from the root out and across the rays.
   const side = at.z.sign();
-  const stroke = fins.y.add(side.mul(1.3)).sub(finEdge.mul(2.2)).add(uv().x.mul(1.6));
+  const stroke = fins.y.add(side.mul(1.3)).sub(finEdge.mul(PECTORAL_WAVE)).add(uv().x.mul(1.6));
   const width = fins.z, braking = fins.w;
   const lever = pectoral.mul(finEdge).mul(finEdge.add(1)).mul(0.5);
   const flank = wave.swing ?? PECTORAL_SWING, fan = wave.fan ?? PECTORAL_FAN;
   const swing = side.mul(flank).mul(sin(stroke).add(PECTORAL_STAND_OFF).mul(width).add(braking.mul(BRAKE_FLARE)));
   sideways = sideways.add(lever.mul(swing));
-  slope = slope.sub(pectoral.mul(swing).div(PECTORAL_SPAN));
+  // The mask runs from the root back to the rim, so it falls by one for each `PECTORAL_SPAN` of x. Along x the
+  // lever changes, and so does the swing, with the wave that runs out along the fin. The stroke's run across the
+  // rays is left out: what it is along y the model does not say.
+  const leverSlope = pectoral.mul(finEdge.add(0.5)).div(PECTORAL_SPAN).negate();
+  const swingSlope = side.mul(flank).mul(cos(stroke)).mul(width).mul(PECTORAL_WAVE / PECTORAL_SPAN);
+  slope = slope.add(leverSlope.mul(swing)).add(lever.mul(swingSlope));
 
   const forward = cos(stroke).mul(width).add(braking.mul(BRAKE_REACH));
   const bent = vec3(at.x.add(lever.mul(fan).mul(forward)), at.y, at.z.add(sideways));
@@ -333,7 +343,7 @@ function createSkin(source: THREE.MeshStandardMaterial, species: Species, water:
     aoMap: source.aoMap,
     roughness: source.roughness,
     side: source.side,
-    clearcoat: 0.55,
+    clearcoat: species.skin.clearcoat ?? 0.55,
     clearcoatRoughness: 0.18,
     iridescence: species.skin.iridescence,
     iridescenceIOR: 1.33,
@@ -368,10 +378,15 @@ export function letLightThrough(material: THREE.MeshSSSNodeMaterial, colour: THR
 }
 
 /**
- * The pectorals, and the median fins of a fish with see-through ones: a clear membrane on soft rays. They are
- * blended, so they write no depth and no motion vectors.
+ * The pectorals, and with `median` the median fins of a fish with see-through ones: a clear membrane on soft rays.
+ * They are blended, so they write no depth and no motion vectors.
  */
-function createPectoral(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+function createClearFin(
+  source: THREE.MeshStandardMaterial,
+  species: Species,
+  water: WaterTint,
+  median: boolean,
+): THREE.MeshSSSNodeMaterial {
   const masks = attribute('color', 'vec4');
   const material = new THREE.MeshSSSNodeMaterial({
     roughness: 0.6,
@@ -381,9 +396,9 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
     // Each fin is a single sheet, so drawing its back and then its front would only draw it twice.
     forceSinglePass: true,
   });
-  // On a pectoral the red mask runs from the root to the rim, and u runs across the fan.
+  // The red mask runs from the root to the rim, and u runs across the fan.
   const outward = masks.r;
-  const look = species.pectoral;
+  const look = (median && species.medianFin) || species.pectoral;
   const across = uv().x.mul(look.rays);
   // Rays only a few pixels apart would break into dashes, so they fade to the fan's mean as they close up.
   const fine = smoothstep(PECTORAL_RAYS_SHARP, PECTORAL_RAYS_GONE, fwidth(across));
@@ -399,16 +414,43 @@ function createPectoral(source: THREE.MeshStandardMaterial, species: Species, wa
   // The membrane clears toward the rim; the rays stay, and end softly.
   const membrane = mix(float(2.5 * look.membraneOpacity), float(look.membraneOpacity), smoothstep(0.1, 0.8, outward));
   const fan = mix(membrane, float(look.rayOpacity), ray).mul(smoothstep(0.88, 1, outward).mul(0.7).oneMinus());
-  const solid = mix(fan, float(PECTORAL_ROOT_OPACITY), root);
-  let opacity: THREE.Node<'float'> = solid;
+  let opacity: THREE.Node<'float'> = mix(fan, float(look.rootOpacity ?? PECTORAL_ROOT_OPACITY), root);
   if (look.rootSoftness > 0) {
     // No straight cut where the fin leaves the flank, nor along its outer rays near there.
     const fromSide = min(uv().x, uv().x.oneMinus()).add(outward);
     opacity = opacity.mul(smoothstep(0, look.rootSoftness, outward)).mul(smoothstep(0, look.rootSoftness, fromSide));
   }
-  // A median fin drawn this way (no pectoral mask) is as dense as two of a pectoral's membranes, and its root
-  // is in the body, so it needs no softening.
-  material.opacityNode = mix(solid.oneMinus().pow(2).oneMinus(), opacity, masks.b);
+  if (median) {
+    // Drawn after the temporal resolve, so nothing else smooths its edges: each fades over about a pixel. Alpha is
+    // the distance to the nearer side edge; the rim is where the red mask reaches 1.
+    const overPixel = (distance: THREE.Node<'float'>) =>
+      smoothstep(0, fwidth(distance).mul(EDGE_FADE_PIXELS).max(1e-5), distance);
+    opacity = opacity.mul(overPixel(masks.a)).mul(overPixel(outward.oneMinus()));
+  }
+  material.opacityNode = opacity;
+  letLightThrough(material, colour, masks.g);
+  material.positionNode = swimPosition(species, masks);
+  return material;
+}
+
+/**
+ * A sheer median fin with its rays, colours and clearness painted in its texture. Like the pectorals it is
+ * blended, so it writes no depth and no motion vectors.
+ */
+function createVeil(source: THREE.MeshStandardMaterial, species: Species, water: WaterTint): THREE.MeshSSSNodeMaterial {
+  const masks = attribute('color', 'vec4');
+  const material = new THREE.MeshSSSNodeMaterial({
+    roughness: source.roughness,
+    side: source.side,
+    transparent: true,
+    depthWrite: false,
+    forceSinglePass: true,
+  });
+  const painted = texture(source.map!);
+  const colour = livingColour(painted.rgb, species.skin);
+  material.colorNode = colour;
+  material.opacityNode = painted.a;
+  material.emissiveNode = tankBounce(colour, water);
   letLightThrough(material, colour, masks.g);
   material.positionNode = swimPosition(species, masks);
   return material;
@@ -461,7 +503,9 @@ export function createFishMaterial(
     case 'eye':
       return createEye(source, species, water);
     case 'fin':
-      return createPectoral(source, species, water);
+      return createClearFin(source, species, water, source.name.endsWith('_median_fin'));
+    case 'veil':
+      return createVeil(source, species, water);
     case 'pelvic':
     case 'streamer':
       return createLoneFin(source, species, water, kind);

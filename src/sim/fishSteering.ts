@@ -8,6 +8,8 @@ import { NARROWEST_ASPECT, viewHalfWidthAt, viewTopAt, WIDEST_ASPECT, type TankD
 const MIN_PASSAGE = 0.25;
 /** Metres left between a fish's body and the decor, the gravel or the surface. */
 export const CLEARANCE = 0.008;
+/** Metres short of touching at which a body is stopped dead, well inside what steering leaves. */
+const TOUCH = 0.001;
 /** A heading that falls less steeply than this counts as level, which a pitch easing up to 0 has to pass. */
 const LEVEL = 0.02;
 /**
@@ -302,7 +304,33 @@ export function createWater(
     return Math.asin(Math.min(1, Math.max(0, f.y - under - CLEARANCE) / half));
   }
 
+  /**
+   * Metres by which fish `k`, with its middle at (`x`, `y`, `z`), is past where its body would touch glass, gravel,
+   * the surface or decor; 0 or less while it is clear of all. Steering keeps well short of this: it is the wall
+   * behind the brakes.
+   */
+  function past(k: number, x: number, y: number, z: number): number {
+    const half = length[k]! / 2, tall = halfHeight[k]!;
+    let worst = Math.max(
+      Math.abs(x) - (d.width / 2 - reach[k]! - TOUCH),
+      Math.abs(z) - (d.depth / 2 - reach[k]! - TOUCH),
+      groundHeight(x, z, d) + tall + TOUCH - y,
+      y - (d.framedHeight - tall - TOUCH),
+    );
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i]!;
+      const below = o.height + tall + TOUCH - y;
+      if (below <= worst) continue;
+      const dx = x - o.x, dz = z - o.z, radius = o.radius + half + TOUCH;
+      const squared = dx * dx + dz * dz;
+      // Over its top or clear beside it is out of it, whichever is nearer.
+      if (squared < radius * radius) worst = Math.max(worst, Math.min(radius - Math.sqrt(squared), below));
+    }
+    return worst;
+  }
+
   return {
+    past,
     d,
     obstacles,
     length,

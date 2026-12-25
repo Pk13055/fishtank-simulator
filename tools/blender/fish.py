@@ -118,9 +118,10 @@ def normalise(objects, by=None):
         set_positions(obj, (positions(obj) - (lo + hi) / 2) / (hi[0] - lo[0]))
 
 
-def straighten(obj, cell=0.02):
+def straighten(obj, *followers, cell=0.02):
     """Moves every part of `obj`'s middle plane onto y = 0: takes out the sideways bend and twist that
-    `to_fish_axes`, which only follows the middle line along x, leaves. Call with no pectoral fins on."""
+    `to_fish_axes`, which only follows the middle line along x, leaves. The `followers`, such as the eyes, are
+    moved by the same amounts, so that they stay in place on `obj`. Call with no pectoral fins on."""
     co = positions(obj)
     at = (co[:, [0, 2]] - [-0.6, -0.6]) / cell
     cells = at.astype(int)
@@ -132,13 +133,15 @@ def straighten(obj, cell=0.02):
     middle = np.zeros((size, size))
     middle[filled] = (low[filled] + high[filled]) / 2
     middle = blur(middle, 1.5) / np.maximum(blur(filled.astype(float), 1.5), 1e-9)
-    # Read between the cells, or the surface would step.
-    i, j = (at - 0.5).T
-    i0, j0 = i.astype(int), j.astype(int)
-    fi, fj = i - i0, j - j0
-    co[:, 1] -= (middle[i0, j0] * (1 - fi) + middle[i0 + 1, j0] * fi) * (1 - fj) \
-        + (middle[i0, j0 + 1] * (1 - fi) + middle[i0 + 1, j0 + 1] * fi) * fj
-    set_positions(obj, co)
+    for part in (obj, *followers):
+        co = positions(part)
+        # Read between the cells, or the surface would step.
+        i, j = ((co[:, [0, 2]] - [-0.6, -0.6]) / cell - 0.5).T
+        i0, j0 = i.astype(int), j.astype(int)
+        fi, fj = i - i0, j - j0
+        co[:, 1] -= (middle[i0, j0] * (1 - fi) + middle[i0 + 1, j0] * fi) * (1 - fj) \
+            + (middle[i0, j0 + 1] * (1 - fi) + middle[i0 + 1, j0 + 1] * fi) * fj
+        set_positions(part, co)
 
 
 # --- geometry repair --------------------------------------------------------------------------
@@ -154,6 +157,14 @@ def taper_stalk(obj, start, end, height):
     # The cut follows the old triangles: trim its zigzag to one clean edge, rounded as a fish's tail base is.
     co[:, 0] = np.maximum(co[:, 0], -end + 0.012 + 6 * (co[:, 2] - height) ** 2)
     set_positions(obj, co)
+    # The trim leaves slivers, which would show as dark flecks.
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    bmesh.ops.dissolve_degenerate(
+        mesh, edges=[e for e in mesh.edges if all(-v.co.x > start for v in e.verts)], dist=0.0015)
+    bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
+    mesh.to_mesh(obj.data)
+    mesh.free()
 
 
 def ellipse_distance(points, centre, radii):
@@ -307,6 +318,16 @@ def flank_fit(co, thickness, side, centre, radii):
         factors = np.linalg.lstsq(rows[keep], values[keep], rcond=None)[0]
         keep = np.abs(rows @ factors - values) < 0.006
     return lambda points: terms(points) @ factors
+
+
+def close_holes(obj):
+    """Closes the pinholes that decimation can leave, which show as dark flecks."""
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    filled = bmesh.ops.holes_fill(mesh, edges=[e for e in mesh.edges if e.is_boundary], sides=0)["faces"]
+    bmesh.ops.triangulate(mesh, faces=filled)
+    mesh.to_mesh(obj.data)
+    mesh.free()
 
 
 def cut_and_fill(obj, cut):
