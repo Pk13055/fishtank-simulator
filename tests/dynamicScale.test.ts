@@ -210,6 +210,15 @@ describe('the refresh rate', () => {
     expect(meter.rate()).toBe(hz);
   });
 
+  it('is not read as a slow screen from a page that is slow and uneven', () => {
+    const meter = createRefreshMeter();
+    for (let i = 0; i < 120; i++) meter.add(33 + ((i * 37) % 50));
+    expect(meter.rate()).toBeNull();
+    meter.clear();
+    for (let i = 0; i < 120; i++) meter.add(1000 / 30 + (i % 2 ? 0.3 : -0.3));
+    expect(meter.rate()).toBe(30);
+  });
+
   it('is unknown from too few frames', () => {
     const meter = createRefreshMeter();
     for (let i = 0; i < 5; i++) meter.add(16.7);

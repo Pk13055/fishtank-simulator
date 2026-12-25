@@ -14,6 +14,12 @@ const LEAST = 20;
  */
 const SHARE = 0.3;
 const JITTER = 0.2;
+/**
+ * A rate below this one is taken only from intervals of which this share are alike: a browser that holds frames
+ * back does so evenly, and a busy page does not.
+ */
+const USUAL_HZ = 60;
+const STEADY = 0.7;
 
 /** `hz` as the rate of screen it most likely is. */
 export function snapRefresh(hz: number): number {
@@ -42,7 +48,8 @@ export function createRefreshMeter(): {
       const sorted = [...intervals].sort((a, b) => a - b);
       const short = sorted[Math.floor(sorted.length * SHARE)]!;
       const alike = sorted.filter((one) => one > short * (1 - JITTER) && one < short * (1 + JITTER));
-      return snapRefresh((1000 * alike.length) / alike.reduce((sum, one) => sum + one, 0));
+      const rate = snapRefresh((1000 * alike.length) / alike.reduce((sum, one) => sum + one, 0));
+      return rate < USUAL_HZ && alike.length < sorted.length * STEADY ? null : rate;
     },
     clear() {
       intervals.length = next = 0;
