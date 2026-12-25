@@ -112,8 +112,8 @@ export function createSun(renderer: THREE.WebGPURenderer, d: TankDims, quality: 
       const steep = THREE.MathUtils.smoothstep(sun.elevation, ELEVATION_LOW, ELEVATION_HIGH);
       const noon = THREE.MathUtils.lerp(1, SHAFT_NOON_EASE, steep);
       const midday =
-        THREE.MathUtils.smoothstep(sun.elevation, ...MIDDAY_EASE_IN) *
-        (1 - THREE.MathUtils.smoothstep(sun.elevation, ...MIDDAY_EASE_OUT));
+        THREE.MathUtils.smoothstep(sun.elevation, MIDDAY_EASE_IN[0], MIDDAY_EASE_IN[1]) *
+        (1 - THREE.MathUtils.smoothstep(sun.elevation, MIDDAY_EASE_OUT[0], MIDDAY_EASE_OUT[1]));
       const veil = THREE.MathUtils.lerp(1, SHAFT_MIDDAY_EASE, midday);
       const gold = THREE.MathUtils.smoothstep(sun.warmth, GOLD_FROM, GOLD_FULL);
       shaftGain.lerpVectors(SHAFT_LIGHT_DAY, SHAFT_LIGHT_GOLD, gold);

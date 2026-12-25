@@ -154,7 +154,7 @@ function surround(
   // The depth of the wall round the frame: the sill's side is lit by the sky, the head is in shade, and of the
   // two sides the one that faces the sun is the lighter.
   const reveal = FRAME_WIDTH + REVEAL_WIDTH;
-  const sideShade = float(REVEAL_SIDE).sub(at.x.sign().mul(side).mul(REVEAL_SIDE_SWING));
+  const sideShade = float(REVEAL_SIDE).sub(at.x.div(HALF_WIDTH).clamp(-1, 1).mul(side).mul(REVEAL_SIDE_SWING));
   const head = edge(at.y.sub(HALF_HEIGHT + FRAME_WIDTH * 0.5), soft);
   const foot = edge(float(-HALF_HEIGHT - FRAME_WIDTH * 0.5).sub(at.y), soft);
   const revealShade = mix(mix(sideShade, float(REVEAL_HEAD), head), float(REVEAL_FOOT), foot);
