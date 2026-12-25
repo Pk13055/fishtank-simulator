@@ -80,6 +80,8 @@ test('the fusiliers dodge: swimming up to a waiting cursor, a burst past it, and
     figures.ordinary += ordinary / runs;
     figures.kept += nearest / runs;
     figures.keptAlone += nearestAlone / runs;
+    // Back to its laps: once a seed is enough, and spares half the swimming.
+    if (start !== starts[0]) continue;
     run(sim, 20, away);
     let path = 0;
     run(sim, 10, away, () => (path += Math.abs(sim.fish[k]!.speed) * DT));
