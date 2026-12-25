@@ -17,5 +17,8 @@ it('is three.js TAAUNode with every history clipped, and nothing else changed', 
     expected = expected.replace(from, to);
   }
   const copy = read('src/renderer/clippedTaauNode.js');
+  // The licence asks for its whole notice in a copy.
+  expect(copy).toContain('Permission is hereby granted, free of charge');
+  expect(copy).toContain('THE SOFTWARE IS PROVIDED "AS IS"');
   expect(copy.slice(copy.indexOf('import '))).toBe(expected.slice(expected.indexOf('import ')));
 });

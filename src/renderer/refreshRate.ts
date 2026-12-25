@@ -67,16 +67,24 @@ const READ_FRAMES = 30;
 export function createRefreshReader(): {
   /** Begins a reading; the frames from now on are to be left undrawn while `reading`. */
   start(): void;
+  /** Reads anew, as after a move to another screen: nothing before the first reading has begun. */
+  again(): void;
   readonly reading: boolean;
   /** Takes an animation frame's interval, ms. The rate on the last frame of a reading, else null. */
   add(interval: number): number | null;
 } {
   const meter = createRefreshMeter();
   let left = 0;
+  let begun = false;
+  function start(): void {
+    meter.clear();
+    left = READ_FRAMES;
+    begun = true;
+  }
   return {
-    start() {
-      meter.clear();
-      left = READ_FRAMES;
+    start,
+    again() {
+      if (begun) start();
     },
     get reading() {
       return left > 0;
