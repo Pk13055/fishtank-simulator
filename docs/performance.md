@@ -1,68 +1,92 @@
 # Performance
 
-Measured on 2026-12-25 (tree: post pipeline with the mouse stir, water-swayed beams and half-resolution side mirrors), against the budgets of `AGENTS.md` section 10.
+The first tank, at 130 cm. Measured on 2026-12-25 against the budgets of `AGENTS.md` section 10.
+
+**Still to be measured, on a quiet machine:** frame times with the dynamic scale in its final form, at 1920 x 1080, 2560 x 1440, Retina and 3440 x 1440, in both modes. Run `node scripts/frametimes.mjs` (add `--headed` on a real monitor, for its own refresh rate).
 
 ## Setup
 
-- Apple M3, on mains power but **in Low Power Mode** (`pmset` `lowpowermode 1`), which may make every time here higher than in normal use. Chrome Beta 161, headless, 1920 x 1080, pixel ratio 1.
-- Live page, 10 s of frame intervals after 5 s of warm-up, with no timer or other instrumentation in the page.
-- Measured twice: with vsync on (what a player sees) and with vsync and the frame rate limit off (`--disable-frame-rate-limit --disable-gpu-vsync`, which shows the headroom).
-- Treat the figures as rough to about 10%: the load average swung between 3 and 20 during the runs, and a browser page belonging to the owner may have been open.
+- MacBook Air, Apple M3 (`Mac15,12`), Low Power Mode off, Chrome Beta 161, headless, WebGPU, `high`.
+- The Air has no fan: the same build measured 13 ms and 22 ms a frame an hour apart. Only comparisons made side by side mean much, and absolute times are rough.
 
-## Frame time, vsync on (WebGPU)
+## Resolution follows the frame rate
 
-| Tier | Sun | Median | Mean | 95th percentile | 99th percentile | Frames over 25 ms |
-|---|---|---|---|---|---|---|
-| high | 0.25 | 16.7 | 16.8 | 16.8 | 16.8 | 0.7% |
-| high | night | 16.7 | 16.7 | 16.8 | 16.8 | 0.3% |
-| low | 0.25 | 16.7 | 16.7 | 16.7 | 16.8 | 0% |
+The scene is rendered at 1, 0.9, 0.8, 0.7, 0.6 or 0.5 of the frame and rebuilt to full size by TAAU (`renderer/dynamicScale.ts`, `steadyTaau.ts`).
 
-`high` runs at 60 fps for nearly every frame: the median and 99th percentile are at the refresh interval, and up to 0.7% of frames take over 25 ms.
+- `?mode=quality` (default): full resolution first. The scale steps down only where 60 fps cannot be held, and back up as soon as it can.
+- `?mode=performance`: the screen's refresh rate first (read at load and after a move to another screen), with the most resolution that holds it. Where not even 0.5 holds it, the highest scale with the best frame rate is kept.
+- Under vsync a frame on time does not say how much time was left, so a step up is tried; a try that fails is repeated ever more rarely (2 s, 4 s, … 120 s).
+- A change of scale makes render targets anew and compiles nothing (checked on both backends), and keeps the temporal history.
 
-## Frame time, vsync off
+## What the speed work gave
 
-| Backend | Tier | Sun | Median | Mean | 95th percentile |
-|---|---|---|---|---|---|
-| WebGPU | high | 0.25 | 16.7 | 16.9 | 32.9 |
-| WebGPU | high | night | 16.3 | 16.7 | 34.2 |
-| WebGPU | low | 0.25 | 6.9 | 7.0 | 10.4 |
-| WebGPU | ultra | 0.25 | 29.8 | 29.8 | 34.7 |
-| WebGL 2 | high | 0.25 | 26.6 | 27.1 | 32.7 |
-| WebGL 2 | low | 0.25 | 10.4 | 10.4 | 13.8 |
+Each change measured alone, both versions loaded at once and taking turns, uncapped. Milliseconds a frame at 2560 x 1440, full scale.
 
-The 95th percentile of about 33 ms on `high` with vsync off is not a slow frame's cost. The long intervals come in pairs, a frame of 33 to 38 ms and then one of 1 to 3 ms, which together take two ordinary frames: the GPU's queue is full and frames are handed back unevenly. With vsync on they are gone.
+| Change | Gain | Picture (WebGL 2, `t=14`, share of pixels off by more than 2/255) |
+|---|---|---|
+| A shaft's per-ray work done once, before the march | 0.6 to 0.7 | none (at most 1/255) |
+| Ambient occlusion only where something is lit | 1.4 (1.5 at 1080p) | 0.009% |
+| The window's still noise baked | 0.4 | none (at most 1/255) |
 
-Side mirrors at full resolution on `high` (as before): vsync off, median 17.3 to 17.6 and mean 17.8; vsync on, 99th percentile 33.2. Half resolution saves about 0.8 ms, which brings `high`'s mean from over the 16.7 ms of a 60 Hz frame to about it (16.7 to 16.9 ms).
+Together, against the tree before them (full scale, before dynamic resolution):
 
-## Before the pipeline
+| Size | Before | After | Note |
+|---|---|---|---|
+| 1920 x 1080 | 15.8 | 13.6 | paired |
+| 2560 x 1440 | 16.6 | 14.5 | paired, machine cold |
+| 2560 x 1440 | 26.1 | 21.1 | paired, machine hot |
+| 1512 x 945 at ratio 2 | 32.1 | 26.2 | paired, machine hot |
 
-Commit `1e84116` (plain `renderer.render`, no shafts on screen), vsync off, mean, WebGPU, sun 0.25: `high` 14.9 ms (132 draw calls, 369,767 triangles), `low` 4.9 ms (104, 253,497). The pipeline costs about 2 ms on each.
+With vsync on, before and after (full scale, 3 runs each, machine hot):
+
+| Size | Tree | Mean | p90 | p99 |
+|---|---|---|---|---|
+| 1920 x 1080 | before | 16.9 | 16.7 | 33.3 |
+| 1920 x 1080 | after | 16.7 | 16.7 | 16.8 |
+| 2560 x 1440 | before | 24.1 | 33.4 | 33.4 |
+| 2560 x 1440 | after | 20.1 | 33.3 | 33.4 |
+| 1512 x 945 at ratio 2 | before | 30.0 | 33.4 | 33.5 |
+| 1512 x 945 at ratio 2 | after | 25.3 | 33.4 | 33.4 |
+
+So at full scale this machine does not hold 60 fps at 1440p or on a Retina screen; that is what the dynamic scale is for.
+
+Tried and dropped, as they gave nothing: cheaper exact Worley noise (0.07 ms), baked gravel noise (0.06), scissoring the mirrors to their panes (0.03), 12 occlusion samples for 16 (0), plants drawn last (0), a depth pre-pass for the leaves (0.9 ms worse).
+
+## Where a frame goes
+
+Each turned off in turn, at 2560 x 1440 before the work above; the parts overlap, so they do not add up: ambient occlusion about 4 ms, light shafts 4, reef 1.2, plants 1.0, window pane 0.7, gravel bed 0.7, pebbles' material 0.4, mirrors about 1.
 
 ## Load time
 
-A first visit, when the shaders are not yet in the system's cache. From the model having loaded ("100%") to the first picture, WebGPU, `high`, 1920 x 1080, also in Low Power Mode:
+Built page from localhost, 1920 x 1080. "Cold" has the shaders' names changed, so that neither Chrome nor Metal has them cached.
 
-| Tree | Seconds | Render pipelines |
+| | Cold | Warm |
 |---|---|---|
-| Before the post pipeline (`0b5999d`) | 5.1 | 49 |
-| With it, as first committed | 16.8 | 89 to 101 |
-| With it, now | 8.1 to 9.0 | 82 |
+| Before | 10.2 to 10.6 s | 1.38 s |
+| After | 10.2 to 10.3 s | 1.37 to 1.39 s |
 
-A later visit takes about 1 s. About 4 s of the first figure is three.js's own environment map filter and the main view's materials, which the older tree has too; the rest is that the pre-pass, the beauty pass and the mirrors each need their own shader for every material. The message counts the compile batches as they finish.
+Cold, after: renderer ready at 0.05 s, leaf textures painted at 0.26, 27 MB of models downloaded and transcoded at 0.44, tank built at 0.59, shaders compiled at 9.8, first picture at 10.2. Nearly all of it is Metal compiling some 140 pipelines, already in parallel; starting every batch at once was slower (11.4 s).
 
-To measure a cold cache, the page's WGSL identifiers were renamed per run and Dawn told to keep them (`disable_symbol_renaming`). WebGL 2 could not be made cold that way: its first load after a shader change took 8.6 s on `high`, and about 1 s after that.
+What changed is that the page no longer stops for 0.9 s (now at most 0.4 s), the message pulses on the compositor while it does, the tree line paints in half the time, and leaves are painted while the models load. Nothing is compiled after the first picture, after a change of size, or when the sun first rises or sets.
+
+## Ten minutes
+
+Headless Chrome Beta, 1920 x 1080, sampled every 30 s. `renderer.info.memory` did not move in either run: 62 geometries, 107 textures, 35 render targets. No console message.
+
+| Run | JS heap, start to 10 minutes | GPU memory |
+|---|---|---|
+| Fixed full scale | 19.1 to 19.6 MB | 294 MB |
+| Dynamic scale (moved between 0.5 and 0.7 on a loaded machine) | 16.5 to 18.7 MB | 241 to 258 MB |
+
+The second run then rebuilt the tank 8 times and found a leak (the heap grew from 19 to 46 MB), which is fixed: 17.0 to 20.9 MB over 8 rebuilds in the built page, as before this branch.
+
+Frozen for two minutes (CDP `Page.setWebLifecycleState`) and hidden for two minutes: the simulation advances at most 0.1 s on return and the fish carry on where they were. At 1, 10 and 100 hours into a game, and across the lava's hourly restart, frame-to-frame change is as at the start.
 
 ## Budgets
 
 | Item | Budget | Measured at most |
 |---|---|---|
-| Draw calls | 300 | 190 (`ultra`); 186 on `high`, 140 on `low` |
-| Triangles | 1.5 million | 0.42 million |
+| Draw calls | 300 | 218 (`high`, `ultra`), 173 (`low`) |
+| Triangles | 1.5 million | 1.0 million (`high` by day), 0.86 (night), 0.81 (`low`) |
 | Dynamic lights | 3, 2 with shadows | 2, both with shadows |
 | Full-scene passes | pre-pass, beauty, shadows, mirrors | the same, plus the small pass of bubbles, specks and pectoral fins |
-
-Each shadow map, mirror (3 on `high`, 1 on `low`) and the caustics are rendered once per frame.
-
-## Memory
-
-`renderer.info.memory` at 1920 x 1080 on `high`: about 240 MB, nearly all textures and render targets (an earlier version of this file said 420 MB, which counted targets a faulty probe had left alive). Disposing the pipeline and building it again four times left the number of render targets unchanged on both backends. Growth over a ten-minute run was not measured.
