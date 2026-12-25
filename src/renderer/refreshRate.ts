@@ -1,4 +1,4 @@
-// The screen's refresh rate, read from animation frame intervals while the page has little to do. A browser that
+// The screen's refresh rate, read from animation frame intervals while the page draws nothing. A browser that
 // holds frames back gives its own rate, which is then all there is.
 
 /** Rates screens have, Hz. */
@@ -53,6 +53,38 @@ export function createRefreshMeter(): {
     },
     clear() {
       intervals.length = next = 0;
+    },
+  };
+}
+
+/** Frames left undrawn to read the rate from: fewer than a second's even on a 30 Hz screen. */
+const READ_FRAMES = 30;
+
+/**
+ * One reading of the screen's rate from frames with nothing to draw. Only those count: while shaders compile,
+ * frames take two refreshes or more, and half the real rate would be read.
+ */
+export function createRefreshReader(): {
+  /** Begins a reading; the frames from now on are to be left undrawn while `reading`. */
+  start(): void;
+  readonly reading: boolean;
+  /** Takes an animation frame's interval, ms. The rate on the last frame of a reading, else null. */
+  add(interval: number): number | null;
+} {
+  const meter = createRefreshMeter();
+  let left = 0;
+  return {
+    start() {
+      meter.clear();
+      left = READ_FRAMES;
+    },
+    get reading() {
+      return left > 0;
+    },
+    add(interval) {
+      if (left === 0) return null;
+      meter.add(interval);
+      return --left > 0 ? null : meter.rate();
     },
   };
 }

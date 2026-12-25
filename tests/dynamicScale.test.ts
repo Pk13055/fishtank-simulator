@@ -6,7 +6,7 @@ import {
   scaleSteps,
   type ScaleMode,
 } from '../src/renderer/dynamicScale';
-import { createRefreshMeter, snapRefresh } from '../src/renderer/refreshRate';
+import { createRefreshMeter, createRefreshReader, snapRefresh } from '../src/renderer/refreshRate';
 import { SCALE_STEPS, getQuality } from '../src/renderer/quality';
 
 const HIGH = getQuality('high').sceneScale;
@@ -137,14 +137,100 @@ describe('performance mode: the refresh rate first', () => {
     const controller = make('performance', 144);
     run(controller, 30, 144, pixels(20));
     expect(controller.scale).toBe(0.7);
-    expect(run(controller, 300, 144, pixels(20)).changes.length).toBeLessThanOrEqual(8);
+    // Five minutes: a few short tries up, and looks at the floor, which change it twice each.
+    expect(run(controller, 300, 144, pixels(20)).changes.length).toBeLessThanOrEqual(10);
   });
 
   it('gives back full scale when fewer pixels do not help', () => {
     const controller = make('performance', 144);
     run(controller, 60, 144, () => 10);
     expect(controller.scale).toBe(1);
-    expect(run(controller, 300, 144, () => 10).changes).toEqual([]);
+    // The floor is tried again, ever more rarely, in case what made the frames long has gone.
+    expect(run(controller, 300, 144, () => 10).changes.length).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('a load that passes never leaves the wrong scale for good', () => {
+  /** What `pixels(26)` costs beside `load` ms of something else: at 60 Hz, 0.7 is the best scale without it. */
+  const loaded = (load: number) => (scale: number) => pixels(26)(scale) + load;
+
+  it.each([
+    ['one that even the floor missed by far', 25],
+    ['one after which frames take as long as before at the scale it left', 10],
+  ])('%s', (_, load) => {
+    const controller = make('quality', 60);
+    run(controller, 60, 60, loaded(load));
+    run(controller, 300, 60, loaded(0));
+    expect(controller.scale).toBe(0.7);
+    expect(run(controller, 60, 60, loaded(0)).fps).toBeGreaterThan(59);
+  });
+
+  it('a long one, on a screen at 144 Hz in performance mode', () => {
+    const controller = make('performance', 144);
+    run(controller, 600, 144, (scale) => pixels(12, 2)(scale) + 12);
+    run(controller, 600, 144, pixels(12, 2));
+    expect(controller.scale).toBe(0.7);
+  });
+});
+
+describe('climbing back', () => {
+  /** A controller at the floor on a machine that now has room to spare. */
+  const atFloor = (mode: ScaleMode, hz: number) => {
+    const controller = make(mode, hz);
+    run(controller, 30, hz, (scale) => 400 * scale * scale + 4);
+    expect(controller.scale).toBe(0.5);
+    return controller;
+  };
+
+  /** Frames of `ms`, of which two in a row are late every `every` frames, for `seconds`. */
+  function hitching(controller: Controller, seconds: number, ms: number, every: number) {
+    for (let at = 0, frame = 0; at < seconds * 1000; frame++) {
+      const took = frame % every < 2 ? 2 * ms : ms;
+      at += took;
+      controller.frame(took);
+    }
+  }
+
+  it('gets to full scale although two frames are late every second', () => {
+    const controller = atFloor('quality', 60);
+    hitching(controller, 120, 1000 / 60, 57);
+    expect(controller.scale).toBe(1);
+  });
+
+  it('judges a try by the share of late frames, not their number: the same at 144 Hz', () => {
+    const controller = atFloor('performance', 144);
+    hitching(controller, 120, 1000 / 144, 100);
+    expect(controller.scale).toBe(1);
+  });
+
+  it('waits no longer than at first once the canvas or the tank has changed', () => {
+    // Every try of a step up fails, so the waits grow long.
+    const controller = make('quality', 60);
+    run(controller, 600, 60, pixels(16.9));
+    expect(controller.scale).toBe(0.9);
+    controller.restart();
+    run(controller, 8, 60, pixels(12));
+    expect(controller.scale).toBe(1);
+  });
+});
+
+describe('limits', () => {
+  it('quality mode does not accept 55 fps on a screen at 165 Hz', () => {
+    const controller = make('quality', 165);
+    run(controller, 30, 165, (scale) => pixels(17)(scale));
+    expect(controller.scale).toBeLessThan(1);
+  });
+
+  it('brings a machine under 4 frames a second down', () => {
+    const controller = make('quality', 60);
+    run(controller, 60, 60, pixels(900, 100));
+    expect(controller.scale).toBe(0.5);
+  });
+
+  it('takes a few long frames among others for pauses', () => {
+    const controller = make('quality', 60);
+    for (let i = 0; i < 3600; i++) controller.frame(i % 300 < 2 && i > 100 ? 400 : 1000 / 60);
+    expect(controller.scale).toBe(1);
   });
 });
 
@@ -217,6 +303,17 @@ describe('the refresh rate', () => {
     meter.clear();
     for (let i = 0; i < 120; i++) meter.add(1000 / 30 + (i % 2 ? 0.3 : -0.3));
     expect(meter.rate()).toBe(30);
+  });
+
+  it.each([60, 120, 144, 165])('is read as %i Hz once the tank is ready, however busy loading was', (hz) => {
+    const reader = createRefreshReader();
+    // While shaders compile, each frame takes two refreshes: none of it counts.
+    for (let i = 0; i < 600; i++) expect(reader.add(2000 / hz)).toBeNull();
+    reader.start();
+    expect(reader.reading).toBe(true);
+    let read = reader.add(90);
+    while (reader.reading) read = reader.add(1000 / hz);
+    expect(read).toBe(hz);
   });
 
   it('is unknown from too few frames', () => {

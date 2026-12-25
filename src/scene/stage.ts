@@ -4,7 +4,7 @@ import { createFishInspector } from '../fish/fishInspector';
 import { SPECIES, type SpeciesName } from '../fish/species';
 import { createPipeline, type Pipeline, type View } from '../renderer/pipeline';
 import { SCALE_STEPS, type Quality } from '../renderer/quality';
-import { createRefreshMeter } from '../renderer/refreshRate';
+import { createRefreshReader } from '../renderer/refreshRate';
 import { createScaleController, type ScaleMode } from '../renderer/dynamicScale';
 import { CYCLE_START } from '../sim/dayCycle';
 import { createLoop } from '../sim/loop';
@@ -34,8 +34,7 @@ const SETTLE_FRAMES = 64;
 const NOISE_FRAMES = 12;
 /** Share of the preparing that is compiling the scene's shaders; the first frames are the rest. */
 const COMPILING_SHARE = 0.9;
-/** Frames with nothing to draw that the screen's refresh rate is read from, and what it is until then. */
-const MEASURE_FRAMES = 30;
+/** The screen's refresh rate until it is read. */
 const ASSUMED_REFRESH_HZ = 60;
 /** Highest `?t=` honoured; every step up to it runs before the first frame, so a huge value would hang the page. */
 const MAX_FROZEN_SECONDS = 600;
@@ -212,25 +211,29 @@ export function createStage(ctx: {
   const fixedScale = ctx.scalePin ?? (frozen ? quality.sceneScale.max : null);
   const scaling = createScaleController(quality.sceneScale, SCALE_STEPS, ctx.mode, ASSUMED_REFRESH_HZ);
 
-  // The screen's refresh rate is read while nothing is drawn: while loading, and after a move to another screen.
-  const meter = createRefreshMeter();
-  /** The frames still to read it from. */
-  let measuring = frozen ? 0 : MEASURE_FRAMES;
-  /** Draws one frame in the middle of measuring, as a resized canvas is blank. */
+  // The screen's refresh rate is read from frames left undrawn, the canvas holding the last picture: once the
+  // first tank is ready, and after a move to another screen. Not while loading, whose frames are slow.
+  const reader = createRefreshReader();
+  /** Draws one frame in the middle of a reading, as a resized canvas is blank. */
   let drawOnce = false;
   let lastTimestamp: number | undefined;
-  /** The screen the rate was read on: its ratio, size and left edge. */
+  /** The screen the rate was read on: its ratio, size and place. */
   let screenRatio = window.devicePixelRatio, screenWidth = screen.width, screenHeight = screen.height;
-  let screenLeft = (screen as { availLeft?: number }).availLeft;
+  const place = screen as { availLeft?: number; availTop?: number };
+  let screenLeft = place.availLeft, screenTop = place.availTop;
   function onAnotherScreen(): boolean {
-    const left = (screen as { availLeft?: number }).availLeft;
-    if (window.devicePixelRatio === screenRatio && screen.width === screenWidth && screen.height === screenHeight && left === screenLeft) {
+    const { availLeft: left, availTop: top } = place;
+    if (
+      window.devicePixelRatio === screenRatio && screen.width === screenWidth && screen.height === screenHeight &&
+      left === screenLeft && top === screenTop
+    ) {
       return false;
     }
     screenRatio = window.devicePixelRatio;
     screenWidth = screen.width;
     screenHeight = screen.height;
     screenLeft = left;
+    screenTop = top;
     return true;
   }
 
@@ -241,6 +244,8 @@ export function createStage(ctx: {
   let onSettled: (() => void) | null = null;
   /** Frames drawn so far, counted only up to the second, which still compiles shaders (the seed quad's inputs). */
   let drawnFrames = 0;
+  /** The canvas's size in the last frame drawn. */
+  let drawnWidth = 0, drawnHeight = 0;
   function drawFrame(timestamp: number): void {
     timer.update(timestamp);
     const interval = lastTimestamp === undefined ? 0 : timestamp - lastTimestamp;
@@ -249,20 +254,18 @@ export function createStage(ctx: {
     if (!frozen && onAnotherScreen()) {
       ctx.onScreenChange();
       drawOnce = true;
-      meter.clear();
-      measuring = MEASURE_FRAMES;
+      // Before the first tank is ready there is no reading to make again.
+      if (window.__ready) reader.start();
     }
-    if (measuring > 0) {
-      meter.add(interval);
-      // The first tank is waited for, however long it takes; then the last frames are read.
-      if (--measuring === 0 && shown) {
-        scaling.setRefresh(meter.rate() ?? scaling.refresh);
+    if (reader.reading) {
+      const rate = reader.add(interval);
+      if (!reader.reading) {
+        scaling.setRefresh(rate ?? scaling.refresh);
         scaling.interrupt();
-      } else if (measuring === 0) {
-        measuring = 1;
+      } else if (!drawOnce) {
+        // The picture and the fish wait, so that neither jumps.
+        return;
       }
-      // The picture and the fish wait, so that neither jumps.
-      if (measuring > 0 && !drawOnce) return;
       drawOnce = false;
     }
     if (!shown || paused) return;
@@ -275,6 +278,11 @@ export function createStage(ctx: {
       const alpha = loop.advance(Math.max(0, timer.getDelta()));
       stats.scale = fixedScale ?? scaling.frame(interval);
       shown.tank.update(alpha, loop.time + alpha * STEP_SECONDS);
+    }
+    if (canvas.width !== drawnWidth || canvas.height !== drawnHeight) {
+      drawnWidth = canvas.width;
+      drawnHeight = canvas.height;
+      scaling.restart();
     }
     stats.mirrorRenders = 0;
     stats.refresh = scaling.refresh;
@@ -289,7 +297,11 @@ export function createStage(ctx: {
       void renderer.setAnimationLoop(null);
       onSettled?.();
       onSettled = null;
-    } else if (drawnFrames < 2 && ++drawnFrames < 2) {
+    } else if (drawnFrames < 2) {
+      // The first tank is ready: the loading message stays over its still picture while the rate is read.
+      if (++drawnFrames === 2) reader.start();
+      return;
+    } else if (reader.reading && !window.__ready) {
       return;
     }
     if (!window.__ready) message.hide();
@@ -334,7 +346,8 @@ export function createStage(ctx: {
     // The settings may have changed while it was built.
     shown.apply();
     paused = false;
-    scaling.interrupt();
+    // Another tank is another load on the machine.
+    scaling.restart();
     redraw();
     if (frozen && canvas.style.opacity === '0') {
       // Its drawing waits for the noise's cycle, and until then the canvas holds the picture faded out.

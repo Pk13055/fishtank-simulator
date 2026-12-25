@@ -30,17 +30,32 @@ const UP_WAIT_MS = 2000;
 const MAX_UP_WAIT_MS = 120_000;
 /** A step up that has to be taken back within this long failed too, though it passed its try. */
 const HELD_MS = 20_000;
-/** A try lasts this long, and where frames were on time fails at once with more late ones than this. */
+/**
+ * A try lasts this long, and where frames were on time it fails at once when the late ones come to more than this
+ * share of all that it will have at the target rate.
+ */
 const TRIAL_MS = 1500;
-const TRIAL_LATE_FRAMES = 3;
+const TRIAL_LATE_SHARE = 0.06;
 /**
  * Where no scale holds the target: a step up holds if frames take no longer than before by this factor, and a
  * step down is taken if they come to take longer by that one.
  */
 const NO_SLOWER = 1.05;
 const WORSE = 1.15;
-/** An interval longer than this is a pause, a hidden tab or a build, and says nothing. */
+/**
+ * Where no scale holds the target, the least is looked at again after this long, and twice as long after each look
+ * that finds nothing, at most this long: what made the frames long may have passed without their length changing
+ * at the scale in use.
+ */
+const LOOK_MS = 120_000;
+const MAX_LOOK_MS = 240_000;
+/**
+ * An interval longer than `PAUSE_MS` is a pause, a hidden tab or a build, and says nothing. But this many in a row
+ * are a machine that slow; longer than `AWAY_MS` never is.
+ */
 const PAUSE_MS = 250;
+const SLOW_IN_A_ROW = 3;
+const AWAY_MS = 5000;
 /** Time not counted after a change of scale, whose targets are made anew, and after an interruption. */
 const SETTLE_MS = 250;
 const RESUME_MS = 1000;
@@ -78,6 +93,8 @@ export type ScaleController = {
   frame(interval: number): number;
   /** Call when frames stop for a reason of their own, as at a change of tank: what was counted is forgotten. */
   interrupt(): void;
+  /** Call when the canvas or the tank has changed: what was learnt of the machine no longer holds. */
+  restart(): void;
   /** `quality` goes back to full scale at once, and comes down again if it must. */
   setMode(mode: ScaleMode): void;
   /** Call with the rate measured when the window has moved to another screen. */
@@ -102,6 +119,11 @@ export function createScaleController(
   let sinceUp = Infinity;
   /** Where not even the least scale holds the target: the ms a frame takes, else 0. */
   let stuck = 0;
+  /** While stuck: how long ago the least scale was looked at, how long until the next look, and where it was left. */
+  let sinceLook = 0;
+  let lookWait = LOOK_MS;
+  let lookedFrom = -1;
+  let longInARow = 0;
   /** How long the step up being tried has lasted, or -1 outside a try; its frames, and the late ones. */
   let tried = -1;
   let triedFrames = 0;
@@ -111,6 +133,15 @@ export function createScaleController(
   let quick = 0, quickTime = 0;
 
   const target = () => 1000 / (mode === 'quality' ? Math.min(QUALITY_HZ, refresh) : refresh);
+
+  /** Intervals above this are late frames. */
+  function lateAbove(): number {
+    const most = target() * LATE[mode];
+    if (mode === 'performance') return most;
+    // On a fast screen, between the refreshes that still make 60 and one more: at 165 Hz that is 55 a second,
+    // within the share allowed above.
+    return Math.min(most, ((Math.max(1, Math.floor(refresh / QUALITY_HZ)) + 0.5) * 1000) / refresh);
+  }
 
   function newWindow(): void {
     time = frames = late = 0;
@@ -126,6 +157,8 @@ export function createScaleController(
     // A step up not yet shown to hold is given up, without counting against the next.
     if (tried >= 0) index++;
     tried = -1;
+    if (lookedFrom >= 0) index = lookedFrom;
+    lookedFrom = -1;
     onTime = 0;
     quick = quickTime = 0;
     newWindow();
@@ -137,7 +170,12 @@ export function createScaleController(
     interrupt();
     waits.fill(UP_WAIT_MS);
     sinceUp = Infinity;
-    stuck = 0;
+    unstick();
+  }
+
+  function unstick(): void {
+    stuck = sinceLook = 0;
+    lookWait = LOOK_MS;
   }
 
   /** The step up to the present scale did not work: the next try of it waits longer. */
@@ -156,6 +194,7 @@ export function createScaleController(
   function stepDown(): void {
     if (sinceUp < HELD_MS) lengthenWait();
     sinceUp = Infinity;
+    onTime = 0;
     change(index + 1);
   }
 
@@ -165,7 +204,7 @@ export function createScaleController(
     if (isLate) triedLate++;
     const mean = tried / triedFrames;
     if (stuck === 0) {
-      if (triedLate > TRIAL_LATE_FRAMES) return failTrial();
+      if (triedLate > (TRIAL_LATE_SHARE * TRIAL_MS) / target()) return failTrial();
     } else if (tried >= WINDOW_MS && mean > stuck * WORSE) {
       return failTrial();
     }
@@ -178,25 +217,45 @@ export function createScaleController(
     newWindow();
   }
 
+  /** Acts on the window at the least scale that was a look from `lookedFrom`. */
+  function judgeLook(share: number, mean: number): void {
+    const from = lookedFrom;
+    lookedFrom = -1;
+    // Better here than where no scale held: stay, and climb from here.
+    if (share <= DOWN_SHARE || mean < stuck / WORSE) return unstick();
+    lookWait = Math.min(MAX_LOOK_MS, lookWait * 2);
+    change(from);
+  }
+
   /** Acts on a whole window of frames. */
   function judge(): void {
     const share = late / frames;
     const length = time;
     const mean = time / frames;
     newWindow();
+    if (lookedFrom >= 0) return judgeLook(share, mean);
     sinceUp += length;
     if (sinceUp >= HELD_MS && sinceUp - length < HELD_MS) waits[index] = UP_WAIT_MS;
-    if (share <= CALM_SHARE) {
-      stuck = 0;
-    } else if (stuck > 0) {
+    // Frames have become shorter than when no scale held the target: what made them long is passing.
+    if (stuck > 0 && (mean < stuck / WORSE || share <= CALM_SHARE)) {
+      unstick();
+      onTime = 0;
+    }
+    if (stuck > 0) {
       if (mean > stuck * WORSE && index < least) {
-        stuck = onTime = 0;
+        unstick();
         stepDown();
         return;
       }
-    } else {
+      sinceLook += length;
+      if (sinceLook >= lookWait && index < least) {
+        sinceLook = onTime = 0;
+        lookedFrom = index;
+        change(least);
+        return;
+      }
+    } else if (share > DOWN_SHARE) {
       onTime = 0;
-      if (share <= DOWN_SHARE) return;
       if (index < least) {
         stepDown();
         return;
@@ -204,6 +263,9 @@ export function createScaleController(
       // The floor does not hold it either. More pixels may cost no frames: see, from here up.
       stuck = mean;
       onTime = MAX_UP_WAIT_MS;
+    } else if (share > CALM_SHARE) {
+      // A few late frames, as ordinary hitches make, only hold the wait up.
+      return;
     }
     onTime += length;
     if (index === 0 || onTime < waits[index - 1]!) return;
@@ -223,7 +285,8 @@ export function createScaleController(
       return refresh;
     },
     frame(interval) {
-      if (interval > PAUSE_MS) {
+      longInARow = interval > PAUSE_MS ? longInARow + 1 : 0;
+      if (longInARow > 0 && (longInARow < SLOW_IN_A_ROW || interval > AWAY_MS)) {
         interrupt();
         return steps[index]!;
       }
@@ -244,7 +307,7 @@ export function createScaleController(
         skip -= interval;
         return steps[index]!;
       }
-      const isLate = interval > target() * LATE[mode];
+      const isLate = interval > lateAbove();
       if (tried >= 0) {
         trialFrame(interval, isLate);
         return steps[index]!;
@@ -256,6 +319,7 @@ export function createScaleController(
       return steps[index]!;
     },
     interrupt,
+    restart: start,
     setMode(next) {
       if (next === mode) return;
       mode = next;
