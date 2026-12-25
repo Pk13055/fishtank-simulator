@@ -687,4 +687,5 @@ def combine():
         print(f"REEF {obj.name}: {common.triangle_count(obj)} triangles, attributes {list(obj.data.attributes.keys())}")
 
 
-main()
+if __name__ == "__main__":
+    main()
