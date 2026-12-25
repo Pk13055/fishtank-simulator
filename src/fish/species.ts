@@ -30,6 +30,8 @@ export type Species = {
     /** How far a pectoral's tip swings out and fans forward in its stroke, in body lengths. */
     swing?: number;
     fan?: number;
+    /** Factor on the ripple of the median fins, for a fish that rows with them; 1 if not given. */
+    finRipple?: number;
   };
   /** What the skin needs to look alive: the specimens' colours have faded in different ways. */
   skin: {
@@ -156,15 +158,17 @@ export const SPECIES = {
   },
   // Valentin's sharpnose puffer: hangs before things and looks. A stiff body, rowed with the fins.
   puffer: {
-    asset: null,
+    asset: 'puffer',
     count: 1,
     spec: {
       length: 0.055, height: 0.03, cruise: 0.032, maxTurn: 1.7, depthBand: [0.15, 0.52], style: 'hover',
       maxTilt: 0.8, linger: [5.5, 11], fin: { rest: 3.2, perMetre: 40 },
       cursor: { manner: 'curious', keep: 0.06, notice: 1, startled: 0.09 },
     },
-    wave: { amplitude: 0.016, waves: 0.5, beatsPerMetre: 30, glide: 0.5, curve: 0.15, rudder: 0.16, bank: 0.02, swing: 0.065, fan: 0.028 },
-    ...UNPAINTED,
+    wave: { amplitude: 0.016, waves: 0.5, beatsPerMetre: 30, glide: 0.5, curve: 0.15, rudder: 0.16, bank: 0.02, swing: 0.065, fan: 0.028, finRipple: 2.6 },
+    // The living colours are painted in the texture. Iridescence would grey the dark saddles.
+    skin: { saturation: 1.05, tint: [1, 1, 1], bluishTint: [1, 1, 1], iridescence: 0 },
+    pectoral: { root: [0.42, 0.24, 0.03], rootShare: 0.5, rootEnd: 0.25, rootSoftness: 0.35, rays: 11, rayOpacity: 0.46, membraneOpacity: 0.08 },
   },
   // Red naped wrasse: forages low, rowing, with darts of the tail.
   wrasse: {

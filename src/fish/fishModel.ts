@@ -5,9 +5,9 @@ import type { Species } from './species';
 /**
  * Loads a fish built by its script in `tools/blender/`: from nose to tail tip 1 unit long, centred, head toward
  * +x, +y up. Its meshes are told apart by their materials' names: `_skin`, `_eye`, `_fin` (alpha blended: the
- * pectorals, and as `_median_fin` the see-through median fins and pelvics), and on some `_pelvic` and
- * `_streamer`. A part named `<part>_far` is a light version of `<part>`, with the same material, which the mirrors
- * and shadows draw in its place.
+ * pectorals, and as `_median_fin` the see-through median fins and pelvics), and on some `_veil` (sheer median
+ * fins, painted with their clearness), `_pelvic` and `_streamer`. A part named `<part>_far` is a light version of
+ * `<part>`, with the same material, which the mirrors and shadows draw in its place.
  *
  * The `color` attribute is not a colour but the shader masks: R = fin (0 on the body to 1 at a fin's edge),
  * G = thinness, B = pectoral fin, and on a `_median_fin` A = the distance to its nearer side edge. Meshopt

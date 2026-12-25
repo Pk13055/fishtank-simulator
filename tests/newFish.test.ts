@@ -6,7 +6,8 @@ import { SPECIES } from '../src/fish/species';
 const CAPS = {
   cardinalfish: { full: 6000, light: 1500, bytes: 1_500_000 },
   fusilier: { full: 18_000, light: 5000, bytes: 3_000_000 },
-} satisfies Record<'cardinalfish' | 'fusilier', { full: number; light: number; bytes: number }>;
+  puffer: { full: 14_000, light: 4000, bytes: 2_500_000 },
+} satisfies Record<'cardinalfish' | 'fusilier' | 'puffer', { full: number; light: number; bytes: number }>;
 
 type Gltf = {
   nodes: { name: string; mesh?: number }[];
@@ -37,6 +38,6 @@ for (const name of Object.keys(CAPS) as (keyof typeof CAPS)[]) {
     const names = parts.map((part) => part.name);
     for (const full of names.filter((part) => !part.endsWith('_far'))) expect(names).toContain(`${full}_far`);
     // The fish's shaders are chosen by the end of each material's name.
-    for (const material of gltf.materials) expect(material.name).toMatch(/_(skin|eye|fin)$/);
+    for (const material of gltf.materials) expect(material.name).toMatch(/_(skin|eye|fin|veil)$/);
   });
 }
