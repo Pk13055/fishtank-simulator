@@ -7,11 +7,12 @@ import { SPECIES, type SpeciesName } from '../src/fish/species';
 import { createCursor } from '../src/sim/cursor';
 import { createReactions } from '../src/sim/fishCursor';
 import type { Wish } from '../src/sim/fishDrives';
-import type { FishState } from '../src/sim/fishMotion';
+import { createFishSim, type FishState } from '../src/sim/fishMotion';
 import { createWater } from '../src/sim/fishSteering';
+import { createRng } from '../src/sim/rng';
 import { cameraFrame } from '../src/sim/tank';
 import {
-  DT, SEEDS, alone, away, d, decor, make, mean, of, off, onScreen, report, run, specs, sightThrough as sight,
+  DT, SEEDS, alone, away, d, decor, interests, make, mean, of, off, onScreen, report, run, specs, sightThrough as sight,
 } from './wholeCast';
 
 const starts = [20, 25, 30, 35];
@@ -206,4 +207,43 @@ test('a shy fish with nowhere to hide does not search the tank again on every st
   // Ten seconds: a search of a couple of hundred places, a few times over.
   expect(places).toBeGreaterThan(0);
   expect(places).toBeLessThan(15 * 221);
+});
+
+// Where the water does not let it hang where it would, it hangs as near as it can: under a pointer at the top of
+// the picture, over the gravel or a coral under a low one. Measured alone, so that nobody stands in its way.
+test.each([
+  ['at the top of the picture', 0.25, 0.7],
+  ['at the bottom of the picture', -0.02, 0.05],
+  ['over the mound by the volcano', -0.13, 0.11],
+  ['over the mound by the tiki', 0.33, 0.1],
+])('the puffer comes to rest beside a pointer %s, and faces it', (_, x, y) => {
+  const figures = { still: 0, across: 0, under: 0, facing: 0 };
+  for (const seed of SEEDS) {
+    const sim = createFishSim([SPECIES.puffer.spec], d, decor, createRng(seed), interests);
+    const f = sim.fish[0]!;
+    run(sim, 2, away);
+    let steps = 0, still = 0, across = 0, under = 0, facing = 0;
+    // Sixteen seconds is time to get there from anywhere near; the cursor is not yet forgotten.
+    Object.assign(f, { x: x > 0 ? x - 0.22 : x + 0.22, y: 0.3, z: 0.08 });
+    run(sim, 20, () => sight(x, y), (t) => {
+      if (t < 14) return;
+      const onLine = x * (1 - f.z / cameraFrame(d).z);
+      steps++;
+      if (Math.abs(f.speed) < 0.012) still++;
+      across += Math.abs(f.x - onLine);
+      under += Math.abs(f.y - y);
+      facing += Math.cos(f.yaw) * Math.sign(onLine - f.x);
+    });
+    figures.still += still / steps / SEEDS.length;
+    figures.across += across / steps / SEEDS.length;
+    figures.under += under / steps / SEEDS.length;
+    figures.facing += facing / steps / SEEDS.length;
+  }
+  report('puffer at', figures);
+  expect(figures.still).toBeGreaterThan(0.85);
+  expect(figures.across).toBeGreaterThan(0.035);
+  expect(figures.across).toBeLessThan(0.12);
+  expect(figures.facing).toBeGreaterThan(0.6);
+  // The top of its water is some 15 cm under the top of the picture, and the top of a coral as far over its foot.
+  expect(figures.under).toBeLessThan(0.16);
 });
