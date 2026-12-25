@@ -46,7 +46,8 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
   /** What is asked of the seeds taken together: one alone strays further. */
   const all: { seenFalls: number; meanGap: number; side: number; hidden: number }[] = [];
 
-  test.each([1, 3, 7, 11, 23, 42])('seed %i', async (seed) => {
+  // 27 is the game's own seed.
+  test.each([1, 3, 7, 11, 23, 27, 42])('seed %i', async (seed) => {
     const shell = await shellVertices();
     const crawlers = createCrawlers(d, decor, reef, createRng(seed));
     const { snail, previous, centre } = crawlers;
@@ -137,7 +138,7 @@ describe.runIf(process.env.CRAWLERS_TWO_HOURS)('two hours of the snail', () => {
 
   test('over all the seeds, about two falls in three are seen and they come every 3 to 4 minutes', () => {
     const mean = (of: (figures: (typeof all)[number]) => number) => all.reduce((sum, one) => sum + of(one), 0) / all.length;
-    expect(all.length).toBe(6);
+    expect(all.length).toBe(7);
     expect(mean((one) => one.seenFalls)).toBeGreaterThan(0.6);
     expect(mean((one) => one.seenFalls)).toBeLessThan(0.85);
     expect(mean((one) => one.meanGap)).toBeGreaterThan(180);
