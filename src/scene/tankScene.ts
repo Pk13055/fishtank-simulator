@@ -15,6 +15,7 @@ import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
 import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, pointsOfInterest, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
+import type { Sight } from '../sim/cursor';
 import { createRng } from '../sim/rng';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
@@ -214,11 +215,14 @@ export function createTankScene(ctx: {
   // Scratch for finding the point under the pointer.
   const ray = new THREE.Vector3();
   const under = new THREE.Vector3();
-  const stirTarget = (pointer: Pointer) => {
+  /** The view ray through the pointer, which the water is stirred along and the fish see. */
+  const sight: Sight = { origin: camera.position, direction: ray };
+  const sightThrough = (pointer: Pointer) => {
     camera.updateMatrixWorld();
     ray.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position);
-    return stirPoint(d, camera.position, ray, under);
+    return sight;
   };
+  let clicks = 0;
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
@@ -297,11 +301,13 @@ export function createTankScene(ctx: {
     mirrors: mirrors.objects,
     shafts: ctx.quality.shaftSteps > 0 ? shafts : null,
     step(dt, pointer) {
-      stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? stir.state.tap);
+      const seen = pointer?.inside ? sightThrough(pointer) : null;
+      clicks = pointer?.clicks ?? clicks;
+      stir.step(dt, seen ? stirPoint(d, camera.position, ray, under) : null, clicks);
       lean.step(dt, stir.state, stir.previous);
       ripples.stir(stir.state);
       ripples.step(dt);
-      fishSim.step(dt);
+      fishSim.step(dt, seen, clicks);
       stepped++;
       stepSeconds = dt;
     },

@@ -1,5 +1,6 @@
 // What each style of swimming wants to do. A drive reads where the fish and its group are and writes a `Wish`;
 // `fishMotion.ts` moves the fish as far toward it as the water (`fishSteering.ts`) allows.
+import type { Reactions } from './fishCursor';
 import type { FishSpec, FishState, Interest } from './fishMotion';
 import { CLEARANCE, MAX_PITCH, type Water } from './fishSteering';
 import { groundHeight } from './layout';
@@ -24,6 +25,8 @@ export type Wish = {
   driftZ: number;
   /** How hard the tail beats, 0 (still) to 1. */
   beat: number;
+  /** m/s², for a dash; 0 for the fish's own. */
+  acceleration: number;
 };
 
 /** What a fish is trying to do; not needed for drawing. */
@@ -144,6 +147,8 @@ const ANCHOR_SPEED = 0.022;
 const ANCHOR_FLIGHT = 0.065;
 /** Metres it flees from what alarmed it. */
 const FLIGHT = 0.11;
+/** Metres a second a shoal's anchor moves when the cursor draws it. */
+const ANCHOR_DRAWN = 0.07;
 /** A fish this much longer than a shoal's, or this much faster than its cruise, alarms it. */
 const BIG = 1.6;
 const FAST = 2.5;
@@ -172,6 +177,7 @@ export function createDrives(
   intents: Intent[],
   interests: readonly Interest[],
   rng: () => number,
+  reactions: Reactions,
 ) {
   const { d } = water;
   const between = (low: number, high: number) => low + (high - low) * rng();
@@ -182,7 +188,7 @@ export function createDrives(
 
   const wish: Wish = {
     yaw: 0, pitch: 0, speed: 0, steer: true, look: 0, turn: OPEN_WATER_TURN, slowInTurns: 0,
-    driftX: 0, driftY: 0, driftZ: 0, beat: 1,
+    driftX: 0, driftY: 0, driftZ: 0, beat: 1, acceleration: 0,
   };
 
   const groups: (Group | null)[] = specs.map(() => null);
@@ -612,10 +618,24 @@ export function createDrives(
 
     const flight = FLIGHT * group.alarm;
     const margin = water.length[first]! * 3;
-    const tx = clamp(group.goalX + group.awayX * flight, d.width / 2 - margin);
-    const tz = clamp(group.goalZ + group.awayZ * flight, d.depth / 2 - margin);
-    const speed = ANCHOR_SPEED + (ANCHOR_FLIGHT - ANCHOR_SPEED) * group.alarm;
-    const dx = tx - group.anchorX, dy = group.goalY - group.anchorY, dz = tz - group.anchorZ;
+    let tx = clamp(group.goalX + group.awayX * flight, d.width / 2 - margin);
+    let tz = clamp(group.goalZ + group.awayZ * flight, d.depth / 2 - margin);
+    let ty = group.goalY;
+    let speed = ANCHOR_SPEED + (ANCHOR_FLIGHT - ANCHOR_SPEED) * group.alarm;
+    // Curiosity draws it from its goal to beside the cursor.
+    let drawn = 0;
+    for (let n = 0; n < group.members.length; n++) drawn += reactions.engaged[group.members[n]!]! / group.members.length;
+    if (drawn > 0) {
+      const keep = spec.cursor!.keep;
+      const distance = Math.max(1e-4, reactions.distanceFrom(group.anchorX, group.anchorY, group.anchorZ));
+      const share = Math.min(1, drawn * 1.5);
+      const point = reactions.point;
+      tx += (point.x + ((group.anchorX - point.x) / distance) * keep - tx) * share;
+      ty += (point.y + ((group.anchorY - point.y) / distance) * keep - ty) * share;
+      tz += (point.z + ((group.anchorZ - point.z) / distance) * keep - tz) * share;
+      speed += (ANCHOR_DRAWN - speed) * share;
+    }
+    const dx = tx - group.anchorX, dy = ty - group.anchorY, dz = tz - group.anchorZ;
     const distance = Math.hypot(dx, dy, dz);
     const share = distance > 0 ? Math.min(1, (speed * dt) / distance) : 0;
     group.anchorX += dx * share;
@@ -631,12 +651,15 @@ export function createDrives(
     const spacing = length * (SPACING[0] + (SPACING[1] - SPACING[0]) * alarm);
     const comfort = length * (COMFORT[0] + (COMFORT[1] - COMFORT[0]) * alarm);
 
+    const drawn = reactions.engaged[k]!;
+
     let ux = 0, uy = 0, uz = 0;
     // Toward the anchor, gently, once well off it.
     let dx = group.anchorX - f.x, dy = group.anchorY - f.y, dz = group.anchorZ - f.z;
     let distance = Math.hypot(dx, dy, dz);
     if (distance > comfort * 0.6) {
-      const pull = (Math.min(1, (distance - comfort * 0.6) / 0.22) * spec.cruise * (1 + alarm)) / distance;
+      const pull =
+        (Math.min(1, (distance - comfort * 0.6) / 0.22) * spec.cruise * (1 + alarm) * (1 - 0.7 * drawn)) / distance;
       ux += dx * pull;
       uy += dy * pull;
       uz += dz * pull;
@@ -647,7 +670,7 @@ export function createDrives(
     dz = group.z - f.z;
     const fromMiddle = Math.hypot(dx, dy, dz);
     if (fromMiddle > comfort) {
-      const pull = ((fromMiddle - comfort) * (0.35 + 1.6 * alarm)) / fromMiddle;
+      const pull = ((fromMiddle - comfort) * (0.35 + 1.6 * alarm) * (1 - 0.7 * drawn)) / fromMiddle;
       ux += dx * pull;
       uy += dy * pull;
       uz += dz * pull;
@@ -680,6 +703,23 @@ export function createDrives(
     uz += 0.005 * Math.sin(time * (0.33 + 0.25 * intent.quirk) + q * 5);
     ux += group.awayX * 0.03 * alarm;
     uz += group.awayZ * 0.03 * alarm;
+    // Curious: in or out to its own distance from the cursor, and slowly round it.
+    let toCursor = 0, sure = 0;
+    if (drawn > 0) {
+      const from = Math.max(1e-4, reactions.nearest(k));
+      const point = reactions.point;
+      const ax = (f.x - point.x) / from, ay = (f.y - point.y) / from, az = (f.z - point.z) / from;
+      const ring = spec.cursor!.keep * (0.85 + 0.45 * intent.quirk);
+      // Out from too near more briskly than in from too far: the distance is one of respect.
+      const pull = drawn * clamp((ring - from) * (from < ring ? 1.6 : 0.7), spec.cruise * 1.3);
+      const round = drawn * (intent.quirk > 0.5 ? 0.006 : -0.006);
+      ux += ax * pull - ay * round;
+      uy += ay * pull * 0.6 + ax * round;
+      uz += az * pull;
+      toCursor = Math.atan2(point.z === f.z ? 0 : f.z - point.z, point.x - f.x);
+      // Right above or below it there is no telling which way it lies.
+      sure = drawn * Math.min(1, Math.hypot(ax, az) * 2);
+    }
 
     const ease = Math.min(1, dt / (0.6 - 0.35 * alarm));
     intent.urgeX += (ux - intent.urgeX) * ease;
@@ -691,15 +731,17 @@ export function createDrives(
     let face = time - group.turnedAt > late * (1 - 0.6 * alarm) ? group.heading : group.headingBefore;
     face += 0.5 * Math.sin(time * (0.21 + 0.13 * intent.quirk) + q * 2);
     // And it leans toward the way its neighbours point.
-    if (hx !== 0 || hz !== 0) face += 0.3 * angle(Math.atan2(hz, hx) - face);
+    if (hx !== 0 || hz !== 0) face += 0.3 * (1 - drawn) * angle(Math.atan2(hz, hx) - face);
+    face += sure * angle(toCursor + 0.25 * Math.sin(time * 0.3 + q) - face);
 
     const fx = Math.cos(face), fz = -Math.sin(face);
     const across = Math.hypot(intent.urgeX, intent.urgeZ);
     wish.turn = 0.35 + 0.5 * alarm;
     wish.beat = 1;
     wish.look = length * 1.5;
-    wish.driftY = clamp(intent.urgeY, 0.014);
-    wish.pitch = clamp(Math.atan2(intent.urgeY, Math.max(across, 0.03)), 0.25);
+    // Curiosity takes it higher or lower more briskly than its own wandering does.
+    wish.driftY = clamp(intent.urgeY, 0.014 + 0.018 * drawn);
+    wish.pitch = clamp(Math.atan2(intent.urgeY, Math.max(across, 0.03)), 0.25 + 0.15 * drawn);
     const straggling = fromMiddle > length * STRAGGLING;
     const along = intent.urgeX * fx + intent.urgeZ * fz;
     // Somewhere to get to: far off, or a way to go that the fins cannot manage while facing with the others.
@@ -757,6 +799,7 @@ export function createDrives(
       wish.slowInTurns = 0;
       wish.driftX = wish.driftY = wish.driftZ = 0;
       wish.beat = 1;
+      wish.acceleration = 0;
       switch (specs[k]!.style ?? 'glide') {
         case 'glide':
           return glide(k, dt);

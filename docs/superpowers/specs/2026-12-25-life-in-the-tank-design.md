@@ -20,6 +20,27 @@
 
 Calls made here: sizes, counts and times; snail and star live on the back and side glass, because on the front glass their undersides would fill the picture; nobody eats anybody; the clean trail of the snail is a faint streak that fades.
 
+## The cursor
+
+The fish notice the mouse, each in its own way. The cursor is not a point but the line the viewer looks along through the water, and each fish reacts to the nearest point of that line, at its own depth.
+
+| Fish | What it does |
+|---|---|
+| Cardinalfish | **Curious.** The shoal drifts to a slow or resting cursor and mills loosely round it, 6 to 10 cm off, heads mostly toward it, and follows when it moves on. |
+| Puffer | **Boldest.** Comes close, hovers, tilts up to look, follows slowly. |
+| Angelfish | **Passive.** Keeps its calm and bends its path to leave room. |
+| Coralfish | **Wary.** Turns away early, unhurried. |
+| Fusiliers | **Dodge.** A burst away when it comes near or fast, then back to their laps. |
+| Wrasse | **Shy.** Slips into a pocket among the rocks and corals, and peeks out after a while. |
+| Lionfish | **Unmoved.** Turns slowly to face it. |
+
+- Speed matters. A slow or still cursor invites; a fast swipe startles everyone near it, and the shoal scatters, regroups and comes back.
+- Interest wears off: a cursor resting for some 20 to 30 seconds is forgotten little by little. With no cursor, or one outside the picture or over the page's controls, the tank behaves exactly as if there were none.
+- A click is a tap on the glass: a short startle close by, then the curious come to look.
+- Each fish has its own delay and boldness, so no two react in the same instant; reactions fade in and out, and a trembling hand starts nothing.
+- A reaction is one more drive on top of the style. Avoiding glass, decor and other fish always comes first.
+- The pointer is an input to each fixed step, so `?stir=demo` replays the same swimming, and frozen `?t=` pictures ignore the mouse.
+
 ## How it is built
 
 - **Behaviour is data plus a small set of drives** in `src/sim`: each species names its style (glide, cruise, hover, forage, shoal) and numbers. One simulation moves all fish with the avoidance that exists now. No copy of the simulation per species. Rejected: one script per species (duplicates avoidance, breaks in company), and full flocking for all (makes every fish move alike, which is the complaint).

@@ -1,6 +1,8 @@
 // The fish of one tank: seeded, stepped at a fixed rate. Each spec names its style of swimming and its numbers;
 // `fishDrives.ts` turns those into what a fish wants of each step, this moves it toward that, and
 // `fishSteering.ts` says where the water lets it go.
+import { createCursor, type Sight } from './cursor';
+import { createReactions, type CursorManner } from './fishCursor';
 import { createDrives, createIntent, type Intent } from './fishDrives';
 import { createWater, MAX_PITCH } from './fishSteering';
 import type { Placement } from './layout';
@@ -47,6 +49,8 @@ export type FishSpec = {
   maxTilt?: number;
   /** Seconds it stays by each thing it visits. */
   linger?: readonly [number, number];
+  /** How it takes the cursor; a fish with none takes no notice. */
+  cursor?: CursorManner;
 };
 
 /** Something a visiting fish may come to look at. */
@@ -109,13 +113,20 @@ export function createFishSim(
   obstacles: Placement[],
   rng: () => number,
   interests: readonly Interest[] = [],
-): { fish: FishState[]; previous: FishState[]; step(dt: number): void } {
+): {
+  fish: FishState[];
+  previous: FishState[];
+  /** One step, with the view ray through the pointer (null or none for no cursor) and the clicks so far. */
+  step(dt: number, sight?: Sight | null, clicks?: number): void;
+} {
   const fish: FishState[] = [];
   const intents: Intent[] = [];
   const between = (low: number, high: number) => low + (high - low) * rng();
   const scales = specs.map((spec) => (spec.sizeSpread ? 1 + between(-spec.sizeSpread, spec.sizeSpread) : 1));
   const water = createWater(specs, scales, d, obstacles, fish);
-  const drives = createDrives(specs, water, fish, intents, interests, rng);
+  const cursor = createCursor(d);
+  const reactions = createReactions(specs, water, fish, cursor);
+  const drives = createDrives(specs, water, fish, intents, interests, rng, reactions);
   const { wish, groups } = drives;
   const { aim } = water;
 
@@ -196,6 +207,21 @@ export function createFishSim(
     }
   }
 
+  /** Whether moving fish `k` from one place to another presses it closer on a fish it is already too near. */
+  function presses(k: number, x: number, y: number, z: number, fromX: number, fromY: number, fromZ: number): boolean {
+    for (let i = 0; i < fish.length; i++) {
+      if (i === k) continue;
+      const o = fish[i]!;
+      const near = water.gap(k, i) * HARD_GAP;
+      const nx = x - o.x, ny = y - o.y, nz = z - o.z;
+      const now = nx * nx + ny * ny + nz * nz;
+      if (now >= near * near) continue;
+      const wx = fromX - o.x, wy = fromY - o.y, wz = fromZ - o.z;
+      if (now < wx * wx + wy * wy + wz * wz) return true;
+    }
+    return false;
+  }
+
   /** Turns, speeds and places fish `k` as `wish` asks and the water allows. */
   function move(k: number, dt: number): void {
     const spec = specs[k]!, f = fish[k]!, intent = intents[k]!;
@@ -240,7 +266,8 @@ export function createFishSim(
     const change = target - before;
     // Toward rest, or past it, is braking, which in front of something is firm.
     const slowing = change * before < 0;
-    const braking = spec.braking ?? BRAKING, acceleration = spec.acceleration ?? ACCELERATION;
+    const braking = spec.braking ?? BRAKING;
+    const acceleration = wish.acceleration || (spec.acceleration ?? ACCELERATION);
     const rate = Math.abs(before) > limit ? braking : slowing ? Math.max(acceleration, braking / 4) : acceleration;
     f.speed += clamp(change, rate * dt);
 
@@ -255,34 +282,24 @@ export function createFishSim(
     f.y += hy * f.speed * dt;
     f.z += hz * f.speed * dt;
     if (!gliding) {
-      // Sculling never takes a fish anywhere it could not swim to.
+      // Sculling never takes a fish anywhere it could not swim to, nor into another.
       const x = f.x + intent.driftX * dt, y = f.y + intent.driftY * dt, z = f.z + intent.driftZ * dt;
       if (
         Math.abs(x) <= water.halfWidthAt(k, z) &&
         Math.abs(z) <= water.halfDepth[k]! &&
         y <= water.ceilingAt(k, z) &&
         y >= water.floorAt(k, x, z) &&
-        water.isOpen(k, x, y, z)
+        water.isOpen(k, x, y, z) &&
+        !presses(k, x, y, z, f.x, f.y, f.z)
       ) {
         f.x = x;
         f.y = y;
         f.z = z;
       }
-      // Nor into another fish.
-      for (let i = 0; i < fish.length; i++) {
-        if (i === k) continue;
-        const o = fish[i]!;
-        const near = water.gap(k, i) * HARD_GAP;
-        const nx = f.x - o.x, ny = f.y - o.y, nz = f.z - o.z;
-        const now = nx * nx + ny * ny + nz * nz;
-        if (now >= near * near) continue;
-        const wx = fromX - o.x, wy = fromY - o.y, wz = fromZ - o.z;
-        if (now < wx * wx + wy * wy + wz * wz) {
-          f.x = fromX;
-          f.y = fromY;
-          f.z = fromZ;
-          break;
-        }
+      if (presses(k, f.x, f.y, f.z, fromX, fromY, fromZ)) {
+        f.x = fromX;
+        f.y = fromY;
+        f.z = fromZ;
       }
     }
 
@@ -315,12 +332,15 @@ export function createFishSim(
   return {
     fish,
     previous,
-    step(dt) {
+    step(dt, sight = null, clicks = 0) {
       for (let k = 0; k < fish.length; k++) copyState(fish[k]!, previous[k]!);
+      cursor.step(dt, sight, clicks);
+      for (let k = 0; k < fish.length; k++) reactions.notice(k, dt);
       drives.advance(dt);
       for (let k = 0; k < fish.length; k++) {
         water.survey(k);
         drives.drive(k, dt);
+        reactions.react(k, dt, wish);
         move(k, dt);
       }
     },
