@@ -473,7 +473,7 @@ Re-planned on 2026-12-25, after the owner approved the angelfish, water, lightin
 - [ ] **Step 2:** Volcano: a believable volcanic rock for an aquarium, built from the scanned rock (`namaqualand_boulder_03`, `moon_rock_05`) and `rock_boulder_cracked`: craggy, ridged, algae in the damp hollows. The crater glows dimly from within, with a few thin cracks, stronger in the evening. No red paint on the rim.
 - [ ] **Step 3:** Chest: `treasure_chest` (Poly Haven, 103,330 triangles), lid open, a little gold inside, aged by water: silt in corners, algae on the lid. The bubble source still leaves from inside it.
 - [ ] **Step 4:** Hut: modelled posts, beams and platform in scanned wood; a roof of layered thatch cards from `thatch_roof_angled` with ragged, drooping edges.
-- [ ] **Step 5:** Air stones get a porous stone look and a clear air line. The tiki stays a stand-in until the owner downloads its scan. Shots as in Task 11. Commit `feat: scanned volcano, chest, hut and gravel`.
+- [ ] **Step 5:** Air stones get a porous stone look and a clear air line. The tiki comes from the owner's downloaded scan (CC BY 4.0, `assets-src/tiki/`), with a visible credit on the page from `src/ui/credit.ts`. Shots as in Task 11. Commit `feat: scanned volcano, chest, hut and gravel`.
 
 ### Task 19: Plants
 
