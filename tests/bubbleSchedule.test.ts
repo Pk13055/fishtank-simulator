@@ -33,7 +33,13 @@ test.each(SIZES)('in the %i cm tank every bubble reaches the surface before its 
   }
 });
 
-test.each(SIZES)('a %i cm stone gives many small bubbles, a good number of medium ones and a few big ones', (size) => {
+test('the vent comes in surges: its busiest second holds far more bubbles than its quietest', () => {
+  const { period, bubbles } = schedule(130).columns[0]!;
+  const perSecond = Array.from({ length: period }, (_, s) => bubbles.filter((b) => Math.floor(b.birth) === s).length);
+  expect(Math.max(...perSecond)).toBeGreaterThan(1.6 * Math.max(1, Math.min(...perSecond)));
+});
+
+test.each(SIZES)('a %i cm column gives many small bubbles, a good number of medium ones and a few big ones', (size) => {
   for (const { source, bubbles } of schedule(size).columns) {
     if (source.rhythm === 'blip') continue;
     const mm = bubbles.map((b) => b.radius * 2000);
@@ -47,18 +53,18 @@ test.each(SIZES)('a %i cm stone gives many small bubbles, a good number of mediu
   }
 });
 
-test.each(SIZES)('the %i cm sources gurgle differently: lively, lazy and a chest that only blips', (size) => {
+test.each(SIZES)('the %i cm sources gurgle differently: a hard vent, a lazy stone and a chest that only blips', (size) => {
   const { columns } = schedule(size);
   const of = (rhythm: BubbleRhythm) => columns.filter((c) => c.source.rhythm === rhythm).map(rhythmOf);
-  const [lively] = of('lively');
+  const [vent] = of('vent');
   const [chest] = of('blip');
-  expect(lively!.longestLull).toBeGreaterThan(0.4);
+  expect(vent!.perSecond).toBeGreaterThan(100);
   expect(chest!.perSecond).toBeLessThan(1.5);
   expect(chest!.longestLull).toBeGreaterThan(2);
   expect(of('lazy').length).toBe(size === 60 ? 0 : 1);
   for (const lazy of of('lazy')) {
-    expect(lively!.perSecond).toBeGreaterThan(lazy.perSecond * 1.6);
-    expect(lazy.longestLull).toBeGreaterThan(lively!.longestLull);
+    expect(vent!.perSecond).toBeGreaterThan(lazy.perSecond * 4);
+    expect(lazy.longestLull).toBeGreaterThan(vent!.longestLull);
   }
 });
 

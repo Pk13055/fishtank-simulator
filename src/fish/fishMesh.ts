@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { bakedGeometry } from '../renderer/modelParts';
 import { type FishState, LENGTHS_PER_BEAT } from '../sim/fishMotion';
 import type { WaterTint } from '../water/waterTint';
 import { createFishMaterial, FISH_INSTANCE_ATTRIBUTES, SWIM_PHASE_PERIOD } from './fishMaterial';
@@ -16,34 +17,6 @@ export type FishMesh = {
   /** Frees the geometries and materials. The model, and its textures, stay as they were for another mesh. */
   dispose(): void;
 };
-
-/**
- * A copy of the mesh's geometry in model units: meshopt packing keeps size and place in the node transform.
- * Nothing is shared with the model, so that disposing the copy frees no buffer another copy draws with.
- */
-function bakeGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
-  const source = mesh.geometry;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setIndex(source.index?.clone() ?? null);
-  const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
-  const vector = new THREE.Vector3();
-  for (const name of Object.keys(source.attributes)) {
-    const attribute = source.getAttribute(name);
-    if (name !== 'position' && name !== 'normal') {
-      geometry.setAttribute(name, attribute.clone());
-      continue;
-    }
-    const baked = new THREE.BufferAttribute(new Float32Array(attribute.count * 3), 3);
-    for (let i = 0; i < attribute.count; i++) {
-      vector.fromBufferAttribute(attribute, i);
-      if (name === 'position') vector.applyMatrix4(mesh.matrixWorld);
-      else vector.applyNormalMatrix(normalMatrix);
-      baked.setXYZ(i, vector.x, vector.y, vector.z);
-    }
-    geometry.setAttribute(name, baked);
-  }
-  return geometry;
-}
 
 /**
  * `count` fish of one species, from its loaded model. `gltf` is the loaded scene, which is left unchanged: the
@@ -71,7 +44,7 @@ export function createFishMesh(
     if (!(part instanceof THREE.Mesh)) return;
     const source = part.material as THREE.MeshStandardMaterial;
 
-    const geometry = bakeGeometry(part);
+    const geometry = bakedGeometry(part);
     FISH_INSTANCE_ATTRIBUTES.forEach((name, i) => {
       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(instances, 4, i * 4));
     });

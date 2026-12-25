@@ -2,6 +2,8 @@ import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
+import { createGravel, readGravelModel } from '../decor/gravel';
+import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
@@ -27,7 +29,6 @@ import { createShafts, lampShaftGain, LAYER_SHAFTS, type Shafts } from '../water
 import { createSpecks } from '../water/specks';
 import { createWaterTint } from '../water/waterTint';
 import { DEFAULT_FILL, fillLight, LAMP_COLOUR } from './lamp';
-import { createDecorStandIns } from './standIns';
 import { createSun } from './sun';
 import { createBackWindow } from './window';
 
@@ -58,13 +59,15 @@ const FISH_SEED = 1;
  * The loaded models, by name: loaded once, and every tank is built from them.
  *
  * Ownership: a tank owns its geometries and materials, and disposes them with itself; a loaded model owns its
- * textures and source buffers, which live as long as the page, as do the painted leaf textures. So nothing in a tank may share a geometry or a
- * material with a loaded model: it takes a copy (attributes and index too), and only the textures are shared.
+ * textures and source buffers, which live as long as the page, as do the painted leaf textures. So nothing in a
+ * tank may share a geometry or a material with a loaded model: it takes a copy (attributes and index too), and
+ * only the textures are shared.
  */
-export type Models = {
+export type Models = PropModels & {
   angelfish: THREE.Group;
   coralfish: THREE.Group;
   leaves: LeafTextures;
+  gravel: THREE.Group;
 };
 
 /** The fish in the tank, one of each, in the order of the simulation's. */
@@ -139,7 +142,7 @@ export function createTankScene(ctx: {
   keyLight.shadow.mapSize.setScalar(ctx.quality.shadowMap);
   keyLight.shadow.camera.near = LAMP_ABOVE_SURFACE - 0.05;
   keyLight.shadow.camera.far = lampHeight + 0.05;
-  // Without it the volcano and thatch, lit at a grazing angle, shade themselves in stripes.
+  // Without it the volcano and the ruin, lit at a grazing angle, shade themselves in stripes.
   keyLight.shadow.normalBias = 0.003;
   // Rendered once per frame and shared with the mirror cameras, which would otherwise each render it again.
   // `update` asks for it, so anything that renders without calling `tank.update` gets the previous shadow.
@@ -152,6 +155,8 @@ export function createTankScene(ctx: {
   // fails the build with nothing to free.
   const fish = FISH.map((name, i) => createFishMesh(ctx.models[name], SPECIES[name], 1, waterTint, i));
   const fishObjects = fish.map(({ object }) => object);
+  const gravelParts = readGravelModel(ctx.models.gravel);
+  const propParts = readPropModels(ctx.models);
 
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
@@ -171,14 +176,15 @@ export function createTankScene(ctx: {
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
-  contents.add(glass, createDecorStandIns(decor, d), keyLight);
+  const props = createProps(d, decor, propParts);
+  contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, keyLight);
 
   const fishSim = createFishSim(FISH.map((name) => SPECIES[name].spec), d, fishObstacles(decor), createRng(FISH_SEED));
 
-  const bubbles = createBubbles(d, sources, leanNodes);
+  const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
-  // The last source is the chest, which has no stone.
-  contents.add(createAirStones(d, sources.slice(0, -1)));
+  // The volcano and the chest have no stone of their own.
+  contents.add(createAirStones(d, sources.filter((source) => source.rhythm === 'lazy')));
   // Scratch for finding the point under the pointer.
   const ray = new THREE.Vector3();
   const under = new THREE.Vector3();
@@ -212,7 +218,7 @@ export function createTankScene(ctx: {
   ], ripples);
   if (ctx.quality.shaftSteps > 0) scene.add(shafts.mesh); // it stays where it was built
   // Blended things write no motion vectors, so the pipeline draws them after its temporal resolve.
-  const unresolved = [bubbles.object, specks.object];
+  const unresolved = [bubbles.object, specks.object, ...props.blended];
   for (const object of fishObjects) {
     object.traverse((part) => {
       if (part instanceof THREE.Mesh && (part.material as THREE.Material).transparent) unresolved.push(part);
@@ -243,6 +249,7 @@ export function createTankScene(ctx: {
       (fillLight(settings.lamp) / DEFAULT_FILL) * lampShare +
       SUN_ON_BILLBOARDS * sunState.strength;
     waterTint.setDaylight(sunState.daylight, sunState.strength);
+    props.setDaylight(sunState.daylight);
   };
   const setTimeOfDay = (time: number) => {
     sunAt(sunPin ?? CYCLE_START + time, sunState);
@@ -274,6 +281,7 @@ export function createTankScene(ctx: {
       keyLight.shadow.needsUpdate = true;
       setTimeOfDay(time);
       caustics.update(settings, time);
+      props.update(time);
       shafts.update(time);
       const age = (stepped + alpha) * stepSeconds;
       bubbles.update(age);

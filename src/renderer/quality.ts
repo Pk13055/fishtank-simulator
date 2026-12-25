@@ -21,6 +21,8 @@ export type Quality = {
   /** Resolution scale of the two side pane mirrors, where `sideMirrors` has them. */
   sideMirrorScale: number;
   sideMirrors: boolean;
+  /** Share of the floor's pebbles that are laid, 0 to 1; only the full share casts shadows. */
+  pebbles: number;
 };
 
 /** Texels per side of the caustics texture, on every tier. */
@@ -29,9 +31,9 @@ export const CAUSTICS_RESOLUTION = 1024;
 export const CAUSTICS_GRID = 256;
 
 const TIERS: Record<QualityTier, Quality> = {
-  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, aoSamples: 0, shaftScale: 0, shaftBlur: 0, bloomScale: 0, surfaceMirrorScale: 0.5, sideMirrorScale: 0, sideMirrors: false },
-  high: { sceneScale: 1, taau: false, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrorScale: 0.5, sideMirrors: true },
-  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrorScale: 1, sideMirrors: true },
+  low: { sceneScale: 0.67, taau: true, shadowMap: 1024, sunShadowMap: 512, ripple: 128, shaftSteps: 0, aoScale: 0, aoSamples: 0, shaftScale: 0, shaftBlur: 0, bloomScale: 0, surfaceMirrorScale: 0.5, sideMirrorScale: 0, sideMirrors: false, pebbles: 0.35 },
+  high: { sceneScale: 1, taau: false, shadowMap: 2048, sunShadowMap: 1024, ripple: 256, shaftSteps: 16, aoScale: 0.5, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrorScale: 0.5, sideMirrors: true, pebbles: 1 },
+  ultra: { sceneScale: 1, taau: false, shadowMap: 4096, sunShadowMap: 2048, ripple: 512, shaftSteps: 32, aoScale: 1, aoSamples: 16, shaftScale: 0.5, shaftBlur: 3, bloomScale: 0.5, surfaceMirrorScale: 1, sideMirrorScale: 1, sideMirrors: true, pebbles: 1 },
 };
 
 export function getQuality(tier: QualityTier): Quality {

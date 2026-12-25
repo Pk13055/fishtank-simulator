@@ -35,12 +35,15 @@ type Rhythm = {
   bigShare: number;
   /** Share of the other bubbles that are medium, not small. */
   mediumShare: number;
+  /** How much thicker and thinner the bursts come as the surges go by, 0 (evenly) to 1; `surges` a period. */
+  surge: number;
+  surges: number;
 };
 
 const RHYTHMS: Record<BubbleRhythm, Rhythm> = {
-  lively: { period: 29, burst: [9, 19], burstSeconds: 0.3, bigShare: 0.45, mediumShare: 0.27 },
-  lazy: { period: 37, burst: [7, 12], burstSeconds: 0.6, bigShare: 0.65, mediumShare: 0.3 },
-  blip: { period: 23, burst: [1, 2], burstSeconds: 0.25, bigShare: 0.15, mediumShare: 0.5 },
+  vent: { period: 29, burst: [16, 34], burstSeconds: 0.3, bigShare: 0.55, mediumShare: 0.4, surge: 0.4, surges: 7 },
+  lazy: { period: 37, burst: [7, 12], burstSeconds: 0.6, bigShare: 0.65, mediumShare: 0.3, surge: 0, surges: 0 },
+  blip: { period: 23, burst: [1, 2], burstSeconds: 0.25, bigShare: 0.15, mediumShare: 0.5, surge: 0, surges: 0 },
 };
 
 /** Diameters in metres and rise speeds in metres per second, least and most. */
@@ -83,9 +86,10 @@ export function bubbleSchedule(d: TankDims, sources: readonly BubbleSource[]): B
       });
     };
 
-    // Bursts come as often as gives `rate` bubbles a second on average, unevenly spaced.
+    // Bursts come as often as gives about `rate` bubbles a second, unevenly spaced, and closer together in a surge.
     const meanGap = (fewest + most) / 2 / source.rate;
-    for (let at = meanGap * random(); at < rhythm.period; at += meanGap * (0.25 + 1.5 * random())) {
+    const surging = (at: number) => 1 + rhythm.surge * Math.sin((Math.PI * 2 * rhythm.surges * at) / rhythm.period);
+    for (let at = meanGap * random(); at < rhythm.period; at += (meanGap * (0.25 + 1.5 * random())) / surging(at)) {
       const count = fewest + Math.floor((most - fewest + 1) * random());
       const big = random() < rhythm.bigShare;
       if (big) add(at, BIG);
@@ -95,6 +99,18 @@ export function bubbleSchedule(d: TankDims, sources: readonly BubbleSource[]): B
     }
     return { source, period: rhythm.period, bubbles };
   });
+}
+
+/** A column widens from its mouth to its spread as the share of the way up to this power. */
+export const COLUMN_WIDENING = 0.8;
+
+/**
+ * The most a bubble of `source` can be to each side of it, `share` of the way up (0 to 1): its place in the column,
+ * the column's meander and its own wobble.
+ */
+export function columnReach(source: BubbleSource, share: number): number {
+  const radius = source.mouth + (source.spread - source.mouth) * share ** COLUMN_WIDENING;
+  return radius + source.spread * SWAY_SHARE * share + SMALL_WOBBLE * (share * 0.8 + 0.2);
 }
 
 /**
