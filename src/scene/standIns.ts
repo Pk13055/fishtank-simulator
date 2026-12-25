@@ -1,10 +1,8 @@
-// Simple shapes that hold the place of the gravel, decor, plants and fish until the real models arrive.
+// Simple shapes that hold the place of the decor, plants and fish until the real models arrive.
 import {
   color,
-  float,
   mix,
   mx_noise_float,
-  mx_worley_noise_float,
   positionGeometry,
   positionWorld,
   smoothstep,
@@ -18,14 +16,6 @@ import { groundHeight, type Placement } from '../sim/layout';
 import { createRng } from '../sim/rng';
 import type { TankDims } from '../sim/tank';
 
-/** Gravel grid cells per metre. */
-const GRAVEL_SEGMENTS = 100;
-/** Pebbles per metre across the gravel. */
-const PEBBLE_FREQUENCY = 120;
-/** The gravel's brightness as a factor on its pebbles' colours, and its broad unevenness. */
-const GRAVEL_ALBEDO = 0.68;
-const DRIFTS_PER_METRE = 7;
-const DRIFT_DEPTH = 0.4;
 const PLANT_BLADES = 10;
 const BLADE_SEGMENTS = 8;
 const PLANT_SEED = 3;
@@ -36,34 +26,6 @@ const SINK_SHARE = 0.08;
 /** Height of a piece of decor's base: a little under the gravel surface at its place. */
 function baseHeight(p: Placement, d: TankDims): number {
   return groundHeight(p.x, p.z, d) - p.height * SINK_SHARE;
-}
-
-function createGravel(d: TankDims): THREE.Mesh {
-  const geometry = new THREE.PlaneGeometry(
-    d.width,
-    d.depth,
-    Math.ceil(d.width * GRAVEL_SEGMENTS),
-    Math.ceil(d.depth * GRAVEL_SEGMENTS),
-  );
-  geometry.rotateX(-Math.PI / 2);
-  const position = geometry.getAttribute('position');
-  for (let i = 0; i < position.count; i++) position.setY(i, groundHeight(position.getX(i), position.getZ(i), d));
-  geometry.computeVertexNormals();
-
-  const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 });
-  const xz = positionWorld.xz;
-  const tone = mx_noise_float(xz.mul(PEBBLE_FREQUENCY * 0.7)).add(0.5).saturate();
-  const slate = smoothstep(0.2, 0.45, mx_noise_float(xz.mul(PEBBLE_FREQUENCY * 0.45).add(17.3)));
-  // Worley noise is the distance to the nearest pebble centre, so the gaps between pebbles go dark.
-  const gap = smoothstep(0.35, 0.8, mx_worley_noise_float(xz.mul(PEBBLE_FREQUENCY)));
-  const pebble = mix(mix(color(0xaa9c88), color(0xeeeae2), tone), color(0x6d7a86), slate);
-  // Broad darker and lighter drifts, so that the floor does not read as one flat speckle.
-  const drifts = mx_noise_float(xz.mul(DRIFTS_PER_METRE)).mul(DRIFT_DEPTH).add(GRAVEL_ALBEDO);
-  material.colorNode = pebble.mul(mix(float(1), float(0.3), gap)).mul(drifts);
-
-  const gravel = new THREE.Mesh(geometry, material);
-  gravel.receiveShadow = true;
-  return gravel;
 }
 
 function solid(geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
@@ -235,7 +197,7 @@ function createPlants(plants: readonly Placement[], d: TankDims, sway: Sway): TH
   return mesh;
 }
 
-/** The gravel, and a shape standing on it at every placement. */
+/** A shape standing on the gravel at every placement. */
 export function createDecorStandIns(placements: readonly Placement[], d: TankDims, sway: Sway): THREE.Group {
   // Both sides, for the inside of the open chest lid.
   const wood = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide });
@@ -244,7 +206,6 @@ export function createDecorStandIns(placements: readonly Placement[], d: TankDim
   const darkWood = new THREE.MeshStandardNodeMaterial({ color: 0x1c0f07, roughness: 0.9 });
 
   const group = new THREE.Group();
-  group.add(createGravel(d));
   for (const p of placements) {
     let parts: THREE.Object3D[];
     if (p.id === 'volcano') parts = createVolcano(p);

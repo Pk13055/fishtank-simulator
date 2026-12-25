@@ -2,6 +2,7 @@ import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
+import { createGravel, readGravelModel } from '../decor/gravel';
 import { createFishMesh } from '../fish/fishMesh';
 import { SPECIES } from '../fish/species';
 import { createSway } from '../flora/sway';
@@ -61,6 +62,7 @@ const FISH_SEED = 1;
  */
 export type Models = {
   angelfish: THREE.Group;
+  gravel: THREE.Group;
 };
 
 export type TankScene = {
@@ -143,6 +145,7 @@ export function createTankScene(ctx: {
   const waterTint = createWaterTint(d);
   // The models' parts are looked up before anything is allocated on the GPU, so that a model that lacks one
   // fails the build with nothing to free.
+  const gravelParts = readGravelModel(ctx.models.gravel);
   const angelfish = createFishMesh(ctx.models.angelfish, SPECIES.angelfish, 1, waterTint);
 
   const environment = createEnvironment(ctx.renderer);
@@ -162,7 +165,7 @@ export function createTankScene(ctx: {
   const sway = createSway(d, leanNodes);
   const contents = new THREE.Group();
   const decor = layoutDecor(ctx.settings.size);
-  contents.add(glass, createDecorStandIns(decor, d, sway), keyLight);
+  contents.add(glass, createGravel(d, decor, gravelParts), createDecorStandIns(decor, d, sway), keyLight);
 
   const fishSim = createFishSim([SPECIES.angelfish.spec, SECOND_FISH_SPEC], d, decor, createRng(FISH_SEED));
   const second = createSecondFishStandIn();

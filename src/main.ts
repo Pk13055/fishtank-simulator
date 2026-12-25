@@ -27,9 +27,21 @@ function fail(error: unknown, file?: string): never {
 }
 message.show('Loading the tank…');
 const assets = createAssetLoader(renderer, { breakAsset: import.meta.env.DEV ? params.get('breakAsset') : null });
-const angelfish = await loadAngelfish(assets, (fraction) =>
-  message.show(`Loading the tank… ${Math.round(fraction * 100)}%`),
-).catch((error: unknown) => fail(error, `assets/${SPECIES.angelfish.asset}.glb`));
+/** How far each model has loaded, 0 to 1; the message shows their mean. */
+const loaded = new Map<string, number>();
+function loading<T>(asset: string, load: (onProgress: (fraction: number) => void) => Promise<T>): Promise<T> {
+  loaded.set(asset, 0);
+  return load((fraction) => {
+    loaded.set(asset, fraction);
+    const mean = [...loaded.values()].reduce((sum, one) => sum + one, 0) / loaded.size;
+    message.show(`Loading the tank… ${Math.round(mean * 100)}%`);
+  }).catch((error: unknown) => fail(error, `assets/${asset}.glb`));
+}
+const scenery = async (name: string) => (await loading(name, (onProgress) => assets.load(name, onProgress))).scene;
+const [angelfish, gravel] = await Promise.all([
+  loading(SPECIES.angelfish.asset, (onProgress) => loadAngelfish(assets, onProgress)),
+  scenery('gravel'),
+]);
 assets.dispose();
 
 /** Keeps the canvas the largest 16:9 frame in the window; the page behind it gives the dark bars. */
@@ -61,7 +73,7 @@ const stage = createStage({
   renderer,
   isWebGPU,
   message,
-  models: { angelfish },
+  models: { angelfish, gravel },
   quality: getQuality(pickTier(params.get('quality'), isWebGPU)),
   view: parseView(params.get('view')),
   settings,
