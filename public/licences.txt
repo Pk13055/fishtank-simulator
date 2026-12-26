@@ -447,3 +447,10 @@ If you modify the Basis Universal source code, specifications, or wiki documents
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+========================================================================
+Vercel Speed Insights, @vercel/speed-insights (Apache License 2.0)
+========================================================================
+
+https://github.com/vercel/speed-insights
+Under the same Apache License, Version 2.0, whose full text is above.
