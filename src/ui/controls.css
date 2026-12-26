@@ -186,6 +186,7 @@
   width: var(--open-width);
   /* Ends above the credit in the bottom right corner. */
   max-height: calc(100vh - 20px - 40px);
+  max-height: calc(100dvh - 20px - 40px);
   visibility: hidden;
   opacity: 0;
   text-shadow: 0 0 6px rgb(0 16 24 / 0.55);
@@ -526,6 +527,27 @@
   }
   .fc-glass[data-state='open'] {
     background-color: rgb(14 34 46 / 0.94);
+  }
+}
+
+/* Room for a finger. */
+@media (any-pointer: coarse) {
+  .fc-glass[data-state='open'] .fc-toggle {
+    top: 6px;
+    right: 6px;
+    width: 44px;
+    height: 44px;
+  }
+  .fc-slider,
+  .fc-switch-row,
+  .fc-segments label,
+  .fc-reset,
+  .fc-details summary {
+    min-height: 44px;
+  }
+  /* Up and down scrolls the panel; across moves the slider. */
+  .fc-slider {
+    touch-action: pan-y;
   }
 }
 

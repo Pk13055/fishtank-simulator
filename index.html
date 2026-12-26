@@ -2,12 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>FishTank Simulator</title>
     <link rel="icon" href="data:," />
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #050708; }
+      /* A finger on the water stirs it and feeds the fish: it does not scroll, zoom or select the page. */
+      body { touch-action: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
       /* main.ts sets the size; this centres the frame between the dark bars. */
-      canvas { display: block; position: absolute; inset: 0; margin: auto; }
+      canvas { display: block; position: absolute; inset: 0; margin: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       /* Shown until the script has arrived, as the script's own messages are. */
       #first-loading { position: fixed; inset: 0; margin: auto; height: 1.6em; text-align: center; font: 18px/1.6 system-ui, sans-serif; color: #d7e6ea; }
     </style>

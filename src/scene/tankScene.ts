@@ -6,6 +6,7 @@ import { createGlass } from '../decor/glass';
 import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
+import { createPelletMesh } from '../food/pelletMesh';
 import { createFishMesh } from '../fish/fishMesh';
 import { rosterOf, SPECIES, type SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
@@ -15,6 +16,7 @@ import type { Quality } from '../renderer/quality';
 import { createCrawlers } from '../sim/crawlers';
 import { sunNow, type DayClock, type LampSwitch } from '../sim/dayClock';
 import { sunAt, type SunState } from '../sim/dayCycle';
+import { createFood, foodBed } from '../sim/food';
 import { createFishSim } from '../sim/fishMotion';
 import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, pointsOfInterest, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
@@ -70,6 +72,8 @@ const SUN_ON_BILLBOARDS = 0.6;
 const SUN_SHAFTS_AT_FLOOR = 0.04;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
+/** Seed of how the food falls. */
+const FOOD_SEED = 17;
 /**
  * Seed of the snail's and the star's wandering, picked for a good first quarter of an hour: the snail starts high by
  * the window, is mostly in sight, and its first falls and its righting are seen.
@@ -94,6 +98,8 @@ export type Models = PropModels & CrawlerModels & {
 /** What goes on in a tank, apart from how it is drawn. */
 export type TankLife = {
   fish: ReturnType<typeof createFishSim>;
+  /** What there is for the fish to eat. */
+  food: ReturnType<typeof createFood>;
   crawlers: ReturnType<typeof createCrawlers>;
   stir: ReturnType<typeof createStir>;
   lean: ReturnType<typeof createLean>;
@@ -234,17 +240,20 @@ export function createTankScene(ctx: {
   const props = createProps(d, decor, propParts);
   contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
 
-  const life: TankLife = ctx.life ?? {
-    fish: createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED), pointsOfInterest()),
+  const createLife = (food = createFood(d, createRng(FOOD_SEED), foodBed(d, decor, reefRocks))): TankLife => ({
+    food,
+    fish: createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED), pointsOfInterest(), food),
     crawlers: createCrawlers(d, decor, reefSolids, createRng(CRAWLER_SEED), { startFalling: ctx.snailFalls }),
     stir: createStir(),
     lean: createLean(),
     stepped: 0,
     stepSeconds: 0,
     clicks: 0,
-  };
-  const { fish: fishSim, crawlers, stir, lean } = life;
+  });
+  const life = ctx.life ?? createLife();
+  const { food, fish: fishSim, crawlers, stir, lean } = life;
 
+  const pellets = createPelletMesh();
   const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
   // The volcano and the chest have no stone of their own.
@@ -253,16 +262,19 @@ export function createTankScene(ctx: {
   const under = new THREE.Vector3();
   /** The view ray through the pointer, which the water is stirred along and the fish see. */
   const sight: Sight = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 0 } };
+  /** The same for the last click, and the point it was on. */
+  const clicked: Sight = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 0 } };
+  const over = new THREE.Vector3();
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, plants.object, ...fishObjects, crawlerMesh.object, ...mirrors.objects]) {
+  for (const root of [contents, plants.object, ...fishObjects, crawlerMesh.object, pellets.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, plants.object, ...fishObjects, crawlerMesh.object, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, plants.object, ...fishObjects, crawlerMesh.object, pellets.object, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the ripples, and seen as shafts in the water.
   const caustics = createCaustics(ctx.renderer, ripples, keyLight, d, ctx.quality.caustics);
@@ -344,11 +356,18 @@ export function createTankScene(ctx: {
     step(dt, pointer, time) {
       // The window's shape is an input, as the pointer is; the stage keeps the camera's to it.
       const seen = pointer?.inside ? sightAt(d, time, camera.aspect, pointer.x, pointer.y, sight) : null;
+      if (pointer && pointer.clicks > life.clicks) {
+        // Onto the surface over the point clicked. By now a finger that has tapped is gone.
+        sightAt(d, time, camera.aspect, pointer.clickX, pointer.clickY, clicked);
+        stirPoint(d, clicked.origin, clicked.direction, over);
+        food.drop(over.x, over.z);
+      }
       life.clicks = pointer?.clicks ?? life.clicks;
       stir.step(dt, seen ? stirPoint(d, seen.origin, seen.direction, under) : null, life.clicks);
       lean.step(dt, stir.state, stir.previous);
       ripples.stir(stir.state);
       ripples.step(dt);
+      food.step(dt);
       fishSim.step(dt, seen, life.clicks);
       crawlers.step(dt);
       life.stepped++;
@@ -357,6 +376,7 @@ export function createTankScene(ctx: {
     update(alpha, time) {
       for (const school of fish) school.write(fishSim.fish, fishSim.previous, alpha);
       crawlerMesh.write(crawlers, alpha);
+      pellets.write(food, alpha);
       camera.position.x = cameraDriftX(time);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
@@ -396,6 +416,7 @@ export function createTankScene(ctx: {
       for (const material of materials) material.dispose();
       for (const school of fish) school.dispose();
       crawlerMesh.dispose();
+      pellets.dispose();
       plants.dispose();
       mirrors.dispose();
       shafts.dispose();

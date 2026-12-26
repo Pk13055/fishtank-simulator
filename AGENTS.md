@@ -8,7 +8,7 @@ Facts in this file were checked against three.js r188 source, the official migra
 
 ## 1. Scope
 
-- Desktop only: Chrome, Edge, Safari 26+, Firefox, with mouse and keyboard. Do not add touch controls, mobile quality tiers or mobile layout work unless asked.
+- Desktop only: Chrome, Edge, Safari 26+, Firefox, with mouse and keyboard, and tablets by touch: a tap feeds the fish, a dragged finger stirs the water. Phones are out of scope: do not add mobile quality tiers or mobile layout work unless asked.
 - One enclosed scene: a glass tank, water, substrate, plants, decor, fish, one key light, and a window behind the tank with the sun in it. The budget goes to water, light and fish, not to world size.
 - Visual target: physically based materials and lighting that read as a photograph of a real tank. Motion is calm: fish swim, plants sway, the surface ripples, light shafts drift. No cartoon shading, no exaggerated squash and stretch.
 - Performance target: at least 60 fps on `high`, with the render scale following the frame rate (section 11), and a stable 30 fps or better on recent integrated graphics at the low tier. Measured figures are in `docs/performance.md`.

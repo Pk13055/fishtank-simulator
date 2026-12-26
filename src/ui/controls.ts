@@ -380,6 +380,8 @@ export function createControls(
   document.addEventListener(
     'pointerdown',
     (event) => {
+      // A finger does not hover: its touch is all there is to wake the bubble.
+      wake();
       const target = event.target as Element;
       if (!isOpen || glass.contains(target)) return;
       if (target.tagName === 'CANVAS') event.stopPropagation();
