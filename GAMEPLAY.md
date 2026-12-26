@@ -1,6 +1,8 @@
 # GAMEPLAY.md
 
-What to build. `AGENTS.md` says how to render it. Read both before writing game code.
+A proposal for the game loop. `AGENTS.md` says how to render it.
+
+> **Status: setting not decided.** This was written before the 130 cm tank was built. It describes the original's open ocean. Until the owner chooses between playing these rules in the tank and in an open-ocean scene, **do not** replace, resize or remove the tank because of this file, and do not start on sections 8 or 11 to 13. Where this file and `AGENTS.md` disagree about the scene, `AGENTS.md` wins.
 
 ## 1. The rule
 

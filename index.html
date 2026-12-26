@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>FishTank Simulator</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #050708; }
+      /* main.ts sets the size; this centres the frame between the dark bars. */
+      canvas { display: block; position: absolute; inset: 0; margin: auto; }
+      /* Shown until the script has arrived, as the script's own messages are. */
+      #first-loading { position: fixed; inset: 0; margin: auto; height: 1.6em; text-align: center; font: 18px/1.6 system-ui, sans-serif; color: #d7e6ea; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <p id="first-loading">Loading the tank…</p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
