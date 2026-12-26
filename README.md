@@ -2,9 +2,11 @@
 
 **Live:** https://fishtank-simulator.vercel.app (updates with every push to `main`)
 
+[![The tank at sunset, in Ultra](docs/images/tank-ultra.jpg)](https://fishtank-simulator.vercel.app)
+
 A desktop browser game: one aquarium, rendered as close to a photograph as a browser allows, with calm, slightly stylised motion. Built on three.js's `WebGPURenderer` and TSL, with an automatic WebGL 2 fallback.
 
-**Status:** the first tank is done. A 130 cm tank with water, a rippling surface, caustics, light shafts, a window behind it with the sun crossing, a reef, plants, decor, seven kinds of fish, snails, a starfish and a mouse that stirs the water. **Next: the game loop.**
+**Status:** the first tank is done. A 130 cm tank with water, a rippling surface, caustics, light shafts, a window behind it with the sun crossing, a reef, plants, decor, seven kinds of fish, a snail, a starfish and a mouse that stirs the water. **Next: the game loop.**
 
 ## Running it
 
