@@ -12,6 +12,7 @@
     "test:long": "LONG=1 vitest run"
   },
   "dependencies": {
+    "@vercel/speed-insights": "^2.1.1",
     "three": "0.188.0"
   },
   "devDependencies": {
