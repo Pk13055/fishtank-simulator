@@ -1,4 +1,5 @@
 import type * as THREE from 'three/webgpu';
+import { injectSpeedInsights } from '@vercel/speed-insights';
 import { keepMasksOffColour } from './crawlers/crawlerMesh';
 import { loadFishModel } from './fish/fishModel';
 import { createLeafTextures } from './flora/leafTextures';
@@ -19,6 +20,9 @@ import { showCredit } from './ui/credit';
 import { createMessage } from './ui/message';
 import { createModeMemory, watchDeviceLoss } from './ui/modeMemory';
 import { demoPointer, trackPointer } from './ui/pointer';
+
+// Initialize Vercel Speed Insights
+injectSpeedInsights();
 
 const canvas = document.querySelector('canvas');
 if (!canvas) throw new Error('index.html has no canvas');
