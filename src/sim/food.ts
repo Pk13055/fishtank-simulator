@@ -51,7 +51,7 @@ const SINK_IN_VIEW = 0.03;
 /** Metres below the picture's top by which it has slowed, from as far above it. */
 const SLOWED_BY = 0.05;
 /** The fastest it drifts away from the others, and how far and fast it sways: m/s, metres, rad/s. */
-const DRIFT = 0.005;
+const DRIFT = 0.011;
 const SWAY = 0.006;
 const SWAY_RATE = 1.3;
 /** Metres kept off the glass. */

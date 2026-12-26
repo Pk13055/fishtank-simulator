@@ -4,8 +4,10 @@
 import { createCursor, type Sight } from './cursor';
 import { clamp } from './fishMath';
 import { createReactions, type CursorManner } from './fishCursor';
+import { createFeeding, type FeedingManner } from './fishFeeding';
 import { createDrives, createIntent, type Intent } from './fishDrives';
 import { createWater, HARD_GAP, MAX_PITCH } from './fishSteering';
+import type { Food } from './food';
 import type { Placement } from './layout';
 import type { TankDims } from './tank';
 
@@ -59,6 +61,8 @@ export type FishSpec = {
   linger?: readonly [number, number];
   /** How it takes the cursor; a fish with none takes no notice. */
   cursor?: CursorManner;
+  /** How it takes food; a fish with none takes no notice. */
+  feeding?: FeedingManner;
 };
 
 /** Something a visiting fish may come to look at. */
@@ -123,9 +127,14 @@ export function createFishSim(
   obstacles: Placement[],
   rng: () => number,
   interests: readonly Interest[] = [],
+  /** What there is to eat: the caller steps it, before the fish. */
+  food?: Food,
 ): {
   fish: FishState[];
   previous: FishState[];
+  /** By fish: pellets eaten so far, and the place in the food's pool of the one it is after, or -1. */
+  eaten: Int32Array;
+  claims: Int16Array;
   /** One step, with the view ray through the pointer (null or none for no cursor) and the clicks so far. */
   step(dt: number, sight?: Sight | null, clicks?: number): void;
 } {
@@ -135,7 +144,9 @@ export function createFishSim(
   const scales = specs.map((spec) => (spec.sizeSpread ? 1 + between(-spec.sizeSpread, spec.sizeSpread) : 1));
   const water = createWater(specs, scales, d, obstacles, fish);
   const cursor = createCursor(d);
-  const reactions = createReactions(specs, water, fish, cursor);
+  const busy = new Uint8Array(specs.length);
+  const reactions = createReactions(specs, water, fish, cursor, busy);
+  const feeding = food ? createFeeding(specs, water, fish, food, reactions, busy) : null;
   const drives = createDrives(specs, water, fish, intents, interests, rng, reactions);
   const { wish, groups } = drives;
   const { aim } = water;
@@ -396,15 +407,18 @@ export function createFishSim(
   return {
     fish,
     previous,
+    eaten: feeding?.eaten ?? new Int32Array(specs.length),
+    claims: feeding?.claims ?? new Int16Array(specs.length).fill(-1),
     step(dt, sight = null, clicks = 0) {
       for (let k = 0; k < fish.length; k++) copyState(fish[k]!, previous[k]!);
       cursor.step(dt, sight, clicks);
       for (let k = 0; k < fish.length; k++) reactions.notice(k, dt);
       drives.advance(dt);
+      feeding?.advance(dt);
       for (let k = 0; k < fish.length; k++) {
         water.survey(k);
         drives.drive(k, dt);
-        reactions.react(k, dt, wish);
+        if (!feeding?.feed(k, dt, wish)) reactions.react(k, dt, wish);
         move(k, dt);
       }
     },

@@ -11,8 +11,7 @@ import type { Vec3 } from './tank';
 /**
  * How a species takes the cursor. `curious` comes to it and stays a respectful way off; `yield` keeps its calm and
  * bends its path to leave room; `wary` turns away early, unhurried; `dodge` bursts away from it; `hide` slips
- * behind the reef and peeks out later; `watch` does not move, and turns to face it, spreading its fins at a swipe
- * or a tap.
+ * behind the reef and peeks out later; `watch` does not move, and turns to face it, spreading its fins at a swipe.
  */
 export type CursorManner = {
   manner: 'curious' | 'yield' | 'wary' | 'dodge' | 'hide' | 'watch';
@@ -20,7 +19,7 @@ export type CursorManner = {
   keep: number;
   /** Metres from the line within which it takes any notice. */
   notice: number;
-  /** m/s of its dash when a swipe or a tap startles it; 0 for a fish that never dashes. */
+  /** m/s of its dash when a swipe startles it; 0 for a fish that never dashes. */
   startled: number;
 };
 
@@ -28,9 +27,8 @@ export type CursorManner = {
 const SWIPE = 0.6;
 const CALM = 0.12;
 const UNEASY = 0.35;
-/** Metres from the line within which a swipe, and a tap on the glass, startle. */
+/** Metres from the line within which a swipe startles. */
 const SWIPE_RANGE = 0.2;
-const TAP_RANGE = 0.32;
 /** Seconds for a fright to pass. */
 const FRIGHT_SECONDS = 1.7;
 /** Seconds for interest in the cursor to rise or fall. */
@@ -71,6 +69,8 @@ export function createReactions(
     nearest(x: number, y: number, z: number, target: Vec3): number;
     atDepth(z: number, target: Vec3): void;
   },
+  /** 1 for each fish that is feeding, which outweighs the cursor but not a fright. */
+  busy: ArrayLike<number> = new Uint8Array(specs.length),
 ) {
   const count = specs.length;
   /** 0 to 1: how much fish `k` is taken up with the cursor, for better or worse. */
@@ -111,9 +111,9 @@ export function createReactions(
     seen[k] = state.present ? seen[k]! + dt : 0;
 
     if ((manner.startled > 0 || manner.manner === 'watch') && wait[k]! < 0 && fright[k]! < 0.3) {
-      if ((state.speed > SWIPE && distance < SWIPE_RANGE) || (state.tapped && distance < TAP_RANGE)) startle(k);
+      if (state.speed > SWIPE && distance < SWIPE_RANGE) startle(k);
       // A dodger does not wait to be swiped at.
-      else if (manner.manner === 'dodge' && armed[k] && engaged[k]! > ENGAGED && distance < manner.keep * 1.1) {
+      else if (manner.manner === 'dodge' && !busy[k] && armed[k] && engaged[k]! > ENGAGED && distance < manner.keep * 1.1) {
         armed[k] = 0;
         startle(k);
       }
@@ -406,6 +406,12 @@ export function createReactions(
     distanceFrom: (x: number, y: number, z: number) => cursor.nearest(x, y, z, point),
     notice,
     react,
+    /** Whether fish `k` is in a fright it dashes from. */
+    frightened: (k: number) => fright[k]! > 0 && (specs[k]!.cursor?.startled ?? 0) > 0,
+    /** Brings a hiding fish out for good. */
+    comeOut(k: number): void {
+      hiding[k] = 0;
+    },
     /** 0 to 1: how far fish `k` spreads its fins at a fright it stands its ground through. */
     flare: (k: number) => (specs[k]!.cursor?.manner === 'watch' ? fright[k]! : 0),
   };

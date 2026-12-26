@@ -91,25 +91,25 @@ test('the lionfish keeps its long spines and fans out of the glass, the gravel a
   expect(ornament).toBeGreaterThan(-ripple * length * 0.25);
 }, 180_000);
 
-test('a tap beside the lionfish makes it flare its fins for a moment, and nothing more', () => {
+test('a swipe past the lionfish makes it flare its fins for a moment, and nothing more', () => {
   const [k] = of('lionfish');
-  const tapped = make(1), watched = make(1);
-  run(tapped, 20, away);
+  const swiped = make(1), watched = make(1);
+  run(swiped, 20, away);
   run(watched, 20, away);
-  // The cursor comes to rest by it in both, and in one it taps the glass.
-  const { x, y } = onScreen(tapped.fish[k!]!);
+  // The cursor comes to rest by it in both, and in one it is swiped across.
+  const { x, y } = onScreen(swiped.fish[k!]!);
   const sight = () => sightThrough(x, y);
-  run(tapped, 0.5, sight);
+  run(swiped, 0.5, sight);
   run(watched, 0.5, sight);
   let flared = 0, apart = 0;
-  run(tapped, 1.5, sight, () => (flared = Math.max(flared, tapped.fish[k!]!.brake)), 1);
+  run(swiped, 1.5, (t) => sightThrough(x + (t < 0.4 ? 0.3 * Math.sin((t / 0.4) * 2 * Math.PI) : 0), y), () => (flared = Math.max(flared, swiped.fish[k!]!.brake)));
   run(watched, 1.5, sight);
-  const a = tapped.fish[k!]!, b = watched.fish[k!]!;
+  const a = swiped.fish[k!]!, b = watched.fish[k!]!;
   apart = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   expect(flared).toBeGreaterThan(0.6);
   expect(b.brake).toBeLessThan(0.2);
   expect(apart).toBeLessThan(0.003);
   // It settles again.
-  run(tapped, 4, away);
+  run(swiped, 4, away);
   expect(a.brake).toBeLessThan(0.1);
 });
