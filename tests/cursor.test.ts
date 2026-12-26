@@ -164,29 +164,14 @@ test('a fast swipe scatters the shoal, which regroups and comes back', () => {
   expect(figures.regrouped).toBeLessThan(1.3 * figures.calm);
 });
 
-test('a tap on the glass startles those nearby, not all at once, and then the curious come to look', () => {
-  const figures = { apart: 0, came: 0 };
-  for (const seed of SEEDS) {
-    const sim = make(seed);
-    run(sim, 20, away);
-    const { x, y } = (() => {
-      const c = middle(sim, 'cardinalfish');
-      return { x: (c.x * camera.z) / (camera.z - c.z), y: camera.y + ((c.y - camera.y) * camera.z) / (camera.z - c.z) };
-    })();
-    const began = new Map<number, number>();
-    run(sim, 0.7, () => sight(x, y), (t) => {
-      for (const k of of('cardinalfish')) {
-        if (!began.has(k) && sim.fish[k]!.speed > 2 * SPECIES.cardinalfish.spec.cruise) began.set(k, t);
-      }
-    }, 1);
-    expect(began.size).toBeGreaterThan(3);
-    figures.apart += (Math.max(...began.values()) - Math.min(...began.values())) / SEEDS.length;
-    run(sim, 12, () => sight(x, y), undefined, 1);
-    figures.came += shoalOff(sim, x, y) / SEEDS.length;
-  }
-  report('tap', figures);
-  expect(figures.apart).toBeGreaterThan(0.08);
-  expect(figures.came).toBeLessThan(0.15);
+test('a click startles nobody: it drops food', () => {
+  const sim = make(1), quiet = make(1);
+  for (const one of [sim, quiet]) run(one, 20, away);
+  const c = middle(sim, 'cardinalfish');
+  const x = (c.x * camera.z) / (camera.z - c.z), y = camera.y + ((c.y - camera.y) * camera.z) / (camera.z - c.z);
+  run(sim, 3, () => sight(x, y), undefined, 1);
+  run(quiet, 3, () => sight(x, y));
+  expect(sim.fish).toEqual(quiet.fish);
 });
 
 test('a trembling cursor sets nobody jittering or starting', () => {
