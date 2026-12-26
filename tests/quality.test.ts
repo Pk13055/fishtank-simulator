@@ -2,9 +2,9 @@ import { expect, test } from 'vitest';
 import { getQuality, pickTier } from '../src/renderer/quality';
 
 test('tiers follow AGENTS.md section 11', () => {
-  expect(getQuality('high')).toMatchObject({ sceneScale: 1, shadowMap: 2048, ripple: 256, shaftSteps: 16, aoScale: 0.5, sideMirrors: true });
-  expect(getQuality('low')).toMatchObject({ sceneScale: 0.67, taau: true, shadowMap: 1024, ripple: 128, shaftSteps: 0, aoScale: 0, sideMirrors: false });
-  expect(getQuality('ultra')).toMatchObject({ shadowMap: 4096, ripple: 512, shaftSteps: 32, aoScale: 1 });
+  expect(getQuality('high')).toMatchObject({ sceneScale: { min: 0.5, start: 1, max: 1 }, shadowMap: 2048, ripple: 256, shaftSteps: 16, aoScale: 0.5, sideMirrors: true });
+  expect(getQuality('low')).toMatchObject({ sceneScale: { min: 0.5, start: 0.67, max: 0.67 }, shadowMap: 1024, ripple: 128, shaftSteps: 0, aoScale: 0, sideMirrors: false });
+  expect(getQuality('ultra')).toMatchObject({ shadowMap: 4096, ripple: 256, shaftSteps: 16, aoScale: 1 });
 });
 
 test('low draws no shafts, ambient occlusion or bloom', () => {

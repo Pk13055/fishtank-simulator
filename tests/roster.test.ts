@@ -13,6 +13,8 @@ test('the roster lists every fish of the table, species by species', () => {
   ]);
 });
 
-test('the shipped tank has one angelfish and one coralfish', () => {
-  expect(rosterOf(SPECIES).specs).toEqual([SPECIES.angelfish.spec, SPECIES.coralfish.spec]);
+test('the tank has every species, each in its number', () => {
+  const { specs, schools } = rosterOf(SPECIES);
+  const counted = schools.map(({ name, first }, i) => [name, (schools[i + 1]?.first ?? specs.length) - first]);
+  expect(Object.fromEntries(counted)).toEqual({ angelfish: 1, coralfish: 1, cardinalfish: 10, fusilier: 2, puffer: 1, wrasse: 1, lionfish: 1 });
 });

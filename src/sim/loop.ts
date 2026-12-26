@@ -1,5 +1,6 @@
-const STEP_SECONDS = 1 / 60;
-/** Longer gaps (a hidden tab, a stall) are cut to this, so the simulation does not fast-forward. */
+/** Seconds of one step of the simulation. */
+export const STEP_SECONDS = 1 / 60;
+/** Longer gaps (a hidden tab, a stall) are cut to this, so the simulation does not fast-forward. A negative one is none. */
 const MAX_ELAPSED_SECONDS = 0.1;
 /** Absorbs rounding error, so that frames adding up to exactly one step run it. */
 const EPSILON_SECONDS = 1e-9;
@@ -13,7 +14,7 @@ export function createLoop(step: (dt: number) => void): { advance(elapsed: numbe
   let steps = 0;
   return {
     advance(elapsed) {
-      pending += Math.min(elapsed, MAX_ELAPSED_SECONDS);
+      pending += Math.max(0, Math.min(elapsed, MAX_ELAPSED_SECONDS));
       while (pending >= STEP_SECONDS - EPSILON_SECONDS) {
         pending -= STEP_SECONDS;
         steps++;

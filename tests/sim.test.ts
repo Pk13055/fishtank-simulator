@@ -2,37 +2,44 @@ import { describe, expect, test } from 'vitest';
 import { createLoop } from '../src/sim/loop';
 import { createRng } from '../src/sim/rng';
 import { DEFAULT_SETTINGS, parseSettings } from '../src/sim/settings';
-import { cameraFrame, tankDims, waterPath } from '../src/sim/tank';
+import { cameraFrame, TANK, waterPath } from '../src/sim/tank';
 
 describe('settings', () => {
   test('bad URL values never break settings', () => {
-    expect(parseSettings(new URLSearchParams('clarity=abc&lamp=&size=500'))).toEqual({ size: 130, clarity: 0.75, lamp: 0.7 });
-    expect(parseSettings(new URLSearchParams('clarity=7&lamp=-2&size=60'))).toEqual({ size: 60, clarity: 1, lamp: 0 });
+    expect(parseSettings(new URLSearchParams('clarity=abc&lamp='))).toEqual({ clarity: 0.75, lamp: 0.7 });
+    expect(parseSettings(new URLSearchParams('clarity=7&lamp=-2'))).toEqual({ clarity: 1, lamp: 0 });
+  });
+
+  test('a blank value is no value, not 0', () => {
+    expect(parseSettings(new URLSearchParams('clarity=%20&lamp=+%09'))).toEqual(DEFAULT_SETTINGS);
+  });
+
+  test('a link from when there were sizes still works', () => {
+    expect(parseSettings(new URLSearchParams('size=60'))).toEqual(DEFAULT_SETTINGS);
   });
 
   test('no URL values give the defaults', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ size: 130, clarity: 0.75, lamp: 0.7 });
+    expect(DEFAULT_SETTINGS).toEqual({ clarity: 0.75, lamp: 0.7 });
     expect(parseSettings(new URLSearchParams())).toEqual(DEFAULT_SETTINGS);
   });
 });
 
 describe('tank', () => {
-  test('130 cm tank', () => expect(tankDims(130)).toMatchObject({ width: 1.3, framedHeight: 0.74, depth: 0.7 }));
+  test('the tank is 130 cm wide', () => expect(TANK).toMatchObject({ width: 1.3, framedHeight: 0.74, depth: 0.7 }));
 
-  test('60 and 95 cm tanks', () => {
-    expect(tankDims(60)).toMatchObject({ width: 0.6, framedHeight: 0.35, depth: 0.32 });
-    expect(tankDims(95)).toMatchObject({ width: 0.95, framedHeight: 0.545, depth: 0.51 });
+  test('the shared dimensions are not to be written to', () => {
+    // @ts-expect-error `TANK` is read-only.
+    const write = () => (TANK.width = 0);
+    expect(write).toBeTypeOf('function');
   });
 
   test('the water is deeper than the height the picture is framed for', () => {
-    for (const size of [60, 95, 130] as const) {
-      const d = tankDims(size);
-      expect(d.waterHeight).toBeCloseTo(1.57 * d.framedHeight);
-    }
+    const d = TANK;
+    expect(d.waterHeight).toBeCloseTo(1.57 * d.framedHeight);
   });
 
   test('camera frames the tank from in front of the pane', () => {
-    const frame = cameraFrame(tankDims(130));
+    const frame = cameraFrame(TANK);
     expect(frame.fovDeg).toBe(37);
     expect(frame.y).toBeCloseTo(0.4181);
     expect(frame.targetY).toBeCloseTo(0.4033);
@@ -56,6 +63,19 @@ describe('loop', () => {
   test('a long pause does not fast-forward', () => {
     let n = 0; const loop = createLoop(() => { n++; });
     loop.advance(300); expect(n).toBeLessThanOrEqual(6);
+  });
+
+  test('a clock that runs backwards counts as no time', () => {
+    let n = 0; const loop = createLoop(() => { n++; });
+    expect(loop.advance(-5)).toBe(0);
+    loop.advance(1 / 60);
+    expect(n).toBe(1);
+  });
+
+  test('a second of 144 Hz frames makes 60 steps', () => {
+    let n = 0; const loop = createLoop(() => { n++; });
+    for (let i = 0; i < 144; i++) loop.advance(1 / 144);
+    expect(n).toBe(60);
   });
 
   test('two 1/120 s frames make one step', () => {

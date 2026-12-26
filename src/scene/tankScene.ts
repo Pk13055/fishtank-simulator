@@ -1,25 +1,28 @@
 import { color, mix, positionLocal, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
+import { createCrawlerMesh, type CrawlerModels } from '../crawlers/crawlerMesh';
 import { createAirStones } from '../decor/airStone';
 import { createGlass } from '../decor/glass';
 import { createReef } from '../decor/reef';
 import { createGravel, readGravelModel } from '../decor/gravel';
 import { createProps, readPropModels, type PropModels } from '../decor/props';
 import { createFishMesh } from '../fish/fishMesh';
-import { rosterOf, SPECIES } from '../fish/species';
-import type { SpeciesName } from '../fish/species';
+import { rosterOf, SPECIES, type SpeciesName } from '../fish/species';
 import type { LeafTextures } from '../flora/leafTextures';
 import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
+import { createCrawlers } from '../sim/crawlers';
 import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
-import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, reefObstacles } from '../sim/layout';
+import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, pointsOfInterest, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
+import type { Sight } from '../sim/cursor';
 import { createRng } from '../sim/rng';
+import { sightAt } from '../sim/sight';
 import type { Settings } from '../sim/settings';
 import { createStir, stirPoint } from '../sim/stir';
-import { cameraDriftX, cameraFrame, tankDims, type TankDims } from '../sim/tank';
+import { cameraDriftX, cameraFrame, TANK, type TankDims } from '../sim/tank';
 import { beamSpans, windowOnPane } from '../sim/windowGeometry';
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Pointer } from '../ui/pointer';
@@ -66,6 +69,11 @@ const SUN_ON_BILLBOARDS = 0.6;
 const SUN_SHAFTS_AT_FLOOR = 0.04;
 /** Seed of the fish's wandering. */
 const FISH_SEED = 1;
+/**
+ * Seed of the snail's and the star's wandering, picked for a good first quarter of an hour: the snail starts high by
+ * the window, is mostly in sight, and its first falls and its righting are seen.
+ */
+const CRAWLER_SEED = 5;
 
 /**
  * The loaded models, by name: loaded once, and every tank is built from them.
@@ -75,14 +83,28 @@ const FISH_SEED = 1;
  * tank may share a geometry or a material with a loaded model: it takes a copy (attributes and index too), and
  * only the textures are shared.
  */
-export type Models = PropModels & {
+export type Models = PropModels & CrawlerModels & {
   fish: Record<SpeciesName, THREE.Group>;
   reef: THREE.Group;
   leaves: LeafTextures;
   gravel: THREE.Group;
 };
 
+/** What goes on in a tank, apart from how it is drawn. */
+export type TankLife = {
+  fish: ReturnType<typeof createFishSim>;
+  crawlers: ReturnType<typeof createCrawlers>;
+  stir: ReturnType<typeof createStir>;
+  lean: ReturnType<typeof createLean>;
+  /** Steps simulated, and the clicks the pointer had counted. */
+  stepped: number;
+  stepSeconds: number;
+  clicks: number;
+};
+
 export type TankScene = {
+  /** For a tank that takes this one's place. */
+  life: TankLife;
   /** Inside size of the water, metres. */
   dims: TankDims;
   scene: THREE.Scene;
@@ -92,11 +114,14 @@ export type TankScene = {
   mirrors: readonly THREE.Object3D[];
   /** The light shafts, which a pass of their own draws, or null at a tier without them. */
   shafts: Shafts | null;
-  /** Advances the simulation by one fixed step, with the pointer as it is now, or null for none. */
-  step(dt: number, pointer: Pointer | null): void;
+  /**
+   * Advances the simulation by one fixed step, to `time` seconds of the game, with the pointer as it is now, or null
+   * for none. The pointer is seen from where the camera is at `time`, whatever has been drawn.
+   */
+  step(dt: number, pointer: Pointer | null, time: number): void;
   /** Poses the frame: `alpha` is the fraction of a step since the last one, `time` the seconds to draw. */
   update(alpha: number, time: number): void;
-  /** Applies clarity and lamp strength. The size is fixed: a new size needs a new tank scene. */
+  /** Applies clarity and lamp strength. */
   applySettings(s: Settings): void;
   /** Holds the sun at `seconds` after sunrise, or with null lets the day run; see `parseSunPin`. */
   setSunPin(seconds: number | null): void;
@@ -124,17 +149,21 @@ function createEnvironment(renderer: THREE.WebGPURenderer): THREE.RenderTarget {
   return target;
 }
 
-/** One tank of the given size: camera, lamp, water and contents. The renderer must be initialised. */
+/** The tank: camera, lamp, water and contents. The renderer must be initialised. */
 export function createTankScene(ctx: {
   renderer: THREE.WebGPURenderer;
   quality: Quality;
   settings: Settings;
   /** Seconds after sunrise to hold the sun at, or null to let the day run with the simulation. */
   sunPin: number | null;
+  /** Whether the snail loses its grip at once (`?snail=fall`). */
+  snailFalls: boolean;
   /** The caller's, as `Models` says. */
   models: Models;
+  /** The life of another tank scene, to carry on with: the fish, the snail and the star, and the stir. */
+  life?: TankLife;
 }): TankScene {
-  const d = tankDims(ctx.settings.size);
+  const d = TANK;
   const frame = cameraFrame(d);
 
   const scene = new THREE.Scene();
@@ -169,19 +198,20 @@ export function createTankScene(ctx: {
   const gravelParts = readGravelModel(ctx.models.gravel);
   const propParts = readPropModels(ctx.models);
 
-  const leanNodes = createLeanNodes(d);
+  const leanNodes = createLeanNodes();
   const sway = createSway(d, leanNodes);
-  const decor = layoutDecor(ctx.settings.size);
-  const reefPieces = layoutReef(ctx.settings.size);
-  const reefRocks = layoutRocks(ctx.settings.size);
+  const decor = layoutDecor();
+  const reefPieces = layoutReef();
+  const reefRocks = layoutRocks();
   const reef = createReef(ctx.models, reefPieces, d, {
     water: waterTint,
     sway,
     rocks: reefRocks,
     ruins: decor.filter((p) => p.id === 'ruin'),
-    patches: layoutRubble(ctx.settings.size),
+    patches: layoutRubble(),
   });
-  const obstacles = [...fishObstacles(decor), ...reefObstacles(reefPieces, reefRocks, d)];
+  const reefSolids = reefObstacles(reefPieces, reefRocks, d);
+  const obstacles = [...fishObstacles(decor), ...reefSolids];
 
   const environment = createEnvironment(ctx.renderer);
   scene.environment = environment.texture;
@@ -189,45 +219,52 @@ export function createTankScene(ctx: {
   // What no mesh covers adds nothing to the shafts.
   scene.background = new THREE.Color(0);
 
-  const sources = bubbleSources(ctx.settings.size);
-  const ripples = createRipples(ctx.renderer, d, ctx.quality.ripple, sources);
+  const sources = bubbleSources();
+  // As old as the bubbles of the life it carries on, so that it rings where and when they surface.
+  const ripples = createRipples(
+    ctx.renderer, d, ctx.quality.ripple, sources, ctx.life ? ctx.life.stepped * ctx.life.stepSeconds : 0,
+  );
   const mirrors = createMirrors(d, camera, ctx.quality);
-  const backWindow = createBackWindow(d, waterTint);
+  const backWindow = createBackWindow(ctx.renderer, d, waterTint);
   const glass = createGlass(d, waterTint, backWindow.materials, ctx.quality.sideMirrors);
-  const stir = createStir(d);
-  const lean = createLean();
   const contents = new THREE.Group();
+  const crawlerMesh = createCrawlerMesh(ctx.models, d, waterTint);
   const plants = createPlants(decor, d, ctx.models.leaves, waterTint, sway);
   const props = createProps(d, decor, propParts);
   contents.add(glass, createGravel(d, decor, gravelParts, ctx.quality.pebbles), props.object, reef.object, keyLight);
 
-  const fishSim = createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED));
+  const life: TankLife = ctx.life ?? {
+    fish: createFishSim(roster.specs, d, obstacles, createRng(FISH_SEED), pointsOfInterest()),
+    crawlers: createCrawlers(d, decor, reefSolids, createRng(CRAWLER_SEED), { startFalling: ctx.snailFalls }),
+    stir: createStir(),
+    lean: createLean(),
+    stepped: 0,
+    stepSeconds: 0,
+    clicks: 0,
+  };
+  const { fish: fishSim, crawlers, stir, lean } = life;
 
   const bubbles = createBubbles(d, sources, leanNodes, props.lavaGlow);
   const specks = createSpecks(d, sources, leanNodes);
   // The volcano and the chest have no stone of their own.
   contents.add(createAirStones(d, decor, sources.filter((source) => source.rhythm === 'lazy')));
   // Scratch for finding the point under the pointer.
-  const ray = new THREE.Vector3();
   const under = new THREE.Vector3();
-  const stirTarget = (pointer: Pointer) => {
-    camera.updateMatrixWorld();
-    ray.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position);
-    return stirPoint(d, camera.position, ray, under);
-  };
+  /** The view ray through the pointer, which the water is stirred along and the fish see. */
+  const sight: Sight = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 0 } };
   // The time of the last frame drawn, for the motion of the plants since then.
   let drawnTime: number | undefined;
 
-  for (const root of [contents, plants.object, ...fishObjects, ...mirrors.objects]) {
+  for (const root of [contents, plants.object, ...fishObjects, crawlerMesh.object, ...mirrors.objects]) {
     root.traverse((object) => {
       object.updateMatrix();
       object.matrixAutoUpdate = false;
     });
   }
-  scene.add(contents, plants.object, ...fishObjects, bubbles.object, specks.object, ...mirrors.objects);
+  scene.add(contents, plants.object, ...fishObjects, crawlerMesh.object, bubbles.object, specks.object, ...mirrors.objects);
 
   // The lamp's light: patterned by the ripples, and seen as shafts in the water.
-  const caustics = createCaustics(ctx.renderer, ripples, keyLight, d);
+  const caustics = createCaustics(ctx.renderer, ripples, keyLight, d, ctx.quality.caustics);
   keyLight.map = caustics.texture;
   keyLight.layers.enable(LAYER_SHAFTS);
   // The sun is aimed anew each frame, so it stays out of the static objects above.
@@ -255,10 +292,8 @@ export function createTankScene(ctx: {
   let settings = ctx.settings;
 
   let sunPin = ctx.sunPin;
-  // The bubbles are drawn at the tank's own age, not at the game's time: the ripples, which start with the tank,
-  // ring where and when they surface.
-  let stepped = 0;
-  let stepSeconds = 0;
+  // The bubbles are drawn at the tank's own age (`life.stepped`), not at the game's time: the ripples, which are
+  // stepped with it, ring where and when they surface.
 
   // Everything that follows the time of day.
   const sunState: SunState = { azimuth: 0, elevation: 0, strength: 0, warmth: 0, daylight: 0 };
@@ -267,7 +302,7 @@ export function createTankScene(ctx: {
     const lampShare = THREE.MathUtils.lerp(LAMP_SHARE_UNLIT, LAMP_SHARE_SUNLIT, sunState.strength);
     const fillGain = THREE.MathUtils.lerp(1, SUNLIT_FILL_GAIN, sunState.strength);
     const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
-    // Inverse-square falloff, so every tank size gets the same light on its floor.
+    // Inverse-square falloff: undone here, so that the figures are the light that arrives on the floor.
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
     lampGain.copy(UNLIT_SHAFTS).lerp(FULL_SHAFTS, sunState.strength).multiplyScalar(lampShaftGain(d, lampHeight, settings.lamp));
     scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
@@ -286,23 +321,29 @@ export function createTankScene(ctx: {
   };
 
   const tank: TankScene = {
+    life,
     dims: d,
     scene,
     camera,
     keyLight,
     mirrors: mirrors.objects,
     shafts: ctx.quality.shaftSteps > 0 ? shafts : null,
-    step(dt, pointer) {
-      stir.step(dt, pointer?.inside ? stirTarget(pointer) : null, pointer?.clicks ?? stir.state.tap);
+    step(dt, pointer, time) {
+      // The window's shape is an input, as the pointer is; the stage keeps the camera's to it.
+      const seen = pointer?.inside ? sightAt(d, time, camera.aspect, pointer.x, pointer.y, sight) : null;
+      life.clicks = pointer?.clicks ?? life.clicks;
+      stir.step(dt, seen ? stirPoint(d, seen.origin, seen.direction, under) : null, life.clicks);
       lean.step(dt, stir.state, stir.previous);
       ripples.stir(stir.state);
       ripples.step(dt);
-      fishSim.step(dt);
-      stepped++;
-      stepSeconds = dt;
+      fishSim.step(dt, seen, life.clicks);
+      crawlers.step(dt);
+      life.stepped++;
+      life.stepSeconds = dt;
     },
     update(alpha, time) {
       for (const school of fish) school.write(fishSim.fish, fishSim.previous, alpha);
+      crawlerMesh.write(crawlers, alpha);
       camera.position.x = cameraDriftX(time);
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
@@ -310,7 +351,7 @@ export function createTankScene(ctx: {
       caustics.update(settings, time);
       props.update(time);
       shafts.update(time);
-      const age = (stepped + alpha) * stepSeconds;
+      const age = (life.stepped + alpha) * life.stepSeconds;
       bubbles.update(age);
       specks.update(age);
       sway.update(time, drawnTime ?? time);
@@ -342,6 +383,7 @@ export function createTankScene(ctx: {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const school of fish) school.dispose();
+      crawlerMesh.dispose();
       plants.dispose();
       mirrors.dispose();
       shafts.dispose();

@@ -6,7 +6,7 @@ Status: approved by the owner on 2026-12-24.
 
 ## Intent
 
-A browser fish tank whose visual effect is the whole point. It is inspired by an early-2000s tank-keeping game the owner remembers but can't name (Fish Tycoon, 2004, is the closest match found). Later it gains a light upgrade loop like mobile shop simulators: buy different fish, and upgrade the tank's size, filter and so on. Realistic game mechanics are not the aim.
+A browser fish tank whose visual effect is the whole point. It is inspired by an early-2000s tank-keeping game the owner remembers but can't name (Fish Tycoon, 2004, is the closest match found). Later it gains a light upgrade loop like mobile shop simulators: buy different fish, and upgrade the filter and so on. Realistic game mechanics are not the aim.
 
 This first piece is the tank, the water and its light, and two fish. It proves the look before any game is built on it.
 
@@ -15,7 +15,7 @@ This first piece is the tank, the water and its light, and two fish. It proves t
 - One moving scene that reads as a photograph of a real decorated tank, seen from inside the water.
 - Lighting and mood that match or beat the mock the owner approved ("the lighting and everything looks amazing").
 - Models and surfaces clearly better than the mock's, which the owner called "too low poly and quality". This is the main quality bar.
-- Tank size, water clarity and lamp strength are live settings, so later upgrades have something visible to change.
+- Water clarity and lamp strength are live settings, so later upgrades have something visible to change.
 
 ## Non-goals
 
@@ -37,16 +37,16 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 - Call: vertical field of view 37°. The camera sits back from the front pane so the pane fills a 16:9 frame (the composed picture), cropping just above the gravel's cut front edge. Nothing in front of the pane is drawn or tinted. Drift is a slow sideways movement of about 1 cm.
 - Decided (owner): the picture fills the window at normal screen shapes. 16:9 is the composed picture. Wider, up to 2.4:1, keeps the width and the floor and trims open water (and a little of the window) at the top. Narrower shows more water above, and from 3:2 to 5:4 also trims the sides a little. The camera never tilts or moves for it (an off-axis projection anchored at the floor). Beyond 2.4:1 and 5:4 there are dark bars. Fish keep inside what every shape shows.
 
-**Tank (decided: 130 cm):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. The size setting also offers 60 cm (0.60 x 0.35 x 0.32) and 95 cm (0.95 x 0.545 x 0.51). A size change rebuilds the layout behind a short fade. Decor positions are fractions of the tank; the ruin and extra plants appear only from 95 cm up.
+**Tank (decided: 130 cm, the only size):** Call: inside water volume 1.30 m wide, 0.74 m high, 0.70 m deep. Decor positions are fractions of the tank.
 
 **Glass (call):** the front pane is not drawn. Side and back panes show dark silicone corner seams. At shallow angles the panes mirror the tank interior, as real glass does from inside. The back pane is clear and looks onto a window (below), which replaces the plain blue backing first chosen in the mock.
 
-**Water surface:** above the picture and not drawn. The water is deeper than the height the view is composed for. The surface still ripples in the simulation, which moves the light below it; bubbles rise out of the frame and disturb it where they burst. Interaction with fish or food is out of scope.
+**Water surface:** above the picture and not drawn. The water is deeper than the height the view is composed for. The surface still ripples in the simulation, which moves the light below it; bubbles rise out of the frame and disturb it where they burst. Feeding is out of scope.
 
 **Water body:** colour deepens with distance, more strongly than in real life (call, for depth). Clear water is blue-green; poor clarity shifts it to green haze, softens the light patterns and adds drifting specks.
 
-**Bubblers (decided, added while building):** air stones on the floor send bubbles up through the water, so it has texture and motion through its whole depth.
-- Call: two at 130 and 95 cm, one at 60 cm, set towards the back so the columns stand behind the decor and fish. Gentle, not a jacuzzi.
+**Bubblers (decided, added while building):** bubbles rise through the water, so it has texture and motion through its whole depth.
+- Decided: the main column comes out of the volcano's crater (the owner moved it there). A quieter one rises from an air stone at the back right, and the chest lets out a few. Gentle, not a jacuzzi.
 - Decided: large and small bubbles together, with an irregular, gurgling flow that differs from stone to stone; slightly cartoonish in shape and rhythm, not a fine steady stream. Call: 2 to 16 mm, big ones flattened and wobbling, still lit like real glassy air. They leave the top of the picture and churn the surface softly where they break, which also livens the light patterns below. Drifting specks near a column are carried upward.
 
 **Light:** one lamp above the tank. It produces moving light patterns on gravel, decor and fish, soft shadows and soft shafts.
@@ -54,7 +54,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 **Water reacts to the mouse (decided, added while building):** moving the cursor stirs the tank, to show off the water and light.
 - Call: the cursor acts like a fingertip in the water. The water above ripples, so light patterns and shafts respond wherever it moves. Nearby bubbles, specks and plants are nudged along and settle again.
 - Call: strength follows cursor speed. A still cursor does nothing, and a click gives one round drop. Gentle by default, and it dies away within a few seconds.
-- Fish reacting to the cursor is out of scope for now.
+- The fish notice the cursor too: see "The cursor" in the life in the tank design.
 
 **Window and sun (decided, added while building):** a window on the wall behind the tank, with the sun crossing it.
 - The window is bright and out of focus, seen through the back glass and the water, with a slight glassy distortion and shimmer. Around it is only a blurred, darker wall. No other room detail.
@@ -66,7 +66,7 @@ Reference stills are in `2026-12-24-first-tank-reference/`: `target-130cm-blue.p
 - Water clarity affects the beams and the view of the window like everything else.
 
 **Decor (decided: dentist-tank style):** gravel, a volcano (left, the largest object, dim lava glow), a carved tiki (right), an open treasure chest (centre front), a ruined stone staircase with an archway (centre back; the owner chose it over the original thatched hut), plants at the sides and back.
-- Call: the chest lid is still, with a slow bubble stream; the volcano has none.
+- Call: the chest lid is still, with a slow bubble stream; the main column rises from the volcano.
 
 **Reef (decided, added while building):** a denser, lifelike tank made from scans. Clusters of scanned corals in living colours grow around the volcano, chest, tiki and ruin, with a giant clam, rubble and plants between them. The front middle stays open gravel, where the light patterns show best.
 
@@ -121,7 +121,7 @@ Performance (call, unmeasured): on the owner's Apple M3 at 1920 x 1080, at least
 
 ## Settings
 
-Tank size (60, 95 or 130 cm, default 130), water clarity (0 to 1, default 0.75) and lamp strength (0 to 1, default 0.7) live in one plain configuration object with no rendering code in it. Under `?debug` a small panel changes them live. Without it, the page is only the tank and the credit.
+Water clarity (0 to 1, default 0.75) and lamp strength (0 to 1, default 0.7) live in one plain configuration object with no rendering code in it. A glass bubble in the top right corner opens a panel that changes clarity and lamp live, with the time of day, the colour and the picture mode. The tank's size is not a setting. `?debug` opens the panel and its Details at the start. Frozen (`?t=`) and inspected (`?inspect=`) pictures show no bubble without `?debug`.
 
 ## Order of work
 

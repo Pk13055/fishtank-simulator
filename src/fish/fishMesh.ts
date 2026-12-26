@@ -7,8 +7,8 @@ import { createFishMaterial, FISH_INSTANCE_ATTRIBUTES, SWIM_PHASE_PERIOD, swimRe
 import { LAYER_UNRESOLVED } from '../renderer/unresolvedPass';
 import type { Species } from './species';
 
-/** Numbers per instance: this frame's pose and shape, then the last frame's. */
-const FRAME_STRIDE = 8;
+/** Numbers per instance: this frame's pose, shape and fins, then the last frame's. */
+const FRAME_STRIDE = 12;
 const INSTANCE_STRIDE = 2 * FRAME_STRIDE;
 /** The end of the name of a part's light version in a model: see `loadFishModel`. */
 export const LIGHT_PART = '_far';
@@ -36,7 +36,6 @@ export function createFishMesh(
   /** Turns the simulation's swim phase into the drawn one: see `beatsPerMetre`. */
   const beatScale = species.wave.beatsPerMetre * LENGTHS_PER_BEAT * species.spec.length;
   const instances = new THREE.InstancedInterleavedBuffer(new Float32Array(count * INSTANCE_STRIDE), INSTANCE_STRIDE);
-  instances.setUsage(THREE.DynamicDrawUsage);
   const data = instances.array as Float32Array;
 
   const object = new THREE.Group();
@@ -89,7 +88,8 @@ export function createFishMesh(
     geometries.push(geometry);
   }
   /** How far from a fish's centre anything of it can be drawn, in metres. */
-  const reach = (radius + swimReach(species.wave, rearmost)) * species.spec.length;
+  const reach =
+    (radius + swimReach(species.wave, rearmost)) * species.spec.length * (1 + (species.spec.sizeSpread ?? 0));
   const low = new THREE.Vector3();
   const high = new THREE.Vector3();
   const corner = new THREE.Vector3();
@@ -111,7 +111,11 @@ export function createFishMesh(
         // Wrapped here, where it is exact: the shader's 32-bit floats lose a large phase's fraction.
         data[at + 5] = ((a.swimPhase + (b.swimPhase - a.swimPhase) * alpha) * beatScale) % SWIM_PHASE_PERIOD;
         data[at + 6] = a.bend + (b.bend - a.bend) * alpha;
-        data[at + 7] = species.spec.length;
+        data[at + 7] = species.spec.length * b.scale;
+        data[at + 8] = a.beat + (b.beat - a.beat) * alpha;
+        data[at + 9] = (a.finPhase + (b.finPhase - a.finPhase) * alpha) % SWIM_PHASE_PERIOD;
+        data[at + 10] = a.stroke + (b.stroke - a.stroke) * alpha;
+        data[at + 11] = a.brake + (b.brake - a.brake) * alpha;
         // The first frame has no frame before it.
         if (!written) data.copyWithin(at + FRAME_STRIDE, at, at + FRAME_STRIDE);
       }

@@ -1,26 +1,22 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { SPECIES } from '../src/fish/species';
 import { createFishSim, type FishSpec } from '../src/sim/fishMotion';
 import { fishObstacles, groundHeight, layoutDecor, layoutReef, layoutRocks, reefObstacles } from '../src/sim/layout';
 import { createRng } from '../src/sim/rng';
-import type { TankSize } from '../src/sim/settings';
-import { tankDims } from '../src/sim/tank';
-
-// These simulate minutes to hours of swimming, which takes far longer than the default on a busy machine.
-vi.setConfig({ testTimeout: 120_000 });
+import { LONG } from './wholeCast';
+import { TANK } from '../src/sim/tank';
 
 const DT = 1 / 60;
+/** Ten minutes with `npm run test:long`, three otherwise. */
+const STEPS = LONG ? 36000 : 10800;
 const specs: FishSpec[] = [SPECIES.angelfish.spec, SPECIES.coralfish.spec];
-/** Everything the fish of one tank size steer round: the decor (of plants, the cores) and the reef. */
-const furnishings = (size: TankSize) => [
-  ...fishObstacles(layoutDecor(size)),
-  ...reefObstacles(layoutReef(size), layoutRocks(size), tankDims(size)),
-];
-const make = (size: TankSize, seed = 1) => createFishSim(specs, tankDims(size), furnishings(size), createRng(seed));
+/** Everything the fish steer round: the decor (of plants, the cores) and the reef. */
+const furnishings = () => [...fishObstacles(layoutDecor()), ...reefObstacles(layoutReef(), layoutRocks(), TANK)];
+const make = (seed = 1) => createFishSim(specs, TANK, furnishings(), createRng(seed));
 
-test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touching anything', (size) => {
-  const d = tankDims(size), decor = furnishings(size), sim = make(size);
-  for (let i = 0; i < 36000; i++) {
+test('swimming without touching anything', () => {
+  const d = TANK, decor = furnishings(), sim = make();
+  for (let i = 0; i < STEPS; i++) {
     sim.step(DT);
     sim.fish.forEach((f, k) => {
       const r = specs[k].length / 2;
@@ -34,7 +30,7 @@ test.each([60, 95, 130] as const)('ten minutes in the %i cm tank without touchin
   }
 });
 test('no snapping', () => {
-  const sim = make(130);
+  const sim = make();
   for (let i = 0; i < 36000; i++) { sim.step(DT); sim.fish.forEach((f, k) => {
     const p = sim.previous[k], dy = Math.atan2(Math.sin(f.yaw - p.yaw), Math.cos(f.yaw - p.yaw));
     expect(Math.abs(dy)).toBeLessThanOrEqual(specs[k].maxTurn * DT + 1e-6);
@@ -42,11 +38,18 @@ test('no snapping', () => {
   }); }
 });
 test('same seed, same path', () => {
-  const a = make(130, 5), b = make(130, 5); for (let i = 0; i < 3000; i++) { a.step(DT); b.step(DT); }
+  const a = make(5), b = make(5); for (let i = 0; i < 3000; i++) { a.step(DT); b.step(DT); }
   expect(a.fish).toEqual(b.fish);
 });
+test('the coralfish visits both halves in ten minutes', () => {
+  const d = TANK, sim = make();
+  let lo = 0, hi = 0;
+  for (let i = 0; i < 36000; i++) { sim.step(DT); lo = Math.min(lo, sim.fish[1].x); hi = Math.max(hi, sim.fish[1].x); }
+  expect(lo).toBeLessThan(-d.width / 4);
+  expect(hi).toBeGreaterThan(d.width / 4);
+});
 test('fish actually explore', () => {
-  const sim = make(130); let lo = 9, hi = -9;
+  const sim = make(); let lo = 9, hi = -9;
   for (let i = 0; i < 18000; i++) { sim.step(DT); lo = Math.min(lo, sim.fish[0].x); hi = Math.max(hi, sim.fish[0].x); }
   expect(hi - lo).toBeGreaterThan(0.6);
 });
@@ -59,21 +62,21 @@ const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
  */
 const PENNANT_TIP = { back: 0.7, up: 0.53, side: 0.2 };
 
-// The single seed above could pass by luck, above all in the small tank. The smallest margin by which each
+// The single seed above could pass by luck. The smallest margin by which each
 // limit holds is collected over several seeds and asserted once, which is much quicker than asserting every step.
 // These limits are for the whole body: the centre, the nose and the tail, and half the height above and below; and
 // for the tip of the coralfish's streamer, at both ends of its sideways sweep.
-test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i cm tank and never get stuck', (size) => {
+test('other seeds keep whole bodies clear and never get stuck', () => {
   // Fish may pass through a clump's soft outer leaves and tips (`fishObstacles`), never through its core.
-  const d = tankDims(size), decor = furnishings(size);
+  const d = TANK, decor = furnishings();
   let wall = 9, gravel = 9, surface = 9, ornament = 9, apart = 9, stems = 9;
   // The least ground any fish covered in any one minute, as a fraction of the tank.
   let roam = 9;
   for (const seed of [2, 3, 4, 27, 43]) {
-    const sim = make(size, seed);
+    const sim = make(seed);
     const fresh = () => specs.map(() => ({ left: 9, right: -9, back: 9, front: -9 }));
     let spans = fresh();
-    for (let i = 1; i <= 36000; i++) {
+    for (let i = 1; i <= STEPS; i++) {
       sim.step(DT);
       for (let k = 0; k < specs.length; k++) {
         const f = sim.fish[k], half = specs[k].length / 2, span = spans[k];
@@ -120,12 +123,12 @@ test.each([60, 95, 130] as const)('other seeds keep whole bodies clear in the %i
 });
 
 // Just above the rock but well inside the room a fish normally leaves over it, as if it had slipped in.
-test.each([60, 95, 130] as const)('a fish just above the volcano in the %i cm tank never swims down into it', (size) => {
-  const volcano = layoutDecor(size).find((o) => o.id === 'volcano')!;
+test('a fish just above the volcano never swims down into it', () => {
+  const volcano = layoutDecor().find((o) => o.id === 'volcano')!;
   let inside = 0;
   for (let seed = 1; seed <= 8; seed++) {
     for (let k = 0; k < specs.length; k++) {
-      const sim = make(size, seed), f = sim.fish[k];
+      const sim = make(seed), f = sim.fish[k];
       f.x = volcano.x;
       f.z = volcano.z;
       f.y = volcano.height + 0.006;
@@ -140,8 +143,8 @@ test.each([60, 95, 130] as const)('a fish just above the volcano in the %i cm ta
   expect(inside).toBe(0);
 });
 
-test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank', (size) => {
-  const d = tankDims(size), decor = furnishings(size);
+test('one fish or five find room in the tank', () => {
+  const d = TANK, decor = furnishings();
   // Five of the larger fish are the hardest to fit.
   for (const crowd of [[specs[0]], Array<FishSpec>(5).fill(specs[0])]) {
     for (let seed = 1; seed <= 5; seed++) {
@@ -162,7 +165,7 @@ test.each([60, 95, 130] as const)('one fish or five find room in the %i cm tank'
 });
 
 test('previous holds the state one step earlier', () => {
-  const sim = make(95);
+  const sim = make();
   for (let i = 0; i < 600; i++) {
     const before = sim.fish.map((f) => ({ ...f }));
     sim.step(DT);
@@ -171,7 +174,7 @@ test('previous holds the state one step earlier', () => {
 });
 
 test('a fish moves where its yaw and pitch point, turned like a three.js rotation about +y', () => {
-  const sim = make(130);
+  const sim = make();
   for (let i = 0; i < 3000; i++) {
     sim.step(DT);
     sim.fish.forEach((f, k) => {
@@ -192,7 +195,7 @@ test('tall, short fish keep their height apart, not only their length', () => {
   const tall: FishSpec = { length: 0.07, height: 0.12, cruise: 0.05, maxTurn: 1.5, depthBand: [0.3, 0.7] };
   let apart = 9;
   for (let seed = 1; seed <= 5; seed++) {
-    const sim = createFishSim([tall, tall], tankDims(95), furnishings(95), createRng(seed));
+    const sim = createFishSim([tall, tall], TANK, furnishings(), createRng(seed));
     for (let i = 0; i < 18000; i++) {
       sim.step(DT);
       const [a, b] = sim.fish;
@@ -203,7 +206,7 @@ test('tall, short fish keep their height apart, not only their length', () => {
 });
 
 test('decor with only a sliver of water past it is swum over, not around', () => {
-  const d = tankDims(130);
+  const d = TANK;
   const fish: FishSpec = { length: 0.1, cruise: 0.05, maxTurn: 1.5, depthBand: [0.2, 0.5] };
   // A wide, tall ornament in mid tank, leaving 1 cm (a tenth of the fish's length) in front of it and behind.
   const radius = d.depth / 2 - fish.length * 0.55 - (fish.length * 0.5 + 0.004) - 0.01;
@@ -220,11 +223,11 @@ test('decor with only a sliver of water past it is swum over, not around', () =>
   }
 });
 
-test.each([60, 95, 130] as const)('in the %i cm tank the coralfish keeps lower and now and then comes by the angelfish', (size) => {
-  const d = tankDims(size);
+test('the coralfish keeps lower and now and then comes by the angelfish', () => {
+  const d = TANK;
   let angelfishHeight = 0, coralfishHeight = 0, near = 0;
   const steps = 36000;
-  const sim = make(size);
+  const sim = make();
   for (let i = 0; i < steps; i++) {
     sim.step(DT);
     const [a, b] = sim.fish;

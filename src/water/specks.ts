@@ -27,7 +27,7 @@ const CURRENT_RATE = 0.13;
  * all, and each speck's climb is rounded to whole trips up the tank in this time.
  */
 const CLOCK_SECONDS = (8 * 20 * Math.PI) / CURRENT_RATE;
-/** How far the stir takes a speck at most, in the 130 cm tank. */
+/** How far the stir takes a speck at most. */
 const STIR_REACH = 0.035;
 /** Metres per second: how fast specks settle, and how fast one in the middle of a stone's column is lifted. */
 const SETTLE_SPEED = 0.0015;

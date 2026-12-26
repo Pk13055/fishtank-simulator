@@ -3,12 +3,11 @@
 // lay on the gravel has the window's bars, from wherever the sun stands.
 import { float, mix, smoothstep, uniform, uv, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { tankScale, type TankDims } from '../sim/tank';
+import { SUN_MAP_RESOLUTION } from '../renderer/quality';
+import type { TankDims } from '../sim/tank';
 import { windowOnPane } from '../sim/windowGeometry';
 
-/** Texels per side of the map. */
-const MAP_SIZE = 256;
-/** Width of the soft edges on the pane, in clear and in murky water: metres, for the 130 cm tank. */
+/** Width of the soft edges on the pane, in clear and in murky water: metres. */
 const SOFTNESS_CLEAR = 0.01;
 const SOFTNESS_MURKY = 0.08;
 /**
@@ -33,16 +32,15 @@ export type SunMap = {
 };
 
 export function createSunMap(d: TankDims): SunMap {
-  const scale = tankScale(d);
   const glass = windowOnPane(d);
-  const target = new THREE.RenderTarget(MAP_SIZE, MAP_SIZE, { depthBuffer: false });
+  const target = new THREE.RenderTarget(SUN_MAP_RESOLUTION, SUN_MAP_RESOLUTION, { depthBuffer: false });
 
   const origin = uniform(new THREE.Vector3()).setName('sunMapOrigin');
   const forward = uniform(new THREE.Vector3()).setName('sunMapForward');
   const right = uniform(new THREE.Vector3()).setName('sunMapRight');
   const up = uniform(new THREE.Vector3()).setName('sunMapUp');
   const spread = uniform(0).setName('sunMapSpread');
-  const soft = uniform(SOFTNESS_CLEAR * scale).setName('sunMapSoftness');
+  const soft = uniform(SOFTNESS_CLEAR).setName('sunMapSoftness');
 
   // The ray of this texel, as the light's own view sees it, followed to the back pane.
   const across = uv().x.mul(2).sub(1).mul(spread);
@@ -77,7 +75,7 @@ export function createSunMap(d: TankDims): SunMap {
     texture: target.texture,
     barsAt,
     setClearness(clearness) {
-      const next = THREE.MathUtils.lerp(SOFTNESS_MURKY, SOFTNESS_CLEAR, clearness) * scale;
+      const next = THREE.MathUtils.lerp(SOFTNESS_MURKY, SOFTNESS_CLEAR, clearness);
       if (next !== soft.value) drawn = false;
       soft.value = next;
     },

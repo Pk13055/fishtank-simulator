@@ -14,11 +14,32 @@
 | Red Naped Wrasse | 1, 11 cm | **Forager.** Low between the rocks, in and out. Rows with its pectorals, darts with its tail. Stops to peck, nose down, then on. |
 | Blue-striped Angelfish | 1 (there) | **Glider.** Calm, stately, wide turns. As now. |
 | Pennant Coralfish | 1 (there) | Small beats and glides, middle water. As now. |
-| Snail | 1, 3.5 cm | Crawls on the back or side glass at about 1 mm/s with a slow wave through its foot and feelers testing. Every 2 to 5 minutes it loses its grip, draws in, tumbles slowly down, bounces softly on the gravel, rights itself and crawls back to the glass. |
-| Blue Bat Star | 1, 7 cm | On the glass or a rock. Moves about 1 cm a minute, arm tips curling. |
+| Snail | 1, 4 cm | Crawls on the back or side glass at about 1 mm/s with a slow wave through its foot and feelers testing. Every 3 to 4 minutes on average (sometimes after 6 or 7, when it has got far up) it loses its grip, draws in, tumbles slowly down, bounces softly on the gravel, rights itself and crawls back to the glass. |
+| Blue Bat Star | 1, 7 cm | On the back glass. Moves about 1 cm a minute, arm tips curling. |
 | Luna Lionfish | 1, 14 cm, last | Hovers with spread fins, slow and proud. Added only if the model reaches the others' quality. |
 
-Calls made here: sizes, counts and times; snail and star live on the back and side glass, because on the front glass their undersides would fill the picture; nobody eats anybody; the clean trail of the snail is a faint streak that fades.
+Calls made here: sizes, counts and times; the snail lives on the back and side glass and the star on the back glass, because on the front glass their undersides would fill the picture; the fish take no notice of either, and were never seen to meet them; nobody eats anybody; the clean trail of the snail is a faint streak that fades.
+
+## The cursor
+
+The fish notice the mouse, each in its own way. The cursor is not a point but the line the viewer looks along through the water, and each fish reacts to the nearest point of that line, at its own depth.
+
+| Fish | What it does |
+|---|---|
+| Cardinalfish | **Curious.** The shoal drifts to a slow or resting cursor and mills loosely round it, 6 to 10 cm off, heads mostly toward it, and follows when it moves on. |
+| Puffer | **Boldest.** Comes close, hovers beside and in front of the pointer (not under the hand cursor), tilts up to look, follows slowly. |
+| Angelfish | **Passive.** Keeps its calm and bends its path to leave room. |
+| Coralfish | **Wary.** Turns away early, unhurried. |
+| Fusiliers | **Dodge.** A burst of speed swerving past it when they come upon it, or away from a swipe, then back to their laps. |
+| Wrasse | **Shy.** Slips into a pocket among the rocks and corals, and peeks out after a while. |
+| Lionfish | **Unmoved.** Turns slowly to face it. |
+
+- Speed matters. A slow or still cursor invites; a fast swipe startles everyone near it, and the shoal scatters, regroups and comes back.
+- Interest wears off: a cursor resting for some 20 to 30 seconds is forgotten little by little. With no cursor, or one outside the picture or over the page's controls, the tank behaves exactly as if there were none.
+- A click is a tap on the glass: a short startle close by, then the curious come to look.
+- Each fish has its own delay and boldness, so no two react in the same instant; reactions fade in and out, and a trembling hand starts nothing.
+- A reaction is one more drive on top of the style. Avoiding glass, decor and other fish always comes first.
+- The pointer is an input to each fixed step, so `?stir=demo` replays the same swimming, and frozen `?t=` pictures ignore the mouse.
 
 ## How it is built
 

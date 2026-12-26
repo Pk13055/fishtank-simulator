@@ -1,5 +1,20 @@
-import { groundHeight, type Placement } from './layout';
-import { NARROWEST_ASPECT, viewHalfWidthAt, viewTopAt, WIDEST_ASPECT, type TankDims } from './tank';
+// The fish of one tank: seeded, stepped at a fixed rate. Each spec names its style of swimming and its numbers;
+// `fishDrives.ts` turns those into what a fish wants of each step, this moves it toward that, and
+// `fishSteering.ts` says where the water lets it go.
+import { createCursor, type Sight } from './cursor';
+import { clamp } from './fishMath';
+import { createReactions, type CursorManner } from './fishCursor';
+import { createDrives, createIntent, type Intent } from './fishDrives';
+import { createWater, HARD_GAP, MAX_PITCH } from './fishSteering';
+import type { Placement } from './layout';
+import type { TankDims } from './tank';
+
+/**
+ * How a fish gets about. `glide` swims unhurriedly from place to place; `cruise` laps the open water; `hover`
+ * goes from thing to thing, hanging before each to look; `forage` darts between them low down and pecks; `shoal`
+ * hangs together with its own kind.
+ */
+export type Style = 'glide' | 'cruise' | 'hover' | 'forage' | 'shoal';
 
 export type FishSpec = {
   /** Metres, nose to tail. */
@@ -11,13 +26,43 @@ export type FishSpec = {
    * length. Glass and decor are kept this far off.
    */
   rearReach?: number;
+  /**
+   * Metres its fins spread out about its centre, for a fish with long ones that stand out all round: other fish are
+   * kept clear of them, not only of its body.
+   */
+  finReach?: number;
   /** Usual swimming speed, m/s. */
   cruise: number;
   /** Fastest turn, rad/s. */
   maxTurn: number;
   /** Lowest and highest height the fish likes, as fractions of the tank height. */
   depthBand: [number, number];
+  /** The least height of its centre, as a fraction of the tank height, for a fish to be seen whole above the reef. */
+  keepAbove?: number;
+  /** `glide` if not given. */
+  style?: Style;
+  /** Fish of this spec differ in size by up to this share of the length, more or less. */
+  sizeSpread?: number;
+  /**
+   * Swims in bursts: seconds of beating and seconds of gliding (or rowing) between, and the speed of a burst as
+   * a multiple of the cruising speed.
+   */
+  burst?: { boost: number; beat: readonly [number, number]; glide: readonly [number, number] };
+  /** Pectoral strokes a second at rest, and how many more for each metre a second. */
+  fin?: { rest: number; perMetre: number };
+  /** m/s². Speeding up, and braking in front of something. */
+  acceleration?: number;
+  braking?: number;
+  /** Radians a fish that stops to look may tilt its nose down or up. */
+  maxTilt?: number;
+  /** Seconds it stays by each thing it visits. */
+  linger?: readonly [number, number];
+  /** How it takes the cursor; a fish with none takes no notice. */
+  cursor?: CursorManner;
 };
+
+/** Something a visiting fish may come to look at. */
+export type Interest = { x: number; y: number; z: number; kind: 'coral' | 'gold' | 'lava' };
 
 /**
  * One fish after a simulation step. `yaw` is the rotation about +y as three.js applies it: at 0 the fish faces +x,
@@ -25,7 +70,7 @@ export type FishSpec = {
  * about the fish's own +z axis and is positive nose up (`rotation.set(0, yaw, pitch, 'YZX')`). The heading is
  * (cos yaw cos pitch, sin pitch, -sin yaw cos pitch).
  *
- * `yaw` and `swimPhase` accumulate without wrapping, so two states can be interpolated linearly.
+ * `yaw`, `swimPhase` and `finPhase` accumulate without wrapping, so two states can be interpolated linearly.
  */
 export type FishState = {
   x: number;
@@ -33,39 +78,35 @@ export type FishState = {
   z: number;
   yaw: number;
   pitch: number;
-  /** m/s along the heading. */
+  /** m/s along the heading; negative while backing. */
   speed: number;
   /** Radians of the tail beat. */
   swimPhase: number;
   /** How hard the body is curved into a turn, -1 to 1: the smoothed turn rate over `maxTurn`, same sign as yaw. */
   bend: number;
+  /** How hard the tail is beating, 0 (held still, gliding or rowing) to 1. */
+  beat: number;
+  /** Radians of the pectoral stroke, which has a time of its own. */
+  finPhase: number;
+  /** How wide the pectorals are stroking, against their usual sweep. */
+  stroke: number;
+  /** How hard they are held out to brake or back, 0 to 1. */
+  brake: number;
+  /** The fish's own size against its spec's. */
+  scale: number;
 };
 
-/** What a fish is trying to do; not needed for drawing. */
-type Intent = {
-  targetX: number;
-  targetY: number;
-  targetZ: number;
-  /** Seconds until a new waypoint is chosen. */
-  targetSeconds: number;
-  /** Seconds of hovering left. */
-  hoverSeconds: number;
-  /** Speed for this leg, as a fraction of cruise. */
-  pace: number;
-  yawRate: number;
-  pitchRate: number;
-  /** Which way round obstacles the fish last chose: the sign of a yaw offset, or 0. */
-  side: number;
-  /** The fish's yaw when the waypoint was chosen. */
-  yawAtWaypoint: number;
-  /** Seconds spent barely moving without meaning to. */
-  heldSeconds: number;
-};
-
+/** A fish with less than this many body lengths of way, for this long, is shut in, and rises at `LIFT` m/s. */
+const SHUT_IN = 0.25;
+const SHUT_SECONDS = 1.5;
+const LIFT = 0.018;
 /** Body lengths a fish travels for each tail beat, on top of its slow idle stroke. */
 export const LENGTHS_PER_BEAT = 0.7;
-const MAX_PITCH = 0.4;
 const MAX_PITCH_RATE = 0.6;
+/** Heads tip to look and peck faster than a swimming fish noses up or down. */
+const TILT_RATE = 1.6;
+/** Above this pitch (radians) a fish levels out before it sets off. */
+const STEEP = 0.5;
 /** How quickly turn rates build up, in multiples of the fastest rate per second. */
 const TURN_EASE = 3;
 /** m/s². Speeding up and ordinary slowing are gentle; braking in front of something is firmer. */
@@ -73,144 +114,69 @@ const ACCELERATION = 0.05;
 const BRAKING = 0.2;
 /** A fish never goes faster than this times the free distance ahead (1/s), so it slows before it has to turn. */
 const APPROACH_RATE = 1.2;
-/**
- * Centres of two fish stay at least this far apart, in multiples of their mean length (above 1, noses cannot meet),
- * and no closer than their mean height plus the clearance, which is more for tall, short fish.
- */
-const FISH_GAP = 1.1;
-/** A gap past decor narrower than this many body lengths is no way past. */
-const MIN_PASSAGE = 0.25;
-/** Metres left between a fish's body and the decor, the gravel or the surface. */
-const CLEARANCE = 0.008;
-/** A heading that falls less steeply than this counts as level, which a pitch easing up to 0 has to pass. */
-const LEVEL = 0.02;
-const HOVER_CHANCE = 0.2;
-const HOVER_PACE = 0.08;
-const WAYPOINT_TRIES = 12;
-/** Room a fish likes to leave around things when picking its way, in body lengths. */
-const BERTH = 0.2;
-const YAW_OFFSETS = [0, 0.3, -0.3, 0.65, -0.65, 1.05, -1.05, 1.55, -1.55, 2.2, -2.2, Math.PI];
-const PITCH_SPREAD = 0.3;
-const PITCH_OFFSETS = [0, PITCH_SPREAD, -PITCH_SPREAD];
-const OPEN_WATER_WEIGHT = 4;
-/** Metres. */
-const NO_ROOM = 0.01;
-const BLOCKED_PENALTY = 20;
-const SIDE_BONUS = 0.4;
-const AHEAD_BONUS = 0.3;
-/** The turn rate with nothing ahead, as a fraction of the fastest. */
-const OPEN_WATER_TURN = 0.45;
+/** Pectoral strokes a second for a spec that names none. */
+const FIN = { rest: 1, perMetre: 20 } as const;
 
 export function createFishSim(
   specs: FishSpec[],
   d: TankDims,
   obstacles: Placement[],
   rng: () => number,
-): { fish: FishState[]; previous: FishState[]; step(dt: number): void } {
+  interests: readonly Interest[] = [],
+): {
+  fish: FishState[];
+  previous: FishState[];
+  /** One step, with the view ray through the pointer (null or none for no cursor) and the clicks so far. */
+  step(dt: number, sight?: Sight | null, clicks?: number): void;
+} {
   const fish: FishState[] = [];
   const intents: Intent[] = [];
-  /** The heading `chooseHeading` settled on, reused for each fish in turn. */
-  const aim = { yaw: 0, pitch: 0 };
-
   const between = (low: number, high: number) => low + (high - low) * rng();
-
-  // The space a fish's centre may use. Each margin grows with the fish, so that its body stays out of things.
-  // How far the fish reaches along its length from its centre, which after a turn may be toward anything.
-  const reach = (spec: FishSpec) => Math.max(spec.length * 0.5, spec.rearReach ?? 0);
-  const fromGlass = (spec: FishSpec) => Math.max(spec.length * 0.55, reach(spec) + CLEARANCE / 2);
-  // Inside the glass, and inside the picture of the narrowest window: the same for every window, so that the
-  // window's shape never changes what the fish do.
-  const halfWidth = (spec: FishSpec, z: number) =>
-    Math.min(d.width / 2 - fromGlass(spec), viewHalfWidthAt(d, z, NARROWEST_ASPECT) - spec.length / 2);
-  const halfDepth = (spec: FishSpec) => d.depth / 2 - fromGlass(spec);
-  const halfHeight = (spec: FishSpec) => (spec.height ?? spec.length * 0.6) / 2;
-  const floorAt = (spec: FishSpec, x: number, z: number) =>
-    Math.max(groundHeight(x, z, d) + Math.max(0.032, halfHeight(spec) + CLEARANCE), lowest.get(spec)!);
-  // Below the top of the picture of the widest window, which trims the most water.
-  const ceiling = (spec: FishSpec, z: number) =>
-    Math.min(
-      d.framedHeight - Math.max(0.045, halfHeight(spec) + CLEARANCE),
-      viewTopAt(d, z, WIDEST_ASPECT) - halfHeight(spec) - CLEARANCE,
-    );
-  // Where the floor is above the ceiling no height is valid, and the fish takes the ceiling: the ceiling wins.
-  const heightInBand = (spec: FishSpec, x: number, z: number) =>
-    Math.min(ceiling(spec, z), Math.max(floorAt(spec, x, z), between(spec.depthBand[0], spec.depthBand[1]) * d.framedHeight));
-  // So that the nose of a fish heading straight at the decor stops short of it, and nothing trailing sweeps in.
-  const keepOutRadius = (o: Placement, spec: FishSpec) => o.radius + reach(spec) + CLEARANCE / 2;
-  const keepOutTop = (o: Placement, spec: FishSpec) => o.height + halfHeight(spec) + CLEARANCE;
-
-  // Decor that leaves a fish no way past, in front or behind, cuts off dead ends too small for it to turn and climb
-  // out of. Such a fish stays above that decor everywhere.
-  const lowest = new Map<FishSpec, number>();
-  for (const spec of specs) {
-    let height = 0;
-    for (const o of obstacles) {
-      const passage = halfDepth(spec) + Math.abs(o.z) - keepOutRadius(o, spec);
-      if (passage <= MIN_PASSAGE * spec.length) height = Math.max(height, keepOutTop(o, spec));
-    }
-    lowest.set(spec, height);
-  }
-
-  function isOpen(spec: FishSpec, x: number, y: number, z: number): boolean {
-    for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i];
-      if (y < keepOutTop(o, spec) && Math.hypot(x - o.x, z - o.z) < keepOutRadius(o, spec)) return false;
-    }
-    return true;
-  }
-
-  /**
-   * A new place to head for: in open water in the depth band, preferably reachable in a straight line, so that the
-   * fish is not left circling something in the way, and preferably well away from here.
-   */
-  function chooseWaypoint(k: number): void {
-    const spec = specs[k], f = fish[k], intent = intents[k];
-    const farEnough = d.width * 0.4;
-    let best = -1;
-    for (let attempt = 0; attempt < WAYPOINT_TRIES && best < d.width + farEnough; attempt++) {
-      // Fish rarely get all the way to a waypoint, so waypoints lean toward the glass to draw them out of the middle.
-      const across = towardEnds(between(-1, 1));
-      const z = towardEnds(between(-1, 1)) * halfDepth(spec);
-      const x = across * halfWidth(spec, z);
-      const y = heightInBand(spec, x, z);
-      if (!isOpen(spec, x, y, z)) continue;
-      const distance = Math.hypot(x - f.x, y - f.y, z - f.z);
-      const climb = distance > 0 ? Math.asin((y - f.y) / distance) : 0;
-      const reachable = Math.abs(climb) <= MAX_PITCH && freeDistance(k, Math.atan2(f.z - z, x - f.x), climb, 0) >= distance;
-      // Any reachable place beats any unreachable one, since no two places are a tank width plus this far apart.
-      const worth = Math.min(distance, farEnough) + (reachable ? d.width : 0);
-      if (worth > best) {
-        best = worth;
-        intent.targetX = x;
-        intent.targetY = y;
-        intent.targetZ = z;
-      }
-    }
-    intent.yawAtWaypoint = f.yaw;
-    intent.targetSeconds = between(4, 10);
-    intent.pace = between(0.65, 1.15);
-    intent.hoverSeconds = rng() < HOVER_CHANCE ? between(1.5, 4) : 0;
-  }
+  const scales = specs.map((spec) => (spec.sizeSpread ? 1 + between(-spec.sizeSpread, spec.sizeSpread) : 1));
+  const water = createWater(specs, scales, d, obstacles, fish);
+  const cursor = createCursor(d);
+  const reactions = createReactions(specs, water, fish, cursor);
+  const drives = createDrives(specs, water, fish, intents, interests, rng, reactions);
+  const { wish, groups } = drives;
+  const { aim } = water;
 
   /** Puts fish `k` somewhere open and clear of the fish already placed. */
   function spawn(k: number): void {
-    const spec = specs[k];
-    const f: FishState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, swimPhase: between(0, 2 * Math.PI), bend: 0 };
+    const spec = specs[k]!, style = spec.style ?? 'glide', group = groups[k];
+    const f: FishState = {
+      x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, swimPhase: between(0, 2 * Math.PI), bend: 0,
+      beat: 1, finPhase: 0, stroke: 1, brake: 0, scale: scales[k]!,
+    };
+    f.finPhase = f.swimPhase;
+    // A shoal starts together, about its first goal.
+    const huddle = style === 'shoal' ? group! : null;
     // The open spot farthest from the other fish. In a crowded tank it may still be a tight one, or even shut in
     // by decor, and then the steering has to work the fish free.
     let best = -Infinity, bestX = 0, bestY = 0, bestZ = 0;
     for (let attempt = 0; attempt < 1000; attempt++) {
-      const across = between(-1, 1);
-      const z = between(-halfDepth(spec), halfDepth(spec));
-      const x = across * halfWidth(spec, z);
-      const y = heightInBand(spec, x, z);
+      let x: number, y: number, z: number;
+      if (huddle) {
+        const spread = water.length[k]! * (2 + attempt * 0.01);
+        x = huddle.anchorX + between(-spread, spread);
+        z = huddle.anchorZ + between(-spread, spread) * 0.6;
+        y = Math.min(
+          water.ceilingAt(k, z),
+          Math.max(water.floorAt(k, x, z), huddle.anchorY + between(-spread, spread) * 0.5),
+        );
+        if (Math.abs(x) > water.halfWidthAt(k, z) || Math.abs(z) > water.halfDepth[k]!) continue;
+      } else {
+        const across = between(-1, 1);
+        z = between(-water.halfDepth[k]!, water.halfDepth[k]!);
+        x = across * water.halfWidthAt(k, z);
+        y = drives.heightInBand(k, x, z);
+      }
       let room = Infinity, comfortable = true;
       for (let i = 0; i < fish.length; i++) {
-        const spare = Math.hypot(x - fish[i].x, y - fish[i].y, z - fish[i].z) - gap(k, i);
+        const spare = Math.hypot(x - fish[i]!.x, y - fish[i]!.y, z - fish[i]!.z) - water.gap(k, i);
         room = Math.min(room, spare);
-        comfortable &&= spare > gap(k, i) / 2;
+        comfortable &&= spare > water.gap(k, i) / (huddle ? 5 : 2);
       }
-      const open = isOpen(spec, x, y, z);
+      const open = water.isOpen(k, x, y, z);
       // Any open spot beats any shut one.
       const worth = Math.min(room, d.width) + (open ? 2 * d.width : 0);
       if (worth > best || (open && comfortable)) {
@@ -225,174 +191,224 @@ export function createFishSim(
     f.y = bestY;
     f.z = bestZ;
     fish.push(f);
-    intents.push({
-      targetX: 0, targetY: 0, targetZ: 0, targetSeconds: 0, hoverSeconds: 0, pace: 1,
-      yawRate: 0, pitchRate: 0, side: 0, yawAtWaypoint: 0, heldSeconds: 0,
-    });
-    chooseWaypoint(k);
-    f.yaw = Math.atan2(f.z - intents[k].targetZ, intents[k].targetX - f.x);
-    intents[k].yawAtWaypoint = f.yaw;
-  }
-
-  function gap(k: number, i: number): number {
-    return Math.max(
-      (FISH_GAP * (specs[k].length + specs[i].length)) / 2,
-      halfHeight(specs[k]) + halfHeight(specs[i]) + CLEARANCE,
-    );
+    const intent = createIntent();
+    intents.push(intent);
+    if (style === 'glide') {
+      drives.chooseWaypoint(k);
+      f.yaw = Math.atan2(f.z - intent.targetZ, intent.targetX - f.x);
+      intent.yawAtWaypoint = f.yaw;
+      // A fish that swims in bursts starts somewhere in one.
+      if (spec.burst) intent.burstSeconds = between(...spec.burst.beat);
+      return;
+    }
+    intent.quirk = rng();
+    intent.pace = between(0.88, 1.12);
+    intent.burstSeconds = rng();
+    if (style === 'shoal') f.yaw = group!.heading + between(-0.3, 0.3);
+    else if (style === 'cruise') {
+      // Heading along the lap.
+      const at = Math.atan2((f.z - group!.lapZ) / group!.lapDepth, f.x / group!.lapWidth) + group!.round * 0.55;
+      f.yaw = Math.atan2(f.z - group!.lapZ - group!.lapDepth * Math.sin(at), group!.lapWidth * Math.cos(at) - f.x);
+      f.speed = spec.cruise * 0.5;
+    } else {
+      intent.thing = -1;
+      drives.chooseSpot(k);
+      f.yaw = Math.atan2(f.z - intent.targetZ, intent.targetX - f.x);
+    }
   }
 
   /**
-   * How far fish `k` can go along the heading (`yaw`, `pitch`) before it comes within `berth` metres of the limit
-   * of open water. Another fish is given twice the `berth`, since it is moving too.
+   * Moving from (`fromX`, `fromY`, `fromZ`), fish `k` may have pressed closer on a fish it is already too near.
+   * Only the part of the move that closes in is taken back, so that it slides past; where that leaves it pressing
+   * still, or against something else, the whole move is.
    */
-  function freeDistance(k: number, yaw: number, pitch: number, berth: number): number {
-    const spec = specs[k], f = fish[k];
-    const hx = Math.cos(yaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = -Math.sin(yaw) * Math.cos(pitch);
-    let free = Math.min(
-      distanceToBound(f.x, hx, -halfWidth(spec, f.z) + berth, halfWidth(spec, f.z) - berth),
-      distanceToBound(f.z, hz, -halfDepth(spec) + berth, halfDepth(spec) - berth),
-      distanceToBound(f.y, hy, floorAt(spec, f.x, f.z) + berth / 2, ceiling(spec, f.z) - berth / 2),
-    );
-
-    for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i];
-      const dx = f.x - o.x, dz = f.z - o.z, radius = keepOutRadius(o, spec) + berth, top = keepOutTop(o, spec);
-      const a = hx * hx + hz * hz, b = dx * hx + dz * hz;
-      const discriminant = b * b - a * (dx * dx + dz * dz - radius * radius);
-      if (discriminant <= 0) continue;
-      // The stretch of the heading inside the circle, cut to the part below the top.
-      let enter = (-b - Math.sqrt(discriminant)) / a;
-      let leave = (-b + Math.sqrt(discriminant)) / a;
-      if (hy < 0) enter = Math.max(enter, (top - f.y) / hy);
-      else if (hy > 0) leave = Math.min(leave, (top - f.y) / hy);
-      else if (f.y >= top) continue;
-      if (enter >= leave || leave <= 0) continue;
-      // Already inside: going further in or further down is blocked, which leaves level and rising ways out.
-      if (enter > 0) free = Math.min(free, enter);
-      else if (b < 0 || hy < -LEVEL) free = 0;
-    }
-
-    for (let i = 0; i < fish.length; i++) {
-      if (i === k) continue;
-      const dx = f.x - fish[i].x, dy = f.y - fish[i].y, dz = f.z - fish[i].z;
-      const b = dx * hx + dy * hy + dz * hz;
-      const discriminant = b * b - (dx * dx + dy * dy + dz * dz - (gap(k, i) + 2 * berth) ** 2);
-      if (b < 0 && discriminant > 0) free = Math.min(free, Math.max(0, -b - Math.sqrt(discriminant)));
-    }
-    return free;
-  }
-
-  /**
-   * Sets `aim` to the heading with the best mix of pointing at the waypoint and having open water ahead. Candidates
-   * are turned away from the waypoint's bearing, not from the fish's, so that the choice holds still while it turns.
-   */
-  function chooseHeading(k: number, bearing: number, climb: number): void {
-    const spec = specs[k], f = fish[k], intent = intents[k];
-    const look = spec.length * 1.5, berth = spec.length * BERTH;
-    // One more candidate, dead level, when the waypoint is so steeply above or below that all the others are
-    // tilted the same way.
-    const pitches = PITCH_OFFSETS.length + (Math.abs(climb) > PITCH_SPREAD ? 1 : 0);
-    let best = -Infinity;
-    for (let i = 0; i < YAW_OFFSETS.length; i++) {
-      const offset = YAW_OFFSETS[i];
-      for (let j = 0; j < pitches; j++) {
-        const yaw = bearing + offset;
-        const pitch = j < PITCH_OFFSETS.length ? clamp(climb + PITCH_OFFSETS[j], MAX_PITCH) : 0;
-        const roomy = freeDistance(k, yaw, pitch, berth);
-        // A heading with no room at all would leave the fish stuck facing it, so any other is better.
-        const blocked = roomy < NO_ROOM && freeDistance(k, yaw, pitch, 0) < NO_ROOM;
-        // Liking the side already chosen, and the way the fish now points, keeps it from dithering.
-        const score =
-          OPEN_WATER_WEIGHT * Math.min(1, roomy / look) -
-          (blocked ? BLOCKED_PENALTY : 0) -
-          Math.abs(offset) -
-          Math.abs(pitch - climb) +
-          (offset * intent.side > 0 ? SIDE_BONUS : 0) +
-          AHEAD_BONUS * Math.cos(yaw - f.yaw);
-        if (score > best) {
-          best = score;
-          aim.yaw = yaw;
-          aim.pitch = pitch;
-        }
+  function giveWay(k: number, f: FishState, fromX: number, fromY: number, fromZ: number): void {
+    let pressed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      pressed = false;
+      for (let i = 0; i < fish.length; i++) {
+        if (i === k) continue;
+        const o = fish[i]!;
+        const near = water.gap(k, i) * HARD_GAP;
+        const nx = f.x - o.x, ny = f.y - o.y, nz = f.z - o.z;
+        const now = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (now >= near || now === 0) continue;
+        const keep = Math.min(near, Math.hypot(fromX - o.x, fromY - o.y, fromZ - o.z));
+        if (now >= keep - 1e-9) continue;
+        pressed = true;
+        if (pass > 0) break;
+        f.x = o.x + (nx * keep) / now;
+        f.y = o.y + (ny * keep) / now;
+        f.z = o.z + (nz * keep) / now;
       }
+      if (!pressed) break;
     }
-    const offset = aim.yaw - bearing;
-    if (offset !== 0) intent.side = Math.sign(offset);
+    const past = water.past(k, f.x, f.y, f.z);
+    if (pressed || (past > 0 && past > water.past(k, fromX, fromY, fromZ) + 1e-9)) {
+      f.x = fromX;
+      f.y = fromY;
+      f.z = fromZ;
+    }
   }
 
-  function swim(k: number, dt: number): void {
-    const spec = specs[k], f = fish[k], intent = intents[k];
+  /** Turns, speeds and places fish `k` as `wish` asks and the water allows. */
+  function move(k: number, dt: number): void {
+    const spec = specs[k]!, f = fish[k]!, intent = intents[k]!;
+    const gliding = (spec.style ?? 'glide') === 'glide';
+    const length = water.length[k]!;
+    const maxTilt = Math.max(MAX_PITCH, spec.maxTilt ?? 0);
 
-    const toTarget = Math.hypot(intent.targetX - f.x, intent.targetY - f.y, intent.targetZ - f.z);
-    intent.targetSeconds -= dt;
-    intent.hoverSeconds -= dt;
-    if (intent.targetSeconds <= 0 || toTarget < spec.length) chooseWaypoint(k);
-
-    // A fish that has been held up, or has turned right round, wants something it cannot easily get to.
-    intent.heldSeconds = intent.hoverSeconds <= 0 && f.speed < spec.cruise * 0.3 ? intent.heldSeconds + dt : 0;
-    if (intent.heldSeconds > 2.5 || Math.abs(f.yaw - intent.yawAtWaypoint) > 1.75 * Math.PI) {
-      intent.heldSeconds = 0;
-      chooseWaypoint(k);
+    const yawBefore = f.yaw, pitchBefore = f.pitch;
+    let yaw = wish.yaw, pitch = wish.pitch;
+    if (wish.steer) {
+      water.chooseHeading(k, yaw, Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch)), wish.look, intent.side);
+      intent.side = aim.side;
+      yaw = aim.yaw;
+      pitch = aim.pitch;
+    } else if (pitch !== 0) {
+      // Tipping to look: only as far as there is room under the nose.
+      pitch = clamp(pitch, Math.min(maxTilt, water.tiltRoom(k, pitch)));
     }
 
-    const bearing = Math.atan2(f.z - intent.targetZ, intent.targetX - f.x);
-    const climb = Math.atan2(intent.targetY - f.y, Math.hypot(intent.targetX - f.x, intent.targetZ - f.z));
-    chooseHeading(k, bearing, clamp(climb, MAX_PITCH));
-
-    const yawError = Math.atan2(Math.sin(aim.yaw - f.yaw), Math.cos(aim.yaw - f.yaw));
+    const yawError = Math.atan2(Math.sin(yaw - f.yaw), Math.cos(yaw - f.yaw));
     // Wide, lazy turns in open water; the full turn rate only as something gets close.
-    const cramped = 1 - Math.min(1, freeDistance(k, f.yaw, f.pitch, 0) / (spec.length * 2.5));
-    const yawRate = clamp(yawError * 1.5, spec.maxTurn * (OPEN_WATER_TURN + (1 - OPEN_WATER_TURN) * cramped));
+    const cramped = wish.steer ? 1 - Math.min(1, water.freeDistance(k, f.yaw, f.pitch, 0) / (length * 2.5)) : 0;
+    const yawRate = clamp(yawError * 1.5, spec.maxTurn * (wish.turn + (1 - wish.turn) * cramped));
     intent.yawRate += clamp(yawRate - intent.yawRate, spec.maxTurn * TURN_EASE * dt);
     f.yaw += intent.yawRate * dt;
 
-    const pitchRate = clamp((aim.pitch - f.pitch) * 1.5, MAX_PITCH_RATE);
-    intent.pitchRate += clamp(pitchRate - intent.pitchRate, MAX_PITCH_RATE * TURN_EASE * dt);
-    f.pitch = clamp(f.pitch + intent.pitchRate * dt, MAX_PITCH);
+    const steep = !wish.steer || Math.abs(f.pitch) > MAX_PITCH;
+    const pitchLimit = steep && spec.maxTilt ? TILT_RATE : MAX_PITCH_RATE;
+    const pitchRate = clamp((pitch - f.pitch) * (spec.maxTilt ? 3 : 1.5), pitchLimit);
+    intent.pitchRate += clamp(pitchRate - intent.pitchRate, pitchLimit * TURN_EASE * dt);
+    f.pitch = clamp(f.pitch + intent.pitchRate * dt, maxTilt);
 
     const hx = Math.cos(f.yaw) * Math.cos(f.pitch), hy = Math.sin(f.pitch), hz = -Math.sin(f.yaw) * Math.cos(f.pitch);
     // Slower while the heading is far off, so that turns are made slowly.
     const turning = Math.min(1, Math.abs(yawError) / (Math.PI / 2));
-    const wanted = spec.cruise * (intent.hoverSeconds > 0 ? HOVER_PACE : intent.pace * (1 - 0.6 * turning));
-    const limit = APPROACH_RATE * freeDistance(k, f.yaw, f.pitch, 0);
-    const slowing = limit < f.speed ? BRAKING : ACCELERATION;
-    f.speed += Math.min(ACCELERATION * dt, Math.max(-slowing * dt, Math.min(wanted, limit) - f.speed));
+    let wanted = wish.speed * (1 - wish.slowInTurns * turning);
+    if (Math.abs(f.pitch) > STEEP) wanted = 0;
+    const limit = wanted < 0 || f.speed < 0
+      ? water.speedLimit(k, f.yaw + Math.PI, -f.pitch, APPROACH_RATE)
+      : water.speedLimit(k, f.yaw, f.pitch, APPROACH_RATE);
+    const before = f.speed;
+    const target = wanted >= 0 ? Math.min(wanted, limit) : Math.max(wanted, -limit);
+    const change = target - before;
+    // Toward rest, or past it, is braking, which in front of something is firm.
+    const slowing = change * before < 0;
+    const braking = spec.braking ?? BRAKING;
+    const acceleration = wish.acceleration || (spec.acceleration ?? ACCELERATION);
+    const rate = Math.abs(before) > limit ? braking : slowing ? Math.max(acceleration, braking / 4) : acceleration;
+    f.speed += clamp(change, rate * dt);
 
+    // Shut in: nowhere to go ahead or to any side, as in a pocket between corals that stand above it. The only way
+    // out is up, which its fins can manage.
+    if (!gliding) {
+      const way = wish.steer ? water.freeDistance(k, yaw, pitch, 0) : length;
+      intent.shutSeconds = way < length * SHUT_IN && Math.abs(f.speed) < 0.004 ? intent.shutSeconds + dt : 0;
+      if (intent.shutSeconds > SHUT_SECONDS) intent.lifting = true;
+      // Not steering, `way` is `length`: it is not looking for a way out.
+      else if (way >= length) intent.lifting = false;
+      if (intent.lifting) {
+        wish.driftX = wish.driftZ = 0;
+        wish.driftY = LIFT;
+      }
+    }
+
+    // The fins' own movement, eased in and out.
+    const ease = Math.min(1, 3 * dt);
+    intent.driftX += (wish.driftX - intent.driftX) * ease;
+    intent.driftY += (wish.driftY - intent.driftY) * ease;
+    intent.driftZ += (wish.driftZ - intent.driftZ) * ease;
+
+    const fromX = f.x, fromY = f.y, fromZ = f.z;
     f.x += hx * f.speed * dt;
     f.y += hy * f.speed * dt;
     f.z += hz * f.speed * dt;
+    // Braking takes room, and a turn can bring the glass or a coral into a fish's way with too little of it left:
+    // it goes no further into what its body would touch.
+    water.slide(k, f, fromX, fromY, fromZ);
+    if (!gliding) {
+      // Sculling never takes a fish anywhere it could not swim to.
+      const x = f.x + intent.driftX * dt, y = f.y + intent.driftY * dt, z = f.z + intent.driftZ * dt;
+      if (
+        Math.abs(x) <= water.halfWidthAt(k, z) &&
+        Math.abs(z) <= water.halfDepth[k]! &&
+        y <= water.ceilingAt(k, z) &&
+        y >= water.floorAt(k, x, z) &&
+        // A fish that has ended up inside a margin may still make its way out of it, upward.
+        (water.isOpen(k, x, y, z) || (y > f.y && !water.isOpen(k, f.x, f.y, f.z)))
+      ) {
+        f.x = x;
+        f.y = y;
+        f.z = z;
+      }
+      giveWay(k, f, fromX, fromY, fromZ);
+    }
+
+    // Tilted to look or peck, a turn or a step can swing the nose or tail down into something that the middle of
+    // the fish clears: whichever of turn, tilt and step did it is not made.
+    const dug = water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch);
+    if (dug > 0) {
+      const was = Math.max(0, water.tips(k, fromX, fromY, fromZ, yawBefore, pitchBefore)) + 1e-9;
+      if (dug > was) f.yaw = yawBefore;
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) {
+        // Levelling out would put an end into the floor or a coral, and a fish tilted far does not swim: its fins
+        // lift it until there is room, or it would hang there for good.
+        if (Math.abs(f.pitch) < Math.abs(pitchBefore)) intent.driftY = LIFT;
+        f.pitch = pitchBefore;
+      }
+      if (water.tips(k, f.x, f.y, f.z, f.yaw, f.pitch) > was) {
+        f.x = fromX;
+        f.y = fromY;
+        f.z = fromZ;
+      }
+    }
 
     // Beats per second: a slow idle stroke, plus the beats that carry the fish forward.
-    f.swimPhase += 2 * Math.PI * (0.6 + f.speed / (LENGTHS_PER_BEAT * spec.length)) * dt;
+    f.swimPhase += 2 * Math.PI * (0.6 + Math.abs(f.speed) / (LENGTHS_PER_BEAT * length)) * dt;
     f.bend += (intent.yawRate / spec.maxTurn - f.bend) * Math.min(1, 4 * dt);
+    f.beat += (wish.beat - f.beat) * Math.min(1, 6 * dt);
+
+    const fin = spec.fin ?? FIN;
+    let brake = 0, stroke = 1;
+    if (!gliding) {
+      const sculling = Math.hypot(intent.driftX, intent.driftY, intent.driftZ);
+      // Held out to stop or to back.
+      if (f.speed < -0.003) brake = 0.7;
+      else if (slowing && Math.abs(change) > 0.006) brake = Math.min(1, Math.abs(change) * 25);
+      // A tail that drives leaves the pectorals little to do.
+      stroke = spec.burst && wish.beat > 0.5
+        ? 0.3
+        : 0.75 + Math.min(0.5, sculling * 30 + Math.abs(f.bend) * 0.6 + (change > 0.01 ? 0.3 : 0));
+    }
+    // A fright that moves nothing shows in the fins alone.
+    brake = Math.max(brake, reactions.flare(k));
+    f.brake += (brake - f.brake) * Math.min(1, 5 * dt);
+    f.stroke += (stroke - f.stroke) * Math.min(1, 4 * dt);
+    f.finPhase += 2 * Math.PI * (fin.rest + fin.perMetre * Math.abs(f.speed)) * (1 + 0.3 * f.brake) * dt;
   }
 
+  for (let n = 0; n < drives.allGroups.length; n++) drives.begin(drives.allGroups[n]!);
   for (let k = 0; k < specs.length; k++) spawn(k);
   const previous: FishState[] = fish.map((f) => ({ ...f }));
 
   return {
     fish,
     previous,
-    step(dt) {
-      for (let k = 0; k < fish.length; k++) copyState(fish[k], previous[k]);
-      for (let k = 0; k < fish.length; k++) swim(k, dt);
+    step(dt, sight = null, clicks = 0) {
+      for (let k = 0; k < fish.length; k++) copyState(fish[k]!, previous[k]!);
+      cursor.step(dt, sight, clicks);
+      for (let k = 0; k < fish.length; k++) reactions.notice(k, dt);
+      drives.advance(dt);
+      for (let k = 0; k < fish.length; k++) {
+        water.survey(k);
+        drives.drive(k, dt);
+        reactions.react(k, dt, wish);
+        move(k, dt);
+      }
     },
   };
-}
-
-/** Spreads a number in [-1, 1] toward -1 and 1. */
-function towardEnds(value: number): number {
-  return Math.sign(value) * Math.sqrt(Math.abs(value));
-}
-
-function clamp(value: number, limit: number): number {
-  return Math.min(limit, Math.max(-limit, value));
-}
-
-/** Distance along one axis, moving at `rate` per metre travelled, until `position` passes `low` or `high`. */
-function distanceToBound(position: number, rate: number, low: number, high: number): number {
-  if (rate === 0) return Infinity;
-  return Math.max(0, ((rate > 0 ? high : low) - position) / rate);
 }
 
 function copyState(from: FishState, to: FishState): void {
@@ -404,4 +420,9 @@ function copyState(from: FishState, to: FishState): void {
   to.speed = from.speed;
   to.swimPhase = from.swimPhase;
   to.bend = from.bend;
+  to.beat = from.beat;
+  to.finPhase = from.finPhase;
+  to.stroke = from.stroke;
+  to.brake = from.brake;
+  to.scale = from.scale;
 }

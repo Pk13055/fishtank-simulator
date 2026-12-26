@@ -1,30 +1,30 @@
 import { expect, test } from 'vitest';
 import { createLean } from '../src/sim/lean';
 import { createStir, stirPoint } from '../src/sim/stir';
-import { cameraFrame, tankDims } from '../src/sim/tank';
+import { cameraFrame, TANK } from '../src/sim/tank';
 
-const dt = 1 / 60, d = tankDims(130);
+const dt = 1 / 60, d = TANK;
 
 test('a still or absent pointer leaves the water alone', () => {
-  const s = createStir(d);
+  const s = createStir();
   for (let i = 0; i < 300; i++) s.step(dt, { x: 0.1, y: 0.4, z: 0 }, 0); expect(s.state.strength).toBeLessThan(0.01);
   for (let i = 0; i < 300; i++) s.step(dt, null, 0); expect(s.state.strength).toBeLessThan(0.01);
 });
 
 test('faster movement stirs more, never above 1, and settles within 3 s', () => {
-  const run = (v: number) => { const s = createStir(d); for (let i = 0; i < 30; i++) s.step(dt, { x: -0.3 + v * i * dt, y: 0.4, z: 0 }, 0); return s; };
+  const run = (v: number) => { const s = createStir(); for (let i = 0; i < 30; i++) s.step(dt, { x: -0.3 + v * i * dt, y: 0.4, z: 0 }, 0); return s; };
   const slow = run(0.1), fast = run(0.8);
   expect(fast.state.strength).toBeGreaterThan(slow.state.strength); expect(run(50).state.strength).toBeLessThanOrEqual(1);
   for (let i = 0; i < 180; i++) fast.step(dt, null, 0); expect(fast.state.strength).toBeLessThan(0.05);
 });
 
 test('coming back in elsewhere is not a huge swipe', () => {
-  const s = createStir(d); for (let i = 0; i < 60; i++) s.step(dt, { x: -0.6, y: 0.4, z: 0 }, 0);
+  const s = createStir(); for (let i = 0; i < 60; i++) s.step(dt, { x: -0.6, y: 0.4, z: 0 }, 0);
   for (let i = 0; i < 60; i++) s.step(dt, null, 0); s.step(dt, { x: 0.6, y: 0.4, z: 0 }, 0); expect(s.state.strength).toBeLessThan(0.1);
 });
 
 test('a fast swipe travels in short steps from where it was', () => {
-  const s = createStir(d);
+  const s = createStir();
   s.step(dt, { x: -0.6, y: 0.4, z: 0 }, 0);
   for (let i = 0; i < 60; i++) {
     const before = s.state.x;
@@ -36,13 +36,13 @@ test('a fast swipe travels in short steps from where it was', () => {
 });
 
 test('clicks are counted through to the state', () => {
-  const s = createStir(d);
+  const s = createStir();
   s.step(dt, { x: 0, y: 0.4, z: 0 }, 2);
   expect(s.state.tap).toBe(2);
 });
 
 test('a click lands under the pointer, not under the finger trailing it', () => {
-  const s = createStir(d);
+  const s = createStir();
   s.step(dt, { x: -0.5, y: 0.4, z: 0 }, 0);
   s.step(dt, { x: 0.5, y: 0.4, z: 0.1 }, 1);
   expect(s.state.x).toBeLessThan(0);
@@ -82,7 +82,7 @@ test('the stirred point stays inside the tank', () => {
 
 /** A finger and the lean it causes, stepped together; `x` of null means the pointer is away. */
 function leaning() {
-  const stir = createStir(d);
+  const stir = createStir();
   const lean = createLean();
   return {
     lean,

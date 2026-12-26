@@ -1,13 +1,11 @@
 import { expect, test } from 'vitest';
 import { arrivalPoint, bubbleSchedule, createArrivals, isRising, mostRising, SWAY_SHARE, type Bubble } from '../src/sim/bubbleSchedule';
 import { bubbleSources, type BubbleRhythm } from '../src/sim/layout';
-import { tankDims } from '../src/sim/tank';
+import { TANK } from '../src/sim/tank';
 
-const SIZES = [60, 95, 130] as const;
-
-function schedule(size: (typeof SIZES)[number]) {
-  const d = tankDims(size);
-  const sources = bubbleSources(size);
+function schedule() {
+  const d = TANK;
+  const sources = bubbleSources();
   return { d, sources, columns: bubbleSchedule(d, sources) };
 }
 
@@ -18,12 +16,12 @@ function rhythmOf({ period, bubbles }: { period: number; bubbles: Bubble[] }) {
   return { longestLull: Math.max(...gaps), perSecond: births.length / period };
 }
 
-test.each(SIZES)('the same %i cm tank gives the same bubbles', (size) => {
-  expect(schedule(size).columns).toEqual(schedule(size).columns);
+test('the same tank gives the same bubbles', () => {
+  expect(schedule().columns).toEqual(schedule().columns);
 });
 
-test.each(SIZES)('in the %i cm tank every bubble reaches the surface before its column starts over', (size) => {
-  for (const { period, bubbles } of schedule(size).columns) {
+test('every bubble reaches the surface before its column starts over', () => {
+  for (const { period, bubbles } of schedule().columns) {
     for (const b of bubbles) {
       expect(b.birth).toBeGreaterThanOrEqual(0);
       expect(b.birth).toBeLessThan(period);
@@ -34,13 +32,13 @@ test.each(SIZES)('in the %i cm tank every bubble reaches the surface before its 
 });
 
 test('the vent comes in surges: its busiest second holds far more bubbles than its quietest', () => {
-  const { period, bubbles } = schedule(130).columns[0]!;
+  const { period, bubbles } = schedule().columns[0]!;
   const perSecond = Array.from({ length: period }, (_, s) => bubbles.filter((b) => Math.floor(b.birth) === s).length);
   expect(Math.max(...perSecond)).toBeGreaterThan(1.6 * Math.max(1, Math.min(...perSecond)));
 });
 
-test.each(SIZES)('a %i cm column gives many small bubbles, a good number of medium ones and a few big ones', (size) => {
-  for (const { source, bubbles } of schedule(size).columns) {
+test('a column gives many small bubbles, a good number of medium ones and a few big ones', () => {
+  for (const { source, bubbles } of schedule().columns) {
     if (source.rhythm === 'blip') continue;
     const mm = bubbles.map((b) => b.radius * 2000);
     const small = mm.filter((v) => v >= 2 && v <= 4).length;
@@ -53,23 +51,23 @@ test.each(SIZES)('a %i cm column gives many small bubbles, a good number of medi
   }
 });
 
-test.each(SIZES)('the %i cm sources gurgle differently: a hard vent, a lazy stone and a chest that only blips', (size) => {
-  const { columns } = schedule(size);
+test('the sources gurgle differently: a hard vent, a lazy stone and a chest that only blips', () => {
+  const { columns } = schedule();
   const of = (rhythm: BubbleRhythm) => columns.filter((c) => c.source.rhythm === rhythm).map(rhythmOf);
   const [vent] = of('vent');
   const [chest] = of('blip');
   expect(vent!.perSecond).toBeGreaterThan(100);
   expect(chest!.perSecond).toBeLessThan(1.5);
   expect(chest!.longestLull).toBeGreaterThan(2);
-  expect(of('lazy').length).toBe(size === 60 ? 0 : 1);
+  expect(of('lazy').length).toBe(1);
   for (const lazy of of('lazy')) {
     expect(vent!.perSecond).toBeGreaterThan(lazy.perSecond * 4);
     expect(lazy.longestLull).toBeGreaterThan(vent!.longestLull);
   }
 });
 
-test.each(SIZES)('in the %i cm tank bubbles rise at 0.18 to 0.32 m/s, big ones faster than small', (size) => {
-  const bubbles = schedule(size).columns.flatMap((c) => c.bubbles);
+test('bubbles rise at 0.18 to 0.32 m/s, big ones faster than small', () => {
+  const bubbles = schedule().columns.flatMap((c) => c.bubbles);
   for (const { speed } of bubbles) {
     expect(speed).toBeGreaterThanOrEqual(0.18);
     expect(speed).toBeLessThanOrEqual(0.32);
@@ -79,8 +77,8 @@ test.each(SIZES)('in the %i cm tank bubbles rise at 0.18 to 0.32 m/s, big ones f
   expect(Math.min(...speeds(10, 16))).toBeGreaterThan(Math.max(...speeds(2, 4)));
 });
 
-test.each(SIZES)('in the %i cm tank a bubble breaks the surface within its column', (size) => {
-  const { d, columns } = schedule(size);
+test('a bubble breaks the surface within its column', () => {
+  const { d, columns } = schedule();
   columns.forEach((column, number) => {
     const { source, bubbles } = column;
     for (const bubble of bubbles) {
@@ -92,8 +90,8 @@ test.each(SIZES)('in the %i cm tank a bubble breaks the surface within its colum
   });
 });
 
-test.each(SIZES)('in the %i cm tank every bubble arrives once a period, also across the boundary', (size) => {
-  const { columns } = schedule(size);
+test('every bubble arrives once a period, also across the boundary', () => {
+  const { columns } = schedule();
   const fromRadius = 0.0025;
   const step = 1 / 60;
   /** Long enough for every column to start over at least twice. */
@@ -126,13 +124,13 @@ test.each(SIZES)('in the %i cm tank every bubble arrives once a period, also acr
 });
 
 test('a column with no bubble big enough to arrive is left out', () => {
-  const { columns } = schedule(60);
+  const { columns } = schedule();
   const arriveUpTo = createArrivals(columns, 1, () => expect.unreachable());
   arriveUpTo(100);
 });
 
-test.each(SIZES)('in the %i cm tank a bubble counts as rising from the source to the surface, also across the period’s end', (size) => {
-  for (const { period, bubbles } of schedule(size).columns) {
+test('a bubble counts as rising from the source to the surface, also across the period’s end', () => {
+  for (const { period, bubbles } of schedule().columns) {
     for (const b of bubbles) {
       // As the drawing has it: the age is the time since it last left, within one period.
       for (const age of [0, b.duration / 2, b.duration]) {
@@ -144,8 +142,8 @@ test.each(SIZES)('in the %i cm tank a bubble counts as rising from the source to
 });
 
 // Only the bubbles in flight are drawn, from a pool of this many for each column.
-test.each(SIZES)('in the %i cm tank a column’s pool holds every bubble in flight at any moment', (size) => {
-  for (const column of schedule(size).columns) {
+test('a column’s pool holds every bubble in flight at any moment', () => {
+  for (const column of schedule().columns) {
     const most = mostRising(column);
     let seen = 0;
     for (let clock = 0; clock < column.period; clock += 1 / 60) {
@@ -158,4 +156,17 @@ test.each(SIZES)('in the %i cm tank a column’s pool holds every bubble in flig
     expect(most).toBeLessThanOrEqual(seen * 1.05 + 2);
     if (column.source.rhythm === 'vent') expect(most).toBeLessThan(column.bubbles.length / 5);
   }
+});
+
+test('a follower started late tells of what arrives from then on, as one from the start does', () => {
+  const columns = bubbleSchedule(TANK, bubbleSources());
+  const heard = (from: number | undefined) => {
+    const dues: number[] = [];
+    const follow = createArrivals(columns, 0.003, (_bubble, _column, number, due) => dues.push(number * 1e6 + due), from);
+    for (let time = from ?? 0; time <= 1000; time += 0.5) follow(time);
+    return dues;
+  };
+  const late = heard(900);
+  expect(late.length).toBeGreaterThan(0);
+  expect(late).toEqual(heard(undefined).filter((due) => due % 1e6 > 900));
 });

@@ -1,5 +1,3 @@
-import type { TankSize } from './settings';
-
 /**
  * Metres. The origin is the centre of the tank floor, +y is up and +z is toward the viewer,
  * so the front pane is at z = depth / 2.
@@ -24,30 +22,16 @@ export type TankDims = {
  */
 const WATER_OVER_FRAME = 1.57;
 
-const dims = (width: number, framedHeight: number, depth: number): Readonly<TankDims> => ({
-  width,
-  framedHeight,
-  waterHeight: framedHeight * WATER_OVER_FRAME,
-  depth,
-});
-
-const TANK_DIMS: Record<TankSize, Readonly<TankDims>> = {
-  60: dims(0.6, 0.35, 0.32),
-  95: dims(0.95, 0.545, 0.51),
-  130: dims(1.3, 0.74, 0.7),
+/** The tank: 130 cm wide. */
+export const TANK: Readonly<TankDims> = {
+  width: 1.3,
+  framedHeight: 0.74,
+  waterHeight: 0.74 * WATER_OVER_FRAME,
+  depth: 0.7,
 };
-
-export function tankDims(size: TankSize): TankDims {
-  return TANK_DIMS[size];
-}
 
 /** Refractive index of water; the air's is 1. */
 export const WATER_INDEX = 1.333;
-
-/** The size of a tank against the 130 cm one, by height: lengths chosen for the 130 cm tank are scaled by it. */
-export function tankScale(d: TankDims): number {
-  return d.framedHeight / TANK_DIMS[130].framedHeight;
-}
 
 export const FOV_DEG = 37;
 
@@ -110,7 +94,10 @@ export function fitFrame(winW: number, winH: number): { width: number; height: n
   return { width, height };
 }
 
-/** Length of the line from `cam` to `p` that lies behind the front pane (z < `frontZ`), where the water is. */
+/**
+ * Length of the line from `cam` to `p` that lies behind the front pane (z < `frontZ`), where the water is. `cam`
+ * must be in front of the pane (z > `frontZ`); behind it the result means nothing.
+ */
 export function waterPath(p: Vec3, cam: Vec3, frontZ: number): number {
   if (p.z >= frontZ) return 0;
   const distance = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);

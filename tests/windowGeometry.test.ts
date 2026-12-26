@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { tankDims } from '../src/sim/tank';
+import { TANK } from '../src/sim/tank';
 import { beamSpans, windowOnPane } from '../src/sim/windowGeometry';
 
-test.each([60, 95, 130] as const)('the window of the %i cm tank is seen on the back pane, under the water line', (size) => {
-  const d = tankDims(size), glass = windowOnPane(d);
+test('the window is seen on the back pane, under the water line', () => {
+  const d = TANK, glass = windowOnPane(d);
   expect(glass.left).toBeGreaterThan(-d.width / 2);
   expect(glass.right).toBeLessThan(d.width / 2);
   expect(glass.bottom).toBeGreaterThan(0.4 * d.framedHeight);
@@ -11,8 +11,8 @@ test.each([60, 95, 130] as const)('the window of the %i cm tank is seen on the b
   expect((glass.right - glass.left) / (glass.top - glass.bottom)).toBeCloseTo(2.07, 1);
 });
 
-test.each([60, 95, 130] as const)('one beam per pane of the %i cm window, inside the glass, with gaps at the bars', (size) => {
-  const glass = windowOnPane(tankDims(size)), spans = beamSpans(glass);
+test('one beam per pane of the window, inside the glass, with gaps at the bars', () => {
+  const glass = windowOnPane(TANK), spans = beamSpans(glass);
   expect(spans).toHaveLength(3);
   const edges = [glass.left, ...glass.uprights, glass.right];
   spans.forEach(([from, to], i) => {

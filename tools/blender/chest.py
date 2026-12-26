@@ -131,4 +131,5 @@ def main():
     print("triangles", common.triangle_count(low), "gold", common.triangle_count(gold))
 
 
-main()
+if __name__ == "__main__":
+    main()

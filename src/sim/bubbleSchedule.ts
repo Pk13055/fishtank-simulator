@@ -141,12 +141,14 @@ export function arrivalPoint(
 /**
  * Follows the bubbles of at least `fromRadius` metres to the surface. The returned function, called with a time
  * that never goes back, calls `arrive` once for each that has got there since the last call, in the order they
- * did in its column, with the time `due` at which it did. It allocates nothing.
+ * did in its column, with the time `due` at which it did. It allocates nothing. What got there by the time
+ * `from` is not told.
  */
 export function createArrivals(
   columns: readonly BubbleColumn[],
   fromRadius: number,
   arrive: (bubble: Bubble, column: BubbleColumn, number: number, due: number) => void,
+  from?: number,
 ): (time: number) => void {
   const queues = columns
     .map((column, number) => ({
@@ -161,6 +163,13 @@ export function createArrivals(
       arrived: 0,
     }))
     .filter(({ arrivals }) => arrivals.length > 0);
+  if (from !== undefined) {
+    for (const queue of queues) {
+      const periods = Math.floor(from / queue.column.period);
+      const into = from - periods * queue.column.period;
+      queue.arrived = periods * queue.arrivals.length + queue.arrivals.filter(({ at }) => at <= into).length;
+    }
+  }
   return (time) => {
     for (const queue of queues) {
       const { column, number, arrivals } = queue;

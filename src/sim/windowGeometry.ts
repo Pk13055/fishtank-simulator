@@ -2,9 +2,9 @@
  * The window on the wall behind the tank, and where it is seen on the back pane. Its drawing, the sunlight it
  * lets in and the sun's beams all take their shape from here.
  */
-import { cameraFrame, tankScale, WATER_INDEX, type TankDims } from './tank';
+import { cameraFrame, WATER_INDEX, type TankDims } from './tank';
 
-/** From the back pane to the wall. Lengths on the wall are for the 130 cm tank; other tanks scale them. */
+/** From the back pane to the wall. */
 export const WALL_DISTANCE = 1;
 /**
  * The window: its middle, sideways from the tank's and above the floor, and half the size of its opening. Twice
@@ -38,21 +38,20 @@ export type WindowOnPane = {
 };
 
 export function windowOnPane(d: TankDims): WindowOnPane {
-  const scale = tankScale(d);
   const camera = cameraFrame(d);
   // How much smaller a thing on the wall looks at the pane, the view ray being bent on its way out.
-  const shrink = 1 + (WATER_INDEX * WALL_DISTANCE * scale) / (camera.z + d.depth / 2);
-  const x = (onWall: number) => ((WINDOW_X + onWall) * scale) / shrink;
-  const y = (onWall: number) => camera.y + ((WINDOW_HEIGHT + onWall) * scale - camera.y) / shrink;
+  const shrink = 1 + (WATER_INDEX * WALL_DISTANCE) / (camera.z + d.depth / 2);
+  const x = (onWall: number) => (WINDOW_X + onWall) / shrink;
+  const y = (onWall: number) => camera.y + (WINDOW_HEIGHT + onWall - camera.y) / shrink;
   return {
     left: x(-HALF_WIDTH),
     right: x(HALF_WIDTH),
     bottom: y(-HALF_HEIGHT),
     top: y(HALF_HEIGHT),
     uprights: [x(-BAR_X), x(BAR_X)],
-    barHalfWidth: (BAR_HALF_WIDTH * scale) / shrink,
+    barHalfWidth: BAR_HALF_WIDTH / shrink,
     cross: y(CROSS_BAR_HEIGHT),
-    crossHalfWidth: (CROSS_BAR_HALF_WIDTH * scale) / shrink,
+    crossHalfWidth: CROSS_BAR_HALF_WIDTH / shrink,
   };
 }
 

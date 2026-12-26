@@ -118,7 +118,73 @@ def normalise(objects, by=None):
         set_positions(obj, (positions(obj) - (lo + hi) / 2) / (hi[0] - lo[0]))
 
 
+def straighten(obj, *followers, cell=0.02):
+    """Moves every part of `obj`'s middle plane onto y = 0: takes out the sideways bend and twist that
+    `to_fish_axes`, which only follows the middle line along x, leaves. The `followers`, such as the eyes, are
+    moved by the same amounts, so that they stay in place on `obj`. Call with no pectoral fins on."""
+    co = positions(obj)
+    at = (co[:, [0, 2]] - [-0.6, -0.6]) / cell
+    cells = at.astype(int)
+    size = int(1.2 / cell)
+    low, high = np.full((size, size), np.inf), np.full((size, size), -np.inf)
+    np.minimum.at(low, tuple(cells.T), co[:, 1])
+    np.maximum.at(high, tuple(cells.T), co[:, 1])
+    filled = np.isfinite(low)
+    middle = np.zeros((size, size))
+    middle[filled] = (low[filled] + high[filled]) / 2
+    middle = blur(middle, 1.5) / np.maximum(blur(filled.astype(float), 1.5), 1e-9)
+    for part in (obj, *followers):
+        co = positions(part)
+        # Read between the cells, or the surface would step.
+        i, j = ((co[:, [0, 2]] - [-0.6, -0.6]) / cell - 0.5).T
+        i0, j0 = i.astype(int), j.astype(int)
+        fi, fj = i - i0, j - j0
+        co[:, 1] -= (middle[i0, j0] * (1 - fi) + middle[i0 + 1, j0] * fi) * (1 - fj) \
+            + (middle[i0, j0 + 1] * (1 - fi) + middle[i0 + 1, j0 + 1] * fi) * fj
+        set_positions(part, co)
+
+
 # --- geometry repair --------------------------------------------------------------------------
+
+
+def shut_mouth(obj, hinge, slope, angle, reach=0.045):
+    """Turns the lower jaw up by `angle` about the side-view `hinge`, to shut a specimen's gaping mouth. The gap
+    between the jaws runs forward from the hinge at `slope`; the throat starts to turn `reach` behind the hinge."""
+    co = positions(obj)
+    x, z = co[:, 0], co[:, 2]
+    hinge_x, hinge_z = hinge
+    gap = hinge_z + (x - hinge_x) * slope
+    weight = smoothstep(hinge_x - reach, hinge_x + 0.012, x) * (1 - smoothstep(-0.004, 0.004, z - gap))
+    turn = angle * weight
+    dx, dz = x - hinge_x, z - hinge_z
+    co[:, 0] = hinge_x + dx * np.cos(turn) - dz * np.sin(turn)
+    co[:, 2] = hinge_z + dx * np.sin(turn) + dz * np.cos(turn)
+    set_positions(obj, co)
+
+
+def taper_stalk(obj, start, end, height):
+    """Thins the cut end of the tail stalk, `start` to `end` behind the middle, to an edge about `height`, so
+    that a new tail fin grows out of it."""
+    co = positions(obj)
+    amount = smoothstep(start, end, -co[:, 0])
+    co[:, 1] *= 1 - 0.96 * amount
+    co[:, 2] = height + (co[:, 2] - height) * (1 - 0.3 * amount)
+    # The cut follows the old triangles: trim its zigzag to one clean edge, rounded as a fish's tail base is.
+    co[:, 0] = np.maximum(co[:, 0], -end + 0.012 + 6 * (co[:, 2] - height) ** 2)
+    set_positions(obj, co)
+    dissolve_slivers(obj, start)
+
+
+def dissolve_slivers(obj, start):
+    """Removes the slivers that trimming the stalk leaves more than `start` behind the middle, which would show as
+    dark flecks."""
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    bmesh.ops.dissolve_degenerate(
+        mesh, edges=[e for e in mesh.edges if all(-v.co.x > start for v in e.verts)], dist=0.0015)
+    bmesh.ops.triangulate(mesh, faces=[f for f in mesh.faces if len(f.verts) > 3])
+    mesh.to_mesh(obj.data)
+    mesh.free()
 
 
 def ellipse_distance(points, centre, radii):
@@ -272,6 +338,16 @@ def flank_fit(co, thickness, side, centre, radii):
         factors = np.linalg.lstsq(rows[keep], values[keep], rcond=None)[0]
         keep = np.abs(rows @ factors - values) < 0.006
     return lambda points: terms(points) @ factors
+
+
+def close_holes(obj):
+    """Closes the pinholes that decimation can leave, which show as dark flecks."""
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    filled = bmesh.ops.holes_fill(mesh, edges=[e for e in mesh.edges if e.is_boundary], sides=0)["faces"]
+    bmesh.ops.triangulate(mesh, faces=filled)
+    mesh.to_mesh(obj.data)
+    mesh.free()
 
 
 def cut_and_fill(obj, cut):
@@ -490,6 +566,164 @@ def light_version(obj, triangles):
     return copy
 
 
+# --- sheets ---------------------------------------------------------------------------------------
+
+
+def sheet(across, along, point, masks_at):
+    """A single sheet of triangles: `point(u, v)` with `across` steps of u and `along` steps of v. Returns the
+    points, faces, (u, v) of each point and its masks."""
+    co, uvs, masks, faces = [], [], [], []
+    for j in range(along + 1):
+        for i in range(across + 1):
+            u, v = i / across, j / along
+            co.append(point(u, v))
+            uvs.append((u, v))
+            masks.append(masks_at(u, v))
+    row = across + 1
+    for j in range(along):
+        for i in range(across):
+            a = j * row + i
+            faces.append((a, a + 1, a + row + 1, a + row))
+    return co, faces, uvs, masks
+
+
+def join_sheets(sheets):
+    co, faces, uvs, masks = [], [], [], []
+    for sheet_co, sheet_faces, sheet_uvs, sheet_masks in sheets:
+        faces.extend(tuple(index + len(co) for index in face) for face in sheet_faces)
+        co.extend(sheet_co)
+        uvs.extend(sheet_uvs)
+        masks.extend(sheet_masks)
+    return co, faces, uvs, masks
+
+
+def facing(part, side):
+    """`part` with its faces wound so that they look toward `side` along y."""
+    co, faces, uvs, masks = part
+    normal = sum(((co[f[1]] - co[f[0]]).cross(co[f[3]] - co[f[0]]) for f in faces), Vector())
+    if normal.y * side < 0:
+        faces = [face[::-1] for face in faces]
+    return co, faces, uvs, masks
+
+
+def part_object(name, part, material):
+    co, faces, uvs, masks = part
+    obj = new_object(name, co, faces, uvs, material)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    set_masks(obj, masks)
+    return obj
+
+
+def curve(points, t):
+    """The point a share `t` of the way along the smooth (Catmull-Rom) curve through the side-view `points`."""
+    p = np.array(points, dtype=float)
+    if len(p) == 2:
+        return p[0] + (p[1] - p[0]) * t
+    p = np.concatenate([[2 * p[0] - p[1]], p, [2 * p[-1] - p[-2]]])
+    lengths = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p[1:-1], axis=0), axis=1))])
+    at = t * lengths[-1]
+    i = min(int(np.searchsorted(lengths, at, side="right")), len(lengths) - 1) - 1
+    u = (at - lengths[i]) / (lengths[i + 1] - lengths[i])
+    a, b, c, d = p[i : i + 4]
+    return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * b - a - 3 * c + d)))
+
+
+def patch_point(base, lead, outer, trail, u, v):
+    """The side-view (x, z) at (u, v) of the surface that fills four curves. `base` and `outer` run from u = 0
+    to 1, `lead` (at u = 0) and `trail` (at u = 1) from v = 0 to 1. The corners of neighbouring curves must
+    coincide."""
+    return (
+        (1 - v) * curve(base, u) + v * curve(outer, u) + (1 - u) * curve(lead, v) + u * curve(trail, v)
+        - ((1 - u) * (1 - v) * np.array(base[0]) + u * (1 - v) * np.array(base[-1])
+           + (1 - u) * v * np.array(outer[0]) + u * v * np.array(outer[-1]))
+    )
+
+
+def fin_patch(curves, segments, masks_at, y=lambda u, v: 0.0):
+    """A clean new fin: a single sheet filling the four side-view `curves` of `patch_point`: (base, leading
+    edge, rim, trailing edge), the base hidden in the body. u runs across the rays, v from the base to the rim."""
+
+    def point(u, v):
+        x, z = patch_point(*curves, u, v)
+        return Vector((x, y(u, v), z))
+
+    return sheet(*segments, point, masks_at)
+
+
+def pectoral_fans(body, name, material, segments, base, length, profile, angles, sweep, rays, cup=0.006, round_root=0.014):
+    """One thin, clear fan on each side, rooted just inside the flank, with the shader masks: R = 0 at the base
+    to 1 at the rim, G = thinness, B = 1. `base` is the (x, z) of the top and bottom of the root, `length` the
+    longest ray and `profile` the ray lengths as shares of it from the bottom ray to the top one, `angles` those
+    two rays' angles up from backward, and `sweep` how far the fan stands out from the flank. The outer rays
+    start `round_root` further back than the middle ones, so that the root is no straight line."""
+    (top_x, top_z), (bottom_x, bottom_z) = base
+    sheets = []
+    for side in (1, -1):
+        top = Vector((top_x, side * (surface_y(body, top_x, top_z, side) - 0.004), top_z))
+        bottom = Vector((bottom_x, side * (surface_y(body, bottom_x, bottom_z, side) - 0.004), bottom_z))
+        backward = Vector((-math.cos(sweep), side * math.sin(sweep), 0))
+        up = Vector((0, 0, 1))
+        out = backward.cross(up).normalized()
+        if out.y * side < 0:
+            out.negate()
+
+        def point(u, v):
+            angle = angles[0] + (angles[1] - angles[0]) * u
+            reach = length * np.interp(u, np.linspace(0, 1, len(profile)), profile)
+            # The membrane sags a little between the ray tips.
+            reach *= 1 - 0.02 * (1 - math.cos(math.tau * u * rays))
+            root = bottom.lerp(top, u) + backward * (round_root * (2 * u - 1) ** 2)
+            tip = root + (backward * math.cos(angle) + up * math.sin(angle)) * reach
+            return root.lerp(tip, v) + out * (cup * math.sin(math.pi * v) * (1 - (2 * u - 1) ** 2))
+
+        sheets.append(facing(sheet(*segments, point, lambda u, v: (v, 0.6 + 0.4 * v, 1.0, 1.0)), side))
+
+    return part_object(name, join_sheets(sheets), material)
+
+
+def texture(name, width, height, paint):
+    """A packed image painted by `paint(u, v)`, which returns (height, width, 4) values."""
+    v, u = (np.mgrid[0:height, 0:width] + 0.5) / np.array([height, width])[:, None, None]
+    image = bpy.data.images.new(name, width, height, alpha=True)
+    image.pixels.foreach_set(np.clip(paint(u, v), 0, 1).astype(np.float32).ravel())
+    image.pack()
+    return image
+
+
+
+def fin_grain(u, v, rays):
+    """Fine streaks running along a fin's rays, in -1..1."""
+    return value_noise(np.stack([u * rays, v * 3, u * 0], -1), 1.0)
+
+
+def smoothed_in_side_view(point, values, covered, cell=0.002, sigma=2.5):
+    """`values` of the texels blurred over the fish's surface as seen from the side, each flank by itself. A blur
+    over the texture instead would run from one of its islands into the next. The blur is `sigma` cells of `cell`
+    wide."""
+    size = (int(1.2 / cell), int(1.2 / cell))
+    column = (point[..., 0] + 0.6) / cell
+    row = (point[..., 2] + 0.6) / cell
+    result = values.copy()
+    for side in (point[..., 1] >= 0, point[..., 1] < 0):
+        where = covered & side
+        at = (row[where].astype(int), column[where].astype(int))
+        total, count = np.zeros(size), np.zeros(size)
+        np.add.at(total, at, values[where])
+        np.add.at(count, at, 1)
+        mean = blur(total, sigma) / np.maximum(blur(count, sigma), 1e-9)
+        # Read between the cells, or the edges would step.
+        i, j = column[where] - 0.5, row[where] - 0.5
+        i0, j0 = i.astype(int), j.astype(int)
+        fi, fj = i - i0, j - j0
+        result[where] = (mean[j0, i0] * (1 - fi) + mean[j0, i0 + 1] * fi) * (1 - fj) \
+            + (mean[j0 + 1, i0] * (1 - fi) + mean[j0 + 1, i0 + 1] * fi) * fj
+    return result
+
+
 # --- textures ---------------------------------------------------------------------------------
 
 
@@ -609,6 +843,15 @@ def skin_sampler(obj, pixels):
     return sample
 
 
+def halve_data_maps(name):
+    """For an animal small on screen: keeps the relief and occlusion `common.bake_to` made for the object `name`
+    at half the colour's size."""
+    for map_name in ("normal", "ao"):
+        image = bpy.data.images[f"{name}_{map_name}"]
+        image.scale(image.size[0] // 2, image.size[1] // 2)
+        image.save()
+
+
 # --- new parts --------------------------------------------------------------------------------
 
 
@@ -671,13 +914,15 @@ def eye_material(image):
     return material
 
 
-def add_eyes(body, name, eyes, radius, dome_share, image):
+def add_eyes(body, name, eyes, radius, dome_share, image, rings=9, segments=48, socket_cuts=2):
     """Sinks the clouded lenses into the head and sets a domed, clear-coated eye showing `image` in each socket.
 
     `eyes` maps a side (+1 = the fish's left, +y) to the eye's side-view (x, z) centre; `dome_share` is the
-    height of the cornea above its rim as a share of `radius`."""
+    height of the cornea above its rim as a share of `radius`. A small fish takes fewer `rings`, `segments`
+    and `socket_cuts` (how finely the skin round the socket is subdivided)."""
     for side, (x, z) in eyes.items():
-        subdivide_near(body, (x, side * surface_y(body, x, z, side), z), radius * 1.5, 2)
+        if socket_cuts:
+            subdivide_near(body, (x, side * surface_y(body, x, z, side), z), radius * 1.5, socket_cuts)
 
     co_list, faces, uvs = [], [], []
     for side, (x, z) in eyes.items():
@@ -708,7 +953,6 @@ def add_eyes(body, name, eyes, radius, dome_share, image):
         co[lumps] -= np.array(normal) * np.maximum(height[lumps], 0)[:, None]
         set_positions(body, co)
 
-        rings, segments = 9, 48
         start = len(co_list)
         dome = dome_share * radius
         # (distance from the axis as a share of the radius, height over the rim plane, texture radius)
