@@ -41,11 +41,17 @@ const escape = () => page.activeElement.fire('keydown', { key: 'Escape' });
 /** The controls over a stand-in tank that records what they ask of it; `extra` gives the optional ones. */
 function setUp(extra: Partial<TankControls> = {}, { open = false, settings = { ...DEFAULT_SETTINGS } } = {}) {
   const onChange = vi.fn();
-  const setSunPin = vi.fn();
+  const setDay = vi.fn();
+  const setLampByHand = vi.fn();
   const setVividness = vi.fn();
-  const tank: TankControls = { sunSeconds: () => 1000, sunPin: null, setSunPin, vividness: 0.87, setVividness, ...extra };
+  const tank: TankControls = {
+    sunSeconds: () => 1000, sunPin: null, setDay, lampLevel: () => settings.lamp, setLampByHand,
+    vividness: 0.87, setVividness, ...extra,
+  };
+  // As the stage does, so that the level read back is the lamp's own.
+  onChange.mockImplementation((next) => Object.assign(settings, next));
   const controls = createControls(settings, onChange, tank, { open });
-  return { controls, onChange, setSunPin, setVividness };
+  return { controls, onChange, setDay, setLampByHand, setVividness };
 }
 
 const expectOpen = (open: boolean) => {
@@ -215,24 +221,46 @@ describe('the options', () => {
     expect(byId('fc-colour').getAttribute('aria-valuetext')).toBe('50%');
   });
 
-  it('holds the sun where the slider is put, or where it is when the day is stopped', () => {
-    const { setSunPin } = setUp();
+  it('moves the day to where the slider is put, and lets it pass or not as the switch says', () => {
+    let at = 1000;
+    const { setDay } = setUp({ sunSeconds: () => at });
     const run = byClass('fc-switch');
     expect(run.checked).toBe(true);
     slide(byId('fc-time'), 300);
-    expect(setSunPin).toHaveBeenLastCalledWith(300);
-    expect(run.checked).toBe(false);
+    expect(setDay).toHaveBeenLastCalledWith(300, true);
+    expect(run.checked).toBe(true);
     expect(byId('fc-time').getAttribute('aria-valuetext')).toBe('Noon');
-    flip(run, true);
-    expect(setSunPin).toHaveBeenLastCalledWith(null);
-    flip(run, false);
     // The stand-in's sun is at 1000 s, a day and 220 s.
-    expect(setSunPin).toHaveBeenLastCalledWith(1000 - DAY_SECONDS - EVENING_SECONDS);
+    flip(run, false);
+    expect(setDay).toHaveBeenLastCalledWith(1000 - DAY_SECONDS - EVENING_SECONDS, false);
+    slide(byId('fc-time'), 450);
+    expect(setDay).toHaveBeenLastCalledWith(450, false);
+    expect(run.checked).toBe(false);
+    at = 450;
+    flip(run, true);
+    expect(setDay).toHaveBeenLastCalledWith(450, true);
+  });
+
+  it('gives the lamp back to the day when the day slider is moved, not when the day is stopped', () => {
+    const { setLampByHand } = setUp();
+    flip(byClass('fc-switch'), false);
+    expect(setLampByHand).not.toHaveBeenCalled();
+    slide(byId('fc-time'), 300);
+    expect(setLampByHand).toHaveBeenLastCalledWith(false);
+  });
+
+  it('shows the level the lamp is at, and takes it by hand when slid', () => {
+    let level = 0;
+    const { setLampByHand } = setUp({ lampLevel: () => level }, { open: true });
+    expect(byId('fc-lamp').value).toBe('0');
+    level = 0.5;
+    slide(byId('fc-lamp'), 0.5);
+    expect(setLampByHand).toHaveBeenLastCalledWith(true);
   });
 
   it('brings back the defaults on reset, whatever the page opened with', () => {
     const setMode = vi.fn();
-    const { onChange, setSunPin, setVividness } = setUp(
+    const { onChange, setDay, setLampByHand, setVividness } = setUp(
       { sunPin: 300, mode: () => 'performance', setMode },
       { settings: { clarity: 0.1, lamp: 1 } },
     );
@@ -240,7 +268,8 @@ describe('the options', () => {
     page.find((element) => element.className === 'fc-reset')!.fire('click');
     expect(onChange).toHaveBeenLastCalledWith(DEFAULT_SETTINGS);
     expect(setVividness).toHaveBeenLastCalledWith(0.87);
-    expect(setSunPin).toHaveBeenLastCalledWith(null);
+    expect(setDay).toHaveBeenLastCalledWith(1000 - DAY_SECONDS - EVENING_SECONDS, true);
+    expect(setLampByHand).toHaveBeenLastCalledWith(false);
     expect(setMode).toHaveBeenLastCalledWith('quality');
     expect(byId('fc-lamp').value).toBe(String(DEFAULT_SETTINGS.lamp));
     expect(byId('fc-clarity').value).toBe(String(DEFAULT_SETTINGS.clarity));

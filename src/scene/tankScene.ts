@@ -13,7 +13,8 @@ import { createPlants } from '../flora/plants';
 import { createSway } from '../flora/sway';
 import type { Quality } from '../renderer/quality';
 import { createCrawlers } from '../sim/crawlers';
-import { CYCLE_START, sunAt, type SunState } from '../sim/dayCycle';
+import { sunNow, type DayClock, type LampSwitch } from '../sim/dayClock';
+import { sunAt, type SunState } from '../sim/dayCycle';
 import { createFishSim } from '../sim/fishMotion';
 import { bubbleSources, fishObstacles, layoutDecor, layoutReef, layoutRocks, layoutRubble, pointsOfInterest, reefObstacles } from '../sim/layout';
 import { createLean } from '../sim/lean';
@@ -123,8 +124,6 @@ export type TankScene = {
   update(alpha: number, time: number): void;
   /** Applies clarity and lamp strength. */
   applySettings(s: Settings): void;
-  /** Holds the sun at `seconds` after sunrise, or with null lets the day run; see `parseSunPin`. */
-  setSunPin(seconds: number | null): void;
   dispose(): void;
 };
 
@@ -154,8 +153,10 @@ export function createTankScene(ctx: {
   renderer: THREE.WebGPURenderer;
   quality: Quality;
   settings: Settings;
-  /** Seconds after sunrise to hold the sun at, or null to let the day run with the simulation. */
-  sunPin: number | null;
+  /** The caller's, read every frame: where the day is. */
+  clock: DayClock;
+  /** The caller's: what the lamp is at, of the strength the settings give it. */
+  lampSwitch: LampSwitch;
   /** Whether the snail loses its grip at once (`?snail=fall`). */
   snailFalls: boolean;
   /** The caller's, as `Models` says. */
@@ -291,7 +292,10 @@ export function createTankScene(ctx: {
   }
   let settings = ctx.settings;
 
-  let sunPin = ctx.sunPin;
+  /** The settings as drawn: the player's, with the lamp as it goes by the day. */
+  const lit: Settings = { ...ctx.settings };
+  /** The sun's seconds after sunrise in the last frame. */
+  let sunSeconds = 0;
   // The bubbles are drawn at the tank's own age (`life.stepped`), not at the game's time: the ripples, which are
   // stepped with it, ring where and when they surface.
 
@@ -301,20 +305,29 @@ export function createTankScene(ctx: {
   const applyDaylight = () => {
     const lampShare = THREE.MathUtils.lerp(LAMP_SHARE_UNLIT, LAMP_SHARE_SUNLIT, sunState.strength);
     const fillGain = THREE.MathUtils.lerp(1, SUNLIT_FILL_GAIN, sunState.strength);
-    const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, settings.lamp);
+    const floorLight = THREE.MathUtils.lerp(LAMP_FLOOR_LIGHT_OFF, LAMP_FLOOR_LIGHT_FULL, lit.lamp);
     // Inverse-square falloff: undone here, so that the figures are the light that arrives on the floor.
     keyLight.intensity = floorLight * lampShare * lampHeight * lampHeight;
-    lampGain.copy(UNLIT_SHAFTS).lerp(FULL_SHAFTS, sunState.strength).multiplyScalar(lampShaftGain(d, lampHeight, settings.lamp));
-    scene.environmentIntensity = fillLight(settings.lamp, sunState.daylight) * fillGain;
+    lampGain.copy(UNLIT_SHAFTS).lerp(FULL_SHAFTS, sunState.strength).multiplyScalar(lampShaftGain(d, lampHeight, lit.lamp));
+    scene.environmentIntensity = fillLight(lit.lamp, sunState.daylight) * fillGain;
     scene.userData.daylight = sunState.daylight;
     scene.userData.billboardLight =
-      (fillLight(settings.lamp) / DEFAULT_FILL) * lampShare +
+      (fillLight(lit.lamp) / DEFAULT_FILL) * lampShare +
       SUN_ON_BILLBOARDS * sunState.strength;
     waterTint.setDaylight(sunState.daylight, sunState.strength);
     props.setDaylight(sunState.daylight);
   };
+  /** Gives the water the lamp as it is now. */
+  const setLamp = () => {
+    const level = ctx.lampSwitch.level(settings.lamp, sunSeconds);
+    if (level === lit.lamp) return;
+    lit.lamp = level;
+    waterTint.update(lit);
+  };
   const setTimeOfDay = (time: number) => {
-    sunAt(sunPin ?? CYCLE_START + time, sunState);
+    sunSeconds = sunNow(ctx.clock, time);
+    setLamp();
+    sunAt(sunSeconds, sunState);
     sun.update(sunState);
     backWindow.update(sunState, time);
     applyDaylight();
@@ -348,7 +361,7 @@ export function createTankScene(ctx: {
       camera.lookAt(0, frame.targetY, 0);
       keyLight.shadow.needsUpdate = true;
       setTimeOfDay(time);
-      caustics.update(settings, time);
+      caustics.update(lit, time);
       props.update(time);
       shafts.update(time);
       const age = (life.stepped + alpha) * life.stepSeconds;
@@ -360,13 +373,12 @@ export function createTankScene(ctx: {
     },
     applySettings(s) {
       settings = s;
+      lit.clarity = s.clarity;
       sun.setClarity(s.clarity);
-      waterTint.update(s);
-      specks.applySettings(s);
+      waterTint.update(lit);
+      setLamp();
+      specks.applySettings(lit);
       applyDaylight();
-    },
-    setSunPin(seconds) {
-      sunPin = seconds;
     },
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();

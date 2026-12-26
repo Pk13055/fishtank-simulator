@@ -153,6 +153,8 @@ const stage = createStage({
   onLeftUltra: () => memory.remember('quality'),
   pointerAt,
 });
+// `?lamp=` is as the slider moved by hand.
+if (params.get('lamp')?.trim()) stage.setLampByHand(true);
 whenDeviceLost(stage.stop);
 modeInForce = stage.mode;
 await stage.start().catch((error: unknown) => fail(error));
@@ -168,7 +170,9 @@ if (debug || (!frozen && !inspect)) {
     {
       sunSeconds: stage.sunSeconds,
       sunPin,
-      setSunPin: stage.setSunPin,
+      setDay: stage.setDay,
+      lampLevel: stage.lampLevel,
+      setLampByHand: stage.setLampByHand,
       vividness: vividness.value,
       setVividness(value) {
         vividness.value = value;

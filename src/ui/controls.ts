@@ -13,7 +13,12 @@ export type TankControls = {
   sunSeconds(): number;
   /** As `?sun=`: the seconds after sunrise the sun is held at, or null while the day runs. */
   sunPin: number | null;
-  setSunPin(seconds: number | null): void;
+  /** Puts the day at `seconds` after sunrise, to run on from there or to stay. */
+  setDay(seconds: number, running: boolean): void;
+  /** The lamp's strength now, 0 to 1: it goes by the time of day, unless set by hand. */
+  lampLevel(): number;
+  /** With true, the lamp stays as set until the day's curve comes to meet it; with false, it goes by the day. */
+  setLampByHand(taken: boolean): void;
   vividness: number;
   setVividness(value: number): void;
   /** What comes first, resolution or the screen's rate; with `setMode`, the Picture switch. */
@@ -150,7 +155,7 @@ export function createControls(
   const settings = { ...initial };
   const defaultVividness = controls.vividness;
   let vividness = controls.vividness;
-  let pin = controls.sunPin;
+  let running = controls.sunPin === null;
   const listening = new AbortController();
   const options = { signal: listening.signal };
 
@@ -196,19 +201,29 @@ export function createControls(
   const colour = slider('fc-colour', 'Colour', 1, 0.01, percent);
 
   // To the slider's step; the cycle's last half step is its start again.
-  const showTime = () =>
-    time.show((Math.round((pin ?? controls.sunSeconds()) / TIME_STEP) * TIME_STEP) % CYCLE_SECONDS);
-  const setPin = (seconds: number | null) => {
-    pin = seconds;
-    run.checked = pin === null;
-    controls.setSunPin(pin);
-    showTime();
+  const showTime = () => time.show((Math.round(controls.sunSeconds() / TIME_STEP) * TIME_STEP) % CYCLE_SECONDS);
+  // To the lamp's step, as it fades.
+  const showLamp = () => lamp.show(Math.round(controls.lampLevel() * 100) / 100);
+  const setDay = (seconds: number) => {
+    controls.setDay(seconds, running);
+    time.show(seconds);
+    showLamp();
   };
-  time.onInput(setPin);
-  // Switched off, the day stops where it is.
-  run.addEventListener('change', () => setPin(run.checked ? null : controls.sunSeconds() % CYCLE_SECONDS));
+  // The slider moves the day, whether it is running or not, and the lamp goes with it.
+  time.onInput((seconds) => {
+    controls.setLampByHand(false);
+    setDay(seconds);
+  });
+  // Switched either way, the day carries on from, or stops at, where it is.
+  run.addEventListener('change', () => {
+    running = run.checked;
+    controls.setDay(controls.sunSeconds() % CYCLE_SECONDS, running);
+    showTime();
+    showLamp();
+  });
   lamp.onInput((value) => {
     settings.lamp = value;
+    controls.setLampByHand(true);
     onChange({ ...settings });
   });
   clarity.onInput((value) => {
@@ -230,15 +245,17 @@ export function createControls(
     onChange({ ...settings });
     vividness = defaultVividness;
     controls.setVividness(vividness);
-    setPin(null);
+    running = true;
+    controls.setLampByHand(false);
+    controls.setDay(controls.sunSeconds() % CYCLE_SECONDS, running);
     picture?.set(DEFAULT_MODE);
     showValues();
   });
 
   function showValues(): void {
-    run.checked = pin === null;
+    run.checked = running;
     showTime();
-    lamp.show(settings.lamp);
+    showLamp();
     clarity.show(settings.clarity);
     colour.show(vividness);
   }
@@ -297,6 +314,7 @@ export function createControls(
       rate.textContent = `${Math.round((frames * 1000) / (now - since))} fps`;
       showFigures();
       showTime();
+      showLamp();
       frames = 0;
       since = now;
     }

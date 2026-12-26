@@ -25,7 +25,7 @@ npm run typecheck && npm run lint && npm test
 
 Move the mouse over the water to stir it; click to tap the surface.
 
-A glass bubble in the top right corner grows into a panel: time of day, letting the day pass, lamp, water clarity, colour, the Picture switch (Ultra, Quality, Performance) and a reset. Details, below them, reads out the frame rate, the screen's rate, the render scale, the real pixel size and whether WebGPU or WebGL 2 draws.
+A glass bubble in the top right corner grows into a panel: time of day, letting the day pass, lamp, water clarity, colour, the Picture switch (Ultra, Quality, Performance) and a reset. The time of day slider moves the day whether it is passing or not. The lamp goes with it: full at sunrise, dipping to 17% while the low sun's rays are orange, 33% through the middle of the day, and the same in reverse toward sunset, full through the night. A lamp moved by hand stays so until the time of day slider is moved, or the passing day's lamp level comes to meet it. Details, below them, reads out the frame rate, the screen's rate, the render scale, the real pixel size and whether WebGPU or WebGL 2 draws.
 
 ### URL switches
 
@@ -39,7 +39,7 @@ A glass bubble in the top right corner grows into a panel: time of day, letting 
 | `?quality=low\|high\|ultra` | Effects tier of the `quality` and `performance` modes; `high` on WebGPU, `low` on WebGL 2 by default. `ultra` mode always draws the `ultra` tier |
 | `?renderer=webgl2` | The fallback backend |
 | `?sun=0.25` or `?sun=night` | Holds the sun at a share of the day, or in the evening |
-| `?clarity=0..1`, `?lamp=0..1` | Water clarity and lamp strength |
+| `?clarity=0..1`, `?lamp=0..1` | Water clarity, and a lamp strength set as by the slider |
 | `?t=14` | A frozen, reproducible picture at that second, at full scale |
 | `?view=velocity\|ao\|normal\|shafts` | Shows a buffer instead of the picture |
 | `?stir=demo` | A scripted sweep and click |

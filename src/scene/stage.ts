@@ -15,7 +15,7 @@ import {
 import { SCALE_STEPS, type Quality } from '../renderer/quality';
 import { createRefreshReader } from '../renderer/refreshRate';
 import { createScaleController, type ScaleMode } from '../renderer/dynamicScale';
-import { CYCLE_START } from '../sim/dayCycle';
+import { createLampSwitch, setDay, sunNow, type DayClock } from '../sim/dayClock';
 import { createLoop, STEP_SECONDS } from '../sim/loop';
 import type { Settings } from '../sim/settings';
 import type { createMessage } from '../ui/message';
@@ -97,8 +97,12 @@ export type Stage = {
   stop(): void;
   /** Where the day is as drawn, in seconds after sunrise; any number of whole days may be added. */
   sunSeconds(): number;
-  /** As `?sun=`: the seconds after sunrise to hold the sun at, or null to let the day run. */
-  setSunPin(seconds: number | null): void;
+  /** Puts the day at `seconds` after sunrise, to run on from there or to stay. */
+  setDay(seconds: number, running: boolean): void;
+  /** The lamp's strength now, 0 to 1. */
+  lampLevel(): number;
+  /** With true, the lamp stays as set until the day's curve comes to meet it; with false, it goes by the day. */
+  setLampByHand(taken: boolean): void;
 };
 
 /** The renderer must be initialised and sized. Nothing is drawn before `start`. */
@@ -165,7 +169,9 @@ export function createStage(ctx: {
   const frozen = frozenAt !== null;
   let frozenTime = 0;
   let settings = ctx.settings;
-  let sunPin = ctx.sunPin;
+  // Kept here, so that a tank rebuilt for another picture carries on with them.
+  const clock: DayClock = { held: ctx.sunPin, shift: 0 };
+  const lampSwitch = createLampSwitch();
 
   const stats: NonNullable<Window['__stats']> = {
     backend: ctx.isWebGPU ? 'webgpu' : 'webgl2',
@@ -224,7 +230,7 @@ export function createStage(ctx: {
     try {
       filterTextures(modelRoots, models.gravel, leafMaps, quality);
       tank = createTankScene({
-        renderer, quality, settings, sunPin, snailFalls: ctx.snailFalls, models,
+        renderer, quality, settings, clock, lampSwitch, snailFalls: ctx.snailFalls, models,
         // The same fish where they were, for a tank that is only drawn differently.
         life: lifeToCarry(switcher.current(), frozen),
       });
@@ -248,7 +254,6 @@ export function createStage(ctx: {
       picture,
       apply() {
         built.applySettings(settings);
-        built.setSunPin(sunPin);
       },
       dispose() {
         picture.dispose();
@@ -403,6 +408,7 @@ export function createStage(ctx: {
       stats.scale = shown.scalePin!;
       shown.tank.update(0, frozenTime);
     } else {
+      lampSwitch.follow(settings.lamp, sunSeconds());
       // The first frame's timestamp can be earlier than the timer's start.
       const alpha = loop.advance(Math.max(0, timer.getDelta()));
       stats.scale = shown.scalePin ?? scaling.frame(interval);
@@ -443,6 +449,9 @@ export function createStage(ctx: {
     picture.setScale(stats.scale);
     picture.render();
   }
+
+  const gameTime = () => (frozen ? frozenTime : loop.time);
+  const sunSeconds = () => sunNow(clock, gameTime());
 
   function redraw(): void {
     if (lost) return;
@@ -597,11 +606,14 @@ export function createStage(ctx: {
       onSettled = null;
     },
     refresh: () => scaling.refresh,
-    sunSeconds: () => sunPin ?? CYCLE_START + (frozen ? frozenTime : loop.time),
-    setSunPin(seconds) {
-      sunPin = seconds;
-      switcher.current()!.apply();
+    sunSeconds,
+    setDay(seconds, running) {
+      setDay(clock, seconds, running, gameTime());
       redraw();
+    },
+    lampLevel: () => lampSwitch.level(settings.lamp, sunSeconds()),
+    setLampByHand(taken) {
+      lampSwitch.byHand(taken);
     },
   };
 }
