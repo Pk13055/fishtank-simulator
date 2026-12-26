@@ -4,3 +4,4 @@ assets-src/
 .superpowers/
 shots/
 __pycache__/
+.vercel
