@@ -1,4 +1,5 @@
 import type * as THREE from 'three/webgpu';
+import { inject } from '@vercel/analytics';
 import { injectSpeedInsights } from '@vercel/speed-insights';
 import { keepMasksOffColour } from './crawlers/crawlerMesh';
 import { loadFishModel } from './fish/fishModel';
@@ -21,7 +22,8 @@ import { createMessage } from './ui/message';
 import { createModeMemory, watchDeviceLoss } from './ui/modeMemory';
 import { demoPointer, trackPointer } from './ui/pointer';
 
-// Initialize Vercel Speed Insights
+// Initialize Vercel Analytics and Speed Insights
+inject();
 injectSpeedInsights();
 
 const canvas = document.querySelector('canvas');
