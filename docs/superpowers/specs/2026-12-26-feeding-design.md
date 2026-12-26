@@ -17,10 +17,10 @@
 ## The food
 
 - A click drops 6 to 8 pellets at the water's surface, above the point clicked at mid-depth. The ripple stays.
-- They sink at about 6 cm/s, each a little faster or slower, swaying and drifting apart. They take some 7 s to come into the picture.
+- They sink at about 6 cm/s, and half that once in the picture so that fish can catch them, each a little faster or slower, swaying and drifting apart. They take some 7 s to come into the picture.
 - They come to rest on the gravel or on decor. Uneaten, they fade after about a minute.
 - At most 64 at once. Past that, the oldest resting ones go first; if none rests, the click drops nothing.
-- Drawn as one instanced mesh of small lit brown pellets, 2 to 3 mm, one draw call besides shadows and mirrors, with correct motion vectors.
+- Drawn as one instanced mesh of small lit ochre pellets, 6 to 9 mm across (smaller ones were lost against the blue), one draw call besides shadows and mirrors, with correct motion vectors.
 
 ## The fish
 

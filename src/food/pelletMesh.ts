@@ -48,8 +48,8 @@ export function createPelletMesh(): PelletMesh {
   const placePrevious = attribute<'vec4'>('pelletPlacePrevious', 'vec4');
   const turn = attribute<'float'>('pelletTurn', 'float');
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 });
-  // From dark brown to ochre, each its own.
-  material.colorNode = mix(color(0x5a2f14), color(0xa8682c), varying(sin(turn.mul(11)).mul(0.5).add(0.5)));
+  // From red-brown to a light ochre, which shows against the blue, each its own.
+  material.colorNode = mix(color(0xb0521c), color(0xf0b050), varying(sin(turn.mul(11)).mul(0.5).add(0.5)));
   material.positionNode = Fn((_inputs: unknown, builder: THREE.NodeBuilder) => {
     const shape = lying(positionGeometry, turn).toVar();
     normalLocal.assign(lying(normalLocal, turn));

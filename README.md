@@ -23,7 +23,7 @@ npm run typecheck && npm run lint && npm test
 
 ## Controls
 
-Move the mouse over the water to stir it; click to tap the surface.
+Move the mouse over the water to stir it; click to drop a pinch of food, which sinks from the surface, and each fish feeds in its own way. On a tablet, tap to feed and drag a finger to stir.
 
 A glass bubble in the top right corner grows into a panel: time of day, letting the day pass, lamp, water clarity, colour, the Picture switch (Ultra, Quality, Performance) and a reset. The time of day slider moves the day whether it is passing or not. The lamp goes with it: full at sunrise, dipping to 17% while the low sun's rays are orange, 33% through the middle of the day, and the same in reverse toward sunset, full through the night. A lamp moved by hand stays so until the time of day slider is moved, or the passing day's lamp level comes to meet it. Details, below them, reads out the frame rate, the screen's rate, the render scale, the real pixel size and whether WebGPU or WebGL 2 draws.
 
@@ -42,7 +42,7 @@ A glass bubble in the top right corner grows into a panel: time of day, letting 
 | `?clarity=0..1`, `?lamp=0..1` | Water clarity, and a lamp strength set as by the slider |
 | `?t=14` | A frozen, reproducible picture at that second, at full scale |
 | `?view=velocity\|ao\|normal\|shafts` | Shows a buffer instead of the picture |
-| `?stir=demo` | A scripted sweep and click |
+| `?stir=demo` | A scripted sweep, and a click that feeds |
 | `?inspect=angelfish\|coralfish\|cardinalfish\|fusilier\|puffer\|wrasse\|lionfish` | One fish alone (`&detail=light` for its light version) |
 | `?snail=fall` | A snail loses its grip on the glass at once, for watching it fall |
 

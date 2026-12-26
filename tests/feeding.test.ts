@@ -1,5 +1,5 @@
 // The fish at their food, each in its own way. Set CURSOR_REPORT=1 to print the figures.
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { SPECIES, type SpeciesName } from '../src/fish/species';
 import { createFishSim } from '../src/sim/fishMotion';
 import { createFood, foodBed } from '../src/sim/food';
@@ -57,29 +57,31 @@ describe('three pinches', () => {
   const eaten = Object.fromEntries(names.map((name) => [name, 0])) as Record<SpeciesName, number>;
   let dropped = 0, wrasseHighest = 0, lionfishWent = 0, shared = 0, left = 0;
   const runs = SEEDS.length * 2;
-  for (const seed of SEEDS) for (const x of [-0.25, 0.3]) {
-    const t = tank(seed);
-    run(t, 15);
-    const lion = t.sim.fish[of('lionfish')[0]!]!, wrasse = of('wrasse')[0]!;
-    const at = { x: lion.x, z: lion.z };
-    let had = 0;
-    for (let i = 0; i < 3; i++) {
-      dropped += t.food.drop(x, 0);
-      run(t, i < 2 ? 12 : 45, () => {
-        const claims = [...t.sim.claims].filter((c) => c >= 0);
-        if (new Set(claims).size < claims.length) shared++;
-        if (t.sim.eaten[wrasse]! > had) {
-          had = t.sim.eaten[wrasse]!;
-          const f = t.sim.fish[wrasse]!;
-          wrasseHighest = Math.max(wrasseHighest, f.y);
-        }
-      });
+  beforeAll(() => {
+    for (const seed of SEEDS) for (const x of [-0.25, 0.3]) {
+      const t = tank(seed);
+      run(t, 15);
+      const lion = t.sim.fish[of('lionfish')[0]!]!, wrasse = of('wrasse')[0]!;
+      const at = { x: lion.x, z: lion.z };
+      let had = 0;
+      for (let i = 0; i < 3; i++) {
+        dropped += t.food.drop(x, 0);
+        run(t, i < 2 ? 12 : 45, () => {
+          const claims = [...t.sim.claims].filter((c) => c >= 0);
+          if (new Set(claims).size < claims.length) shared++;
+          if (t.sim.eaten[wrasse]! > had) {
+            had = t.sim.eaten[wrasse]!;
+            const f = t.sim.fish[wrasse]!;
+            wrasseHighest = Math.max(wrasseHighest, f.y);
+          }
+        });
+      }
+      lionfishWent = Math.max(lionfishWent, Math.hypot(lion.x - at.x, lion.z - at.z));
+      for (const name of names) eaten[name] += eatenBy(t.sim, name);
+      left += t.food.live / runs;
     }
-    lionfishWent = Math.max(lionfishWent, Math.hypot(lion.x - at.x, lion.z - at.z));
-    for (const name of names) eaten[name] += eatenBy(t.sim, name);
-    left += t.food.live / runs;
-  }
-  report('eaten', { ...eaten, dropped, wrasseHighest, lionfishWent, left });
+    report('eaten', { ...eaten, dropped, wrasseHighest, lionfishWent, left });
+  });
 
   test('most of it is eaten', () => {
     expect(names.reduce((sum, name) => sum + eaten[name], 0)).toBeGreaterThan(0.6 * dropped);

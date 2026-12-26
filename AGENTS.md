@@ -210,6 +210,7 @@ src/
   scene/             the tank on the page, lamp, sun, window
   water/             ripple sim, side mirrors, caustics, volume
   fish/              species definitions, instanced material, behaviour
+  food/              the pellets as drawn
   crawlers/          snails and the starfish on the glass, and their marks
   flora/  decor/     plants, substrate, rocks, glass
   sim/               fixed-timestep loop, seeded RNG, game state (no three.js imports)
