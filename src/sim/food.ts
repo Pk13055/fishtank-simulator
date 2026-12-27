@@ -44,10 +44,10 @@ export const MAX_PELLETS = 64;
 const PINCH = [6, 8] as const;
 /** Metres round the point that a pinch falls in. */
 const PINCH_RADIUS = 0.03;
-const RADIUS = [0.003, 0.0044] as const;
+const RADIUS = [0.0024, 0.0035] as const;
 /** m/s: it falls in briskly, out of sight above the picture, and slows as it soaks, so that fish can catch it. */
-const SINK_ABOVE = 0.062;
-const SINK_IN_VIEW = 0.03;
+const SINK_ABOVE = 0.08;
+const SINK_IN_VIEW = 0.039;
 /** Metres below the picture's top by which it has slowed, from as far above it. */
 const SLOWED_BY = 0.05;
 /** The fastest it drifts away from the others, and how far and fast it sways: m/s, metres, rad/s. */

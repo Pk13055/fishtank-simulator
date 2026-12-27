@@ -30,7 +30,7 @@ test('a pinch is 6 to 8 pellets, at the surface over the point', () => {
   }
 });
 
-test('it sinks into the picture in 6 to 9 seconds, drifts apart, and comes to rest on what is under it', () => {
+test('it sinks into the picture in 4.5 to 7 seconds, drifts apart, and comes to rest on what is under it', () => {
   const food = make();
   food.drop(0.35, 0);
   const seen = new Map<number, number>();
@@ -38,8 +38,8 @@ test('it sinks into the picture in 6 to 9 seconds, drifts apart, and comes to re
     for (const p of live(food)) if (p.y < d.framedHeight && !seen.has(p.id)) seen.set(p.id, t);
   });
   expect(seen.size).toBe(food.live);
-  expect(Math.min(...seen.values())).toBeGreaterThan(6);
-  expect(Math.max(...seen.values())).toBeLessThan(9);
+  expect(Math.min(...seen.values())).toBeGreaterThan(4.5);
+  expect(Math.max(...seen.values())).toBeLessThan(7);
   const xs = live(food).map((p) => p.x);
   expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.04);
   for (const p of live(food)) {
